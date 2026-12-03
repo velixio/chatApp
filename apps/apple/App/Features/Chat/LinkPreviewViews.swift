@@ -102,11 +102,19 @@ struct LinkPreviewCardView: View {
 
     private var cardBody: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let data = card.image, let image = Self.decode(data) {
-                Image(decorative: image, scale: 1)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(maxWidth: .infinity, maxHeight: 120)
+            if let data = card.image {
+                // A fixed 120 pt tall picture area whether the picture decodes or not: the card's height never
+                // depends on the picture's own shape or on a decode result.
+                Color.secondary.opacity(0.15)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 120)
+                    .overlay {
+                        if let image = Self.decode(data) {
+                            Image(decorative: image, scale: 1)
+                                .resizable()
+                                .scaledToFill()
+                        }
+                    }
                     .clipped()
             }
             VStack(alignment: .leading, spacing: 2) {

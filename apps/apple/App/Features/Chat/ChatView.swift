@@ -299,6 +299,10 @@ struct ChatView: View {
     /// those writes redraw nothing; it is read when the screen needs the place the person is at.
     private final class RowWatch {
         var rows = VisibleRows()
+        /// The scroll to the unread marker ran (once per screen).
+        var markerScrolled = false
+        /// No other scroll runs before this time: the marker scroll is the only one in the first second.
+        var quietUntil = Date.distantPast
     }
 
     /// Scrolls to the end of the chat. A far-away row of a lazy stack is only sized by estimate the first time,
@@ -338,11 +342,13 @@ struct ChatView: View {
                 LazyVStack(spacing: 2) {
                     ForEach(rows) { row in
                         rowView(row, all: all, indexByID: indexByID, byID: byID, newestID: newestID, chat: chat, proxy: proxy)
+                            .rowHeightProbe(row.id)
                             .id(row.id)
                     }
                     TypingBubbleRow(isTyping: typingNow)
+                        .rowHeightProbe("typing-row")
                     // Always the last child: the one target for every "go to the bottom".
-                    Color.clear.frame(height: 1).id(Self.bottomID)
+                    Color.clear.frame(height: 1).rowHeightProbe("bottom-spacer").id(Self.bottomID)
                 }
                 .chatScrollProbe()
                 .padding(.horizontal, 10)
@@ -393,25 +399,27 @@ struct ChatView: View {
             #endif
             .onChange(of: typingNow) { _, typing in
                 // The bubble adds a row under the newest message: stay at the end when the person is there.
-                guard typing, tracker.atBottom else { return }
+                guard typing, tracker.atBottom, Date() >= onScreen.quietUntil else { return }
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(320))
                     proxy.scrollTo(Self.bottomID, anchor: .bottom)
                 }
             }
             .onChange(of: newestID) { _, new in
-                if tracker.messagesChanged(newestID: new) {
+                if tracker.messagesChanged(newestID: new), Date() >= onScreen.quietUntil {
                     scrollToBottom(proxy)
                 }
             }
             .onChange(of: firstUnreadID) { _, new in
-                guard new != nil else { return }
-                // No anchor: the least movement that shows the marker. A marker already on screen (a few unread
-                // messages) moves nothing; one further up comes to the top edge. A top anchor would ask for a place
-                // the list cannot reach when the unread messages are shorter than the screen.
+                // One plain scroll that puts the marker at the top edge, no animation, after the first layout; never repeated.
+                // Nothing else scrolls in that second (typing, a new newest message), so no second scroll fights it.
+                guard new != nil, !onScreen.markerScrolled else { return }
+                onScreen.markerScrolled = true
+                onScreen.quietUntil = Date().addingTimeInterval(1.5)
                 Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(250))
                     ChatDebug.count(.scrollMarker)
-                    proxy.scrollTo(ChatRow.unreadMarker.id)
+                    proxy.scrollTo(ChatRow.unreadMarker.id, anchor: .top)
                 }
             }
             .onChange(of: jump) { _, request in

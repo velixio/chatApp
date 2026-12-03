@@ -32,7 +32,10 @@ enum ChatDebug {
     }
 
     #if DEBUG
-    static let counters = DebugCounters(names: Counter.allCases.map(\.rawValue), traceCapacity: 24)
+    static let counters = DebugCounters(names: Counter.allCases.map(\.rawValue), traceCapacity: 24,
+                                         channelCapacities: [ChatDebug.rowHeightChannel: 400])
+    /// The trace channel of `-chatScrollProbe` row heights; it keeps 400 entries so a row that flips shows up.
+    static let rowHeightChannel = "row height"
     /// `-chatScrollProbe`: also trace where the list is and how tall it is.
     static let probesScroll: Bool = ProcessInfo.processInfo.arguments.contains("-chatScrollProbe")
     static let fileName = "chat-debug-counters.txt"
@@ -117,9 +120,51 @@ struct ChatScrollProbe: View {
         return Color.clear
     }
 }
+/// With `-chatScrollProbe`: records one row's height whenever it changes (not on every pass). Reads geometry only.
+struct RowHeightProbe: View {
+    let id: String
+
+    var body: some View {
+        if ChatDebug.probesScroll {
+            GeometryReader { geometry in
+                Self.record(id, geometry.size.height)
+            }
+        }
+    }
+
+    private static let last = LastHeights()
+
+    private final class LastHeights: @unchecked Sendable {
+        private let lock = NSLock()
+        private var heights: [String: Double] = [:]
+        func changed(_ id: String, _ height: Double) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            if let old = heights[id], abs(old - height) < 0.05 { return false }
+            heights[id] = height
+            return true
+        }
+    }
+
+    private static func record(_ id: String, _ height: CGFloat) -> Color {
+        if last.changed(id, Double(height)) {
+            ChatDebug.counters.trace(ChatDebug.rowHeightChannel, label: id, Double(height))
+        }
+        return Color.clear
+    }
+}
 #endif
 
 extension View {
+    /// Debug builds with `-chatScrollProbe`: traces this row's height under its ID whenever it changes. Otherwise nothing.
+    func rowHeightProbe(_ id: String) -> some View {
+        #if DEBUG
+        return background { RowHeightProbe(id: id) }
+        #else
+        return self
+        #endif
+    }
+
     /// Debug builds with `-chatScrollProbe`: traces the frame of the message list. Otherwise nothing.
     func chatScrollProbe() -> some View {
         #if DEBUG

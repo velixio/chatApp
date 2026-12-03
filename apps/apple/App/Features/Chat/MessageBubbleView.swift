@@ -42,8 +42,13 @@ private struct BubbleWidthLimit: Layout {
     /// stack's minimum-size probe) would wrap a text one letter to a line, so it is measured at the ideal width
     /// instead and keeps the one-line height.
     private func measure(_ child: LayoutSubview, width: CGFloat?) -> CGSize {
-        guard let width, width.isFinite, width > 0 else { return child.sizeThatFits(.unspecified) }
-        return child.sizeThatFits(ProposedViewSize(width: width * fraction, height: nil))
+        child.sizeThatFits(childProposal(width: width))
+    }
+
+    /// The one proposal the child is ever given, for measuring and for placing, so both always give one answer.
+    private func childProposal(width: CGFloat?) -> ProposedViewSize {
+        guard let width, width.isFinite, width > 0 else { return .unspecified }
+        return ProposedViewSize(width: width * fraction, height: nil)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -60,8 +65,9 @@ private struct BubbleWidthLimit: Layout {
         let size = measure(child, width: bounds.width)
         ChatDebug.layout(.layoutPlace, id: traceID, offered: ProposedViewSize(width: bounds.width, height: nil), answer: size)
         let x = onRight ? bounds.maxX - size.width : bounds.minX
-        child.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading,
-                    proposal: ProposedViewSize(width: size.width, height: size.height))
+        // The same proposal as the measure: re-offering the measured width (or height) could lay a text out
+        // again with another wrap, so the row's height would differ from what was answered.
+        child.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading, proposal: childProposal(width: bounds.width))
     }
 }
 
@@ -327,6 +333,8 @@ struct MessageBubbleView: View {
                         Text(reply.previewText).font(.caption).foregroundStyle(AppColor.textSecondary).lineLimit(2)
                     } else {
                         Text("Earlier message").font(.caption.weight(.semibold)).foregroundStyle(AppColor.accent)
+                        // Keeps the height of a loaded quote's one-line preview, so loading the original later moves nothing.
+                        Text(verbatim: "\u{00A0}").font(.caption).accessibilityHidden(true)
                     }
                 }
             .padding(.leading, 12)
