@@ -316,6 +316,17 @@ struct ChatView: View {
 
     /// Plain stack, iOS 18 / macOS 15+: watches the scroll geometry. Each Bool is written only when it flips.
     /// Before that it only names the scroll view's space and measures its height for `PlainEdgeProbe`.
+    /// One reading of the scroll geometry. Equal when `atBottom` is equal, so the action runs only on a flip.
+    private struct BottomReading: Equatable {
+        let atBottom: Bool
+        let visibleMaxY: CGFloat
+        let content: CGFloat
+        let container: CGFloat
+        let offset: CGFloat
+        let insetBottom: CGFloat
+        static func == (a: BottomReading, b: BottomReading) -> Bool { a.atBottom == b.atBottom }
+    }
+
     private struct PlainScrollWatch: ViewModifier {
         static let space = "chatScroll"
         let enabled: Bool
@@ -329,9 +340,21 @@ struct ChatView: View {
                 content
             } else if #available(iOS 18, macOS 15, *) {
                 content
-                    .onScrollGeometryChange(for: Bool.self) { g in
-                        g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 24
-                    } action: { _, new in atBottom(new) }
+                    // `visibleRect` is in content coordinates and already accounts for the insets (the composer's
+                    // safe-area inset, the keyboard, the bars), so its bottom edge meets the content height at the end.
+                    .onScrollGeometryChange(for: BottomReading.self) { g in
+                        BottomReading(atBottom: g.visibleRect.maxY >= g.contentSize.height - 24,
+                                      visibleMaxY: g.visibleRect.maxY, content: g.contentSize.height,
+                                      container: g.containerSize.height, offset: g.contentOffset.y,
+                                      insetBottom: g.contentInsets.bottom)
+                    } action: { _, new in
+                        #if DEBUG
+                        ChatDebug.counters.trace("plain bottom", label: new.atBottom ? "bottom" : "away",
+                                                 Double(new.visibleMaxY), Double(new.content),
+                                                 Double(new.container), Double(new.offset))
+                        #endif
+                        atBottom(new.atBottom)
+                    }
                     .onScrollGeometryChange(for: Bool.self) { g in
                         g.contentOffset.y <= 80
                     } action: { _, new in nearTop(new) }

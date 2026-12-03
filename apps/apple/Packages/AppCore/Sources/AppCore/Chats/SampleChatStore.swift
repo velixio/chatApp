@@ -159,7 +159,7 @@ public final class SampleChatStore: ChatStore {
     public func nextExpiry() -> Date? { allChats.flatMap(\.messages).compactMap(\.expiresAt).min() }
 
     /// How long a sample upload stays "uploading" (with its Cancel control) before it counts as sent.
-    public var sampleUploadDuration: Duration = .seconds(6)
+    public var sampleUploadDuration: Duration = .seconds(25)
 
     public func sendAttachment(_ fileURL: URL, kind: MediaKind, in chatID: String) {
         sendAttachment(fileURL, kind: kind, caption: nil, in: chatID)
