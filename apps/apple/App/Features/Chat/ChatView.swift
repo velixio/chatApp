@@ -335,6 +335,12 @@ struct ChatView: View {
                     .onScrollGeometryChange(for: Bool.self) { g in
                         g.contentOffset.y <= 80
                     } action: { _, new in nearTop(new) }
+                    // A chat that fits on screen never scrolls, so the top watcher above never flips. The value is the
+                    // content height while it fits (-1 when it does not): it changes only when a page was added, never
+                    // while scrolling. Each change asks for the next page; the pager stops it (a load adding 0 changes nothing).
+                    .onScrollGeometryChange(for: Int.self) { g in
+                        g.contentSize.height <= g.containerSize.height ? Int(g.contentSize.height) : -1
+                    } action: { _, new in if new >= 0 { nearTop(true) } }
             } else {
                 content
                     .coordinateSpace(.named(Self.space))
@@ -369,7 +375,12 @@ struct ChatView: View {
                         let frame = g.frame(in: .named(PlainScrollWatch.space))
                         let bottom = frame.maxY <= watch.viewportHeight + 24
                         let top = frame.minY >= -80
+                        // Content that fits the scroll view never moves, so "near the top" never flips: ask for the next
+                        // page when the stack appears and each time its height changes (a page was added) while it fits.
+                        let fits = frame.height <= watch.viewportHeight
                         Color.clear
+                            .onAppear { if fits { nearTop(true) } }
+                            .onChange(of: g.size.height) { _, _ in if fits { nearTop(true) } }
                             .onChange(of: bottom) { _, value in atBottom(value) }
                             .onChange(of: top) { _, value in nearTop(value) }
                     }
@@ -511,7 +522,8 @@ struct ChatView: View {
         }
     }
 
-    /// A plain VStack for a short timeline, a LazyVStack for a long one; the contents are the same.
+    /// A plain VStack for a short timeline, a LazyVStack for a long one; the contents are the same. Crossing the limit
+    /// swaps the stack type, so the rows are rebuilt once per crossing (not free).
     @ViewBuilder
     private func rowStack<Content: View>(plain: Bool, @ViewBuilder content: () -> Content) -> some View {
         if plain {
@@ -903,8 +915,9 @@ struct ChatView: View {
     private func startSearch() {
         if !searching {
             let ids: [String] = history.messages(newest: chat?.messages ?? []).map(\.id)
-            // The lowest message on screen; at the end of the chat there is no place to keep.
-            let place: String? = tracker.atBottom ? nil : onScreen.rows.bottomMost(in: ids)
+            // The lowest message on screen; at the end of the chat there is no place to keep. A plain stack does not
+            // track rows (nothing per frame), so there the place stays empty and closing returns to the newest message.
+            let place: String? = tracker.atBottom || onScreen.plain ? nil : onScreen.rows.bottomMost(in: ids)
             searchAnchor = SearchAnchor(messageID: place, newestID: ids.last)
         }
         searching = true
