@@ -35,6 +35,13 @@ final class DebugCountersTests: XCTestCase {
         XCTAssertEqual(counters.entries("offset").map(\.a), [3, 4, 5])
     }
 
+    func testAChannelCanKeepMoreEntries() {
+        let counters = DebugCounters(traceCapacity: 2, channelCapacities: ["rows": 5])
+        for n in 1...8 { counters.trace("rows", Double(n)); counters.trace("other", Double(n)) }
+        XCTAssertEqual(counters.entries("rows").map(\.a), [4, 5, 6, 7, 8])
+        XCTAssertEqual(counters.entries("other").map(\.a), [7, 8])
+    }
+
     func testReportListsTheTracesAfterTheSummary() {
         let counters = DebugCounters(names: ["a"])
         counters.add("a")

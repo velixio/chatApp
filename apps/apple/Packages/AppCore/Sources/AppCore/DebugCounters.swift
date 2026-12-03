@@ -14,6 +14,7 @@ public final class DebugCounters: @unchecked Sendable {
 
     private let lock = NSLock()
     private let traceCapacity: Int
+    private let channelCapacities: [String: Int]
     private var names: [String]
     private var counts: [String: Int] = [:]
     private var channels: [String] = []
@@ -21,7 +22,9 @@ public final class DebugCounters: @unchecked Sendable {
     private var changes = 0
 
     /// `names` fixes the order of the summary and shows a counter that never ran as 0.
-    public init(names: [String] = [], traceCapacity: Int = 24) {
+    /// `channelCapacities` gives a channel its own length (a channel of many rows needs more than 24).
+    public init(names: [String] = [], traceCapacity: Int = 24, channelCapacities: [String: Int] = [:]) {
+        self.channelCapacities = channelCapacities
         self.names = names
         self.traceCapacity = max(1, traceCapacity)
     }
@@ -47,7 +50,8 @@ public final class DebugCounters: @unchecked Sendable {
         if traces[channel] == nil { channels.append(channel) }
         var entries = traces[channel] ?? []
         entries.append(Entry(label: label, a: a, b: b, c: c, d: d))
-        if entries.count > traceCapacity { entries.removeFirst(entries.count - traceCapacity) }
+        let capacity = max(1, channelCapacities[channel] ?? traceCapacity)
+        if entries.count > capacity { entries.removeFirst(entries.count - capacity) }
         traces[channel] = entries
         changes += 1
     }

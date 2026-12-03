@@ -101,6 +101,12 @@ show_hangs() {
       [ -f "$c" ] || continue
       echo "--- Chat counters and traces, $(basename "$c")"
       sed -n '1,90p' "$c" | cut -c1-400
+      if grep -q '^row height: ' "$c"; then
+        echo "--- Row heights (-chatScrollProbe): changes per row, most first"
+        grep '^row height: ' "$c" | awk '{n[$3]++; last[$3]=$4} END {for (r in n) print n[r], r, "last", last[r]}' | sort -rn | sed -n '1,12p'
+        echo "--- Row heights, last 60 changes"
+        grep '^row height: ' "$c" | tail -60 | cut -c1-120
+      fi
     done
     echo "--- The app's own frames on any thread, most samples first"
     grep -E "\(in (App|App\.debug\.dylib|AppCore|Messaging|LocalStore)\)" "$f" \
