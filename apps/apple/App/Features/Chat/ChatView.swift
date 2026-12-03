@@ -303,6 +303,79 @@ struct ChatView: View {
         var markerScrolled = false
         /// No other scroll runs before this time: the marker scroll is the only one in the first second.
         var quietUntil = Date.distantPast
+        /// The list is a plain (not lazy) stack: every row is realized, so rows coming and going say nothing.
+        var plain = false
+        /// Height of the scroll view (iOS 17 / macOS 14, plain stack): the bottom edge test needs it.
+        var viewportHeight: CGFloat = 0
+    }
+
+    /// Up to this many timeline rows the list is a plain VStack. A lazy stack estimates the rows it has not
+    /// built, and a row that differs from the estimate (a date header) made the height flip between two values for
+    /// ever while the scroll was pinned. A plain stack knows every height.
+    private static let plainStackLimit = 150
+
+    /// Plain stack, iOS 18 / macOS 15+: watches the scroll geometry. Each Bool is written only when it flips.
+    /// Before that it only names the scroll view's space and measures its height for `PlainEdgeProbe`.
+    private struct PlainScrollWatch: ViewModifier {
+        static let space = "chatScroll"
+        let enabled: Bool
+        let watch: RowWatch
+        let atBottom: (Bool) -> Void
+        let nearTop: (Bool) -> Void
+
+        @ViewBuilder
+        func body(content: Content) -> some View {
+            if !enabled {
+                content
+            } else if #available(iOS 18, macOS 15, *) {
+                content
+                    .onScrollGeometryChange(for: Bool.self) { g in
+                        g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 24
+                    } action: { _, new in atBottom(new) }
+                    .onScrollGeometryChange(for: Bool.self) { g in
+                        g.contentOffset.y <= 80
+                    } action: { _, new in nearTop(new) }
+            } else {
+                content
+                    .coordinateSpace(.named(Self.space))
+                    .background {
+                        GeometryReader { g in
+                            Color.clear
+                                .onAppear { watch.viewportHeight = g.size.height }
+                                .onChange(of: g.size.height) { _, height in watch.viewportHeight = height }
+                        }
+                    }
+            }
+        }
+    }
+
+    /// Plain stack, iOS 17 / macOS 14: one reader on the stack compares its frame with the scroll view's space.
+    /// It writes only when the answer flips. Nothing on iOS 18 / macOS 15+.
+    private struct PlainEdgeProbe: ViewModifier {
+        let enabled: Bool
+        let watch: RowWatch
+        let atBottom: (Bool) -> Void
+        let nearTop: (Bool) -> Void
+
+        @ViewBuilder
+        func body(content: Content) -> some View {
+            if !enabled {
+                content
+            } else if #available(iOS 18, macOS 15, *) {
+                content
+            } else {
+                content.background {
+                    GeometryReader { g in
+                        let frame = g.frame(in: .named(PlainScrollWatch.space))
+                        let bottom = frame.maxY <= watch.viewportHeight + 24
+                        let top = frame.minY >= -80
+                        Color.clear
+                            .onChange(of: bottom) { _, value in atBottom(value) }
+                            .onChange(of: top) { _, value in nearTop(value) }
+                    }
+                }
+            }
+        }
     }
 
     /// Scrolls to the end of the chat. A far-away row of a lazy stack is only sized by estimate the first time,
@@ -317,7 +390,8 @@ struct ChatView: View {
             proxy.scrollTo(Self.bottomID, anchor: .bottom)
             try? await Task.sleep(for: .milliseconds(400))
             let newest: String? = history.messages(newest: chat?.messages ?? []).last?.id
-            guard let newest, !onScreen.rows.contains(newest), !rebuiltOnce else { return }
+            // A plain stack has every row realized, so "on screen" is not known from the rows: no rebuild there.
+            guard let newest, !onScreen.plain, !onScreen.rows.contains(newest), !rebuiltOnce else { return }
             rebuiltOnce = true
             ChatDebug.count(.listRebuild)
             datePill.quiet()
@@ -337,23 +411,23 @@ struct ChatView: View {
         let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
         let newestID = all.last?.id
         ChatDebug.count(.listBody)
+        let plain = rows.count <= Self.plainStackLimit
+        onScreen.plain = plain
         return ScrollViewReader { proxy in
+            let watch = onScreen
+            let bottomChanged: (Bool) -> Void = { edgeBottomChanged($0, newestID: newestID) }
+            let topChanged: (Bool) -> Void = { edgeTopChanged($0, all: all, chat: chat, proxy: proxy) }
             ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(rows) { row in
-                        rowView(row, all: all, indexByID: indexByID, byID: byID, newestID: newestID, chat: chat, proxy: proxy)
-                            .rowHeightProbe(row.id)
-                            .id(row.id)
-                    }
-                    TypingBubbleRow(isTyping: typingNow)
-                        .rowHeightProbe("typing-row")
-                    // Always the last child: the one target for every "go to the bottom".
-                    Color.clear.frame(height: 1).rowHeightProbe("bottom-spacer").id(Self.bottomID)
+                rowStack(plain: plain) {
+                    stackContent(rows, all: all, indexByID: indexByID, byID: byID, newestID: newestID, chat: chat,
+                                 lazy: !plain, proxy: proxy)
                 }
                 .chatScrollProbe()
+                .modifier(PlainEdgeProbe(enabled: plain, watch: watch, atBottom: bottomChanged, nearTop: topChanged))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
             }
+            .modifier(PlainScrollWatch(enabled: plain, watch: watch, atBottom: bottomChanged, nearTop: topChanged))
             .modifier(StartAtBottom())
             .onAppear {
                 // Before iOS 18 / macOS 15 there is no initial-offset anchor, so the start position is set here,
@@ -390,7 +464,10 @@ struct ChatView: View {
                 }
                 .motion(Motion.standard, value: !tracker.atBottom && newestID != nil)
             }
-            .overlay(alignment: .top) { DatePillOverlay(state: datePill, title: dayTitle) }
+            .overlay(alignment: .top) {
+                // Off with a plain stack: the inline headers are on screen in a short chat.
+                if !plain { DatePillOverlay(state: datePill, title: dayTitle) }
+            }
             #if DEBUG
             .overlay(alignment: .topLeading) {
                 // Lets UI tests see that the button's action ran, and the chat counters. Not in release builds.
@@ -434,9 +511,46 @@ struct ChatView: View {
         }
     }
 
+    /// A plain VStack for a short timeline, a LazyVStack for a long one; the contents are the same.
+    @ViewBuilder
+    private func rowStack<Content: View>(plain: Bool, @ViewBuilder content: () -> Content) -> some View {
+        if plain {
+            VStack(spacing: 2) { content() }
+        } else {
+            LazyVStack(spacing: 2) { content() }
+        }
+    }
+
+    @ViewBuilder
+    private func stackContent(_ rows: [ChatRow], all: [Message], indexByID: [String: Int], byID: [String: Message],
+                              newestID: String?, chat: Chat, lazy: Bool, proxy: ScrollViewProxy) -> some View {
+        ForEach(rows) { row in
+            rowView(row, all: all, indexByID: indexByID, byID: byID, newestID: newestID, chat: chat, lazy: lazy, proxy: proxy)
+                .rowHeightProbe(row.id)
+                .id(row.id)
+        }
+        TypingBubbleRow(isTyping: typingNow)
+            .rowHeightProbe("typing-row")
+        // Always the last child: the one target for every "go to the bottom".
+        Color.clear.frame(height: 1).rowHeightProbe("bottom-spacer").id(Self.bottomID)
+    }
+
+    /// Plain stack: the end of the chat came into reach or left it (written only when that flips).
+    private func edgeBottomChanged(_ value: Bool, newestID: String?) {
+        ChatDebug.count(value ? .newestAppear : .newestDisappear)
+        setAtBottom(value, newestID: newestID)
+        if value, history.needsTrim { history.trimIfNeeded() }
+    }
+
+    /// Plain stack: the top of the chat came into reach; loads the next older page and keeps the first row in place.
+    private func edgeTopChanged(_ near: Bool, all: [Message], chat: Chat, proxy: ScrollViewProxy) {
+        guard near, history.pager.shouldLoad(oldestVisibleIndex: 0), let first = all.first?.id else { return }
+        loadOlder(chat: chat, keeping: first, proxy: proxy)
+    }
+
     @ViewBuilder
     private func rowView(_ row: ChatRow, all: [Message], indexByID: [String: Int], byID: [String: Message], newestID: String?,
-                         chat: Chat, proxy: ScrollViewProxy) -> some View {
+                         chat: Chat, lazy: Bool, proxy: ScrollViewProxy) -> some View {
         switch row {
         case .date(let day):
             Text(dayTitle(day))
@@ -448,8 +562,8 @@ struct ChatView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
                 .accessibilityAddTraits(.isHeader)
-                .onAppear { datePill.headerAppeared(day) }
-                .onDisappear { datePill.headerDisappeared(day) }
+                .onAppear { if lazy { datePill.headerAppeared(day) } }
+                .onDisappear { if lazy { datePill.headerDisappeared(day) } }
         case .unreadMarker:
             Text("Unread messages")
                 .font(.caption.weight(.semibold))
@@ -498,11 +612,14 @@ struct ChatView: View {
             )
             // A new run (another sender, or a pause) gets a little air; joined bubbles stay close.
             .padding(.top, BubbleRun.at(indexByID[message.id] ?? -1, in: all).joinsAbove ? 0 : 6)
+            // With a plain stack every row appears at once, so appearing says nothing: the edge watchers decide.
             .onAppear {
+                guard lazy else { return }
                 datePill.messageAppeared(message.id, at: message.sentAt)
                 rowAppeared(message.id, index: indexByID[message.id], newestID: newestID, chat: chat, proxy: proxy)
             }
             .onDisappear {
+                guard lazy else { return }
                 datePill.messageDisappeared(message.id)
                 rowDisappeared(message.id, newestID: newestID)
             }
