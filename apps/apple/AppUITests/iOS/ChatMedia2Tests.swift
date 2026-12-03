@@ -47,6 +47,7 @@ final class ChatMedia2Tests: XCTestCase {
         // The uploading row's own placeholder carries the same message id as its Cancel control.
         let messageID = cancel.identifier.replacingOccurrences(of: "chat.upload.cancel.", with: "")
         let placeholder = app.descendants(matching: .any).matching(identifier: "chat.media.placeholder.\(messageID)").firstMatch
+        XCTAssertTrue(placeholder.waitToExist(), "The uploading row shows its placeholder")
         cancel.tap()
         XCTAssertFalse(cancel.waitForExistence(timeout: 2), "Cancel removes the uploading row")
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: placeholder)

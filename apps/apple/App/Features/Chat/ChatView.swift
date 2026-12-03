@@ -58,6 +58,8 @@ struct ChatView: View {
     @State private var listGeneration = 0
     /// The list is rebuilt at most once per chat open, so a slow layout can never make the rebuild repeat.
     @State private var rebuiltOnce = false
+    /// The list identity that got its start position (iOS 17 / macOS 14 only).
+    @State private var startedGeneration = -1
     /// How many times the scroll-to-newest button ran (shown to UI tests in debug builds only).
     @State private var scrollTaps = 0
     /// The floating date. A plain observable object that only its own overlay reads, so scrolling redraws nothing here.
@@ -301,7 +303,7 @@ struct ChatView: View {
 
     /// Scrolls to the end of the chat. A far-away row of a lazy stack is only sized by estimate the first time,
     /// so the scroll is repeated once it has been laid out. If the newest message is still not on screen after
-    /// that, the list is built again: a new list starts at the end (`defaultScrollAnchor`), whatever the scroll did.
+    /// that, the list is built again: a new list starts at the end (the initial-offset anchor on iOS 18 / macOS 15+, `onAppear` before), whatever the scroll did.
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
         Task { @MainActor in
             ChatDebug.count(.scrollBottom)
@@ -320,7 +322,7 @@ struct ChatView: View {
     }
 
     /// The message list. The scroll view proxy is the one way this screen moves it; the scroll view itself only
-    /// starts at the end and stays there (`defaultScrollAnchor`). There is deliberately no `scrollPosition(id:)`
+    /// starts at the end (initial offset only on iOS 18 / macOS 15+, set on first appear before that). There is deliberately no `scrollPosition(id:)`
     /// binding and no `scrollTargetLayout()`: with them the system also tracked and kept a row at the edge of this
     /// lazy stack, a second scroll mechanism beside the proxy, and scrolling up in a group with tall rows never
     /// settled (the main thread stayed in one endless run of transactions and lazy stack placement).
@@ -347,6 +349,18 @@ struct ChatView: View {
                 .padding(.vertical, 8)
             }
             .modifier(StartAtBottom())
+            .onAppear {
+                // Before iOS 18 / macOS 15 there is no initial-offset anchor, so the start position is set here,
+                // once for each list identity (a rebuild too). A chat with unread messages keeps the marker scroll.
+                if #unavailable(iOS 18, macOS 15), startedGeneration != listGeneration {
+                    startedGeneration = listGeneration
+                    if firstUnreadID == nil {
+                        scrollToBottom(proxy)
+                    } else {
+                        proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                    }
+                }
+            }
             .id(listGeneration)
             .background(AppColor.chatWallpaper)
             .overlay {
@@ -371,10 +385,6 @@ struct ChatView: View {
                 .motion(Motion.standard, value: !tracker.atBottom && newestID != nil)
             }
             .overlay(alignment: .top) { DatePillOverlay(state: datePill, title: dayTitle) }
-            .onAppear {
-                // Before iOS 18 / macOS 15 there is no initial-offset-only anchor, so the first position is set here.
-                if #unavailable(iOS 18, macOS 15) { scrollToBottom(proxy) }
-            }
             #if DEBUG
             .overlay(alignment: .topLeading) {
                 // Lets UI tests see that the button's action ran, and the chat counters. Not in release builds.
