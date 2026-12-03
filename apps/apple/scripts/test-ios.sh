@@ -91,8 +91,11 @@ WATCH=$!
 show_hangs() {
   kill "$WATCH" 2>/dev/null || true
   wait "$WATCH" 2>/dev/null || true
-  for f in "$HANGS"/hang-[0-9]*.txt; do
+  set +e
+  shown=0
+  for f in "$HANGS"/hang-[0-9].txt "$HANGS"/hang-[0-9][0-9].txt; do
     [ -f "$f" ] || continue
+    shown=1
     echo "=== The app did not settle. Sample $f ==="
     for c in "${f%.txt}.counters-before.txt" "${f%.txt}.counters-after.txt"; do
       [ -f "$c" ] || continue
@@ -125,6 +128,11 @@ show_hangs() {
         }
       }' | sed -n '1,260p' | cut -c1-190
   done
+  if [ "$shown" = 0 ] && ls "$HANGS"/*.counters-*.txt >/dev/null 2>&1; then
+    echo "=== The app did not settle, but sample produced no file. Counters only: ==="
+    for c in "$HANGS"/*.counters-*.txt; do echo "--- $(basename "$c")"; sed -n '1,90p' "$c" | cut -c1-400; done
+  fi
+  return 0
 }
 trap show_hangs EXIT
 
