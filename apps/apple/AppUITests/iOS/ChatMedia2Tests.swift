@@ -43,11 +43,14 @@ final class ChatMedia2Tests: XCTestCase {
         XCTAssertTrue(cancel.waitToExist(), "An uploading photo shows its Cancel control")
         XCTAssertTrue(app.staticTexts["Look at this"].waitToExist(), "The caption follows as a text message")
 
-        let placeholders = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'chat.media.placeholder.'"))
-        let before = placeholders.count
+        // The sample photo in this chat is also a placeholder, so the count alone cannot tell which row went.
+        // The uploading row's own placeholder carries the same message id as its Cancel control.
+        let messageID = cancel.identifier.replacingOccurrences(of: "chat.upload.cancel.", with: "")
+        let placeholder = app.descendants(matching: .any).matching(identifier: "chat.media.placeholder.\(messageID)").firstMatch
         cancel.tap()
         XCTAssertFalse(cancel.waitForExistence(timeout: 2), "Cancel removes the uploading row")
-        XCTAssertEqual(placeholders.count, before - 1)
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: placeholder)
+        wait(for: [gone], timeout: 5)
     }
 
     func testTheGalleryOpensFromChatInfoAndShowsTheSamplePhoto() {

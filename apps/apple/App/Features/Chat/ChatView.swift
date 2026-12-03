@@ -56,6 +56,8 @@ struct ChatView: View {
     @State private var onScreen = RowWatch()
     /// The identity of the message list. A new number builds the list again, and a new list starts at the end.
     @State private var listGeneration = 0
+    /// The list is rebuilt at most once per chat open, so a slow layout can never make the rebuild repeat.
+    @State private var rebuiltOnce = false
     /// How many times the scroll-to-newest button ran (shown to UI tests in debug builds only).
     @State private var scrollTaps = 0
     /// The floating date. A plain observable object that only its own overlay reads, so scrolling redraws nothing here.
@@ -279,6 +281,18 @@ struct ChatView: View {
 
     private static let bottomID = "chat-bottom"
 
+    /// Starts the list at the end. The anchor applies to the initial offset only: a general bottom anchor re-applies
+    /// on every content-size change, and a lazy stack that keeps re-estimating tall rows above never settled.
+    private struct StartAtBottom: ViewModifier {
+        func body(content: Content) -> some View {
+            if #available(iOS 18, macOS 15, *) {
+                content.defaultScrollAnchor(.bottom, for: .initialOffset)
+            } else {
+                content
+            }
+        }
+    }
+
     /// The message rows on screen, written by the rows as they come and go. A plain class held in view state, so
     /// those writes redraw nothing; it is read when the screen needs the place the person is at.
     private final class RowWatch {
@@ -297,7 +311,8 @@ struct ChatView: View {
             proxy.scrollTo(Self.bottomID, anchor: .bottom)
             try? await Task.sleep(for: .milliseconds(400))
             let newest: String? = history.messages(newest: chat?.messages ?? []).last?.id
-            guard let newest, !onScreen.rows.contains(newest) else { return }
+            guard let newest, !onScreen.rows.contains(newest), !rebuiltOnce else { return }
+            rebuiltOnce = true
             ChatDebug.count(.listRebuild)
             datePill.quiet()
             listGeneration += 1
@@ -331,7 +346,7 @@ struct ChatView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
             }
-            .defaultScrollAnchor(.bottom)
+            .modifier(StartAtBottom())
             .id(listGeneration)
             .background(AppColor.chatWallpaper)
             .overlay {
@@ -356,6 +371,10 @@ struct ChatView: View {
                 .motion(Motion.standard, value: !tracker.atBottom && newestID != nil)
             }
             .overlay(alignment: .top) { DatePillOverlay(state: datePill, title: dayTitle) }
+            .onAppear {
+                // Before iOS 18 / macOS 15 there is no initial-offset-only anchor, so the first position is set here.
+                if #unavailable(iOS 18, macOS 15) { scrollToBottom(proxy) }
+            }
             #if DEBUG
             .overlay(alignment: .topLeading) {
                 // Lets UI tests see that the button's action ran, and the chat counters. Not in release builds.
