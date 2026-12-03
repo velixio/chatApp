@@ -33,6 +33,7 @@ final class AliveTourTests: XCTestCase {
         // Long-press menu, then a reaction.
         let bubble = app.staticTexts["See you at 6, call me when you leave"]
         if bubble.waitForExistence(timeout: 8) {
+            bubble.waitUntilStill()
             bubble.press(forDuration: 1.0)
             shot("menu")
             if tourTap(app.buttons["React 👍"], timeout: 4) { shot("reaction") }
@@ -41,7 +42,14 @@ final class AliveTourTests: XCTestCase {
         // A quoted reply: tapping the quote jumps to the original.
         let quote = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'chat.quote.'")).firstMatch
-        if tourTap(quote, timeout: 4) { shot("quote-jump") }
+        // The menu is closed and the list still before the quote is tapped; a quote under the composer scrolls clear first.
+        _ = app.buttons["Reply"].waitForNonExistence(timeout: 3)
+        if quote.waitForExistence(timeout: 4) {
+            quote.waitUntilStill()
+            // Under the composer or the menu's dimming: drag the list down a little, then tap only a reachable quote.
+            if !quote.isHittable { app.swipeDown(); quote.waitUntilStill() }
+            if quote.isHittable { quote.tap(); shot("quote-jump") } else { print("Tour: skipped, quote not reachable") }
+        }
 
         // A photo opens and closes.
         let photo = app.descendants(matching: .any)
