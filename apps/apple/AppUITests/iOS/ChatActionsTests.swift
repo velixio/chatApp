@@ -21,6 +21,7 @@ final class ChatActionsTests: XCTestCase {
         // Unique text: "Are you coming tonight?" also appears as the quote inside a later reply.
         let bubble = app.staticTexts["See you at 6, call me when you leave"]
         XCTAssertTrue(bubble.waitToExist())
+        bubble.waitUntilStill()
         bubble.press(forDuration: 1.0)
         XCTAssertTrue(app.buttons["Reply"].waitToExist())
         XCTAssertTrue(app.buttons["Copy"].exists)
@@ -34,6 +35,7 @@ final class ChatActionsTests: XCTestCase {
         let original = "See you at 6, call me when you leave"
         let bubble = app.staticTexts[original]
         XCTAssertTrue(bubble.waitToExist())
+        bubble.waitUntilStill()
         bubble.press(forDuration: 1.0)
         app.buttons["Reply"].tap()
         XCTAssertTrue(app.element("chat.replybar").waitToExist())

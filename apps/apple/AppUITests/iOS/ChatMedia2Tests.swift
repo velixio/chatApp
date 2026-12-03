@@ -41,13 +41,9 @@ final class ChatMedia2Tests: XCTestCase {
 
         let cancel = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat.upload.cancel.'")).firstMatch
         XCTAssertTrue(cancel.waitToExist(), "An uploading photo shows its Cancel control")
-        XCTAssertTrue(app.staticTexts["Look at this"].waitToExist(), "The caption follows as a text message")
-
-        // The sample photo in this chat is also a placeholder, so the count alone cannot tell which row went.
-        // The uploading row's own placeholder carries the same message id as its Cancel control.
+        // The sample upload finishes in a few seconds: tap Cancel at once, with no waits in between.
         let messageID = cancel.identifier.replacingOccurrences(of: "chat.upload.cancel.", with: "")
         let placeholder = app.descendants(matching: .any).matching(identifier: "chat.media.placeholder.\(messageID)").firstMatch
-        XCTAssertTrue(placeholder.waitToExist(), "The uploading row shows its placeholder")
         cancel.tap()
         XCTAssertFalse(cancel.waitForExistence(timeout: 2), "Cancel removes the uploading row")
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: placeholder)

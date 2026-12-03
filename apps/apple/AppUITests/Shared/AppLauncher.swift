@@ -55,6 +55,22 @@ extension XCUIElement {
         return waitToExist(2)
     }
 
+    /// Waits until the element stops moving (the chat list is still scrolling to its start position for a moment
+    /// after it opens, and a press that starts during that scroll is cancelled).
+    @discardableResult
+    func waitUntilStill(timeout: TimeInterval = 6, for still: TimeInterval = 0.8) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        var last = frame
+        var since = Date()
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.2)
+            let now = frame
+            if now != last { last = now; since = Date() }
+            if Date().timeIntervalSince(since) >= still { return true }
+        }
+        return false
+    }
+
     /// Scrolls until the element is also clear of the tab bar. `scrollToExist` stops as soon as the element is in
     /// the tree, which can be under the bar, and a tap there lands on the bar and leaves the screen.
     func scrollToTap(in app: XCUIApplication, maxSwipes: Int = 4) -> Bool {

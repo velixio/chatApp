@@ -37,14 +37,18 @@ private struct BubbleWidthLimit: Layout {
     /// The message, for the debug trace of layout calls (`ChatDebug`).
     var traceID: String = ""
 
-    private func limited(_ proposal: ProposedViewSize) -> ProposedViewSize {
-        guard let width = proposal.width, width.isFinite else { return proposal }
-        return ProposedViewSize(width: width * fraction, height: proposal.height)
+    /// The child's size for an offered width. The height proposal is never passed on: a bubble's height follows from
+    /// its width alone, so `sizeThatFits` (nil or 32.3 high) and `placeSubviews` always agree. A zero width (the
+    /// stack's minimum-size probe) would wrap a text one letter to a line, so it is measured at the ideal width
+    /// instead and keeps the one-line height.
+    private func measure(_ child: LayoutSubview, width: CGFloat?) -> CGSize {
+        guard let width, width.isFinite, width > 0 else { return child.sizeThatFits(.unspecified) }
+        return child.sizeThatFits(ProposedViewSize(width: width * fraction, height: nil))
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let child = subviews.first else { return .zero }
-        let size = child.sizeThatFits(limited(proposal))
+        let size = measure(child, width: proposal.width)
         let offered = proposal.width.flatMap { $0.isFinite ? $0 : nil }
         let answer = CGSize(width: offered ?? size.width, height: size.height)
         ChatDebug.layout(.layoutSize, id: traceID, offered: proposal, answer: answer)
@@ -53,12 +57,8 @@ private struct BubbleWidthLimit: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let child = subviews.first else { return }
-        // Measure with the height that `sizeThatFits` was offered, not the height it answered: a child with a
-        // flexible height (a picture) can answer a different size for the two, and a row that measures one size
-        // and is placed at another never settles inside a lazy stack.
-        let offered = ProposedViewSize(width: bounds.width, height: proposal.height)
-        let size = child.sizeThatFits(limited(offered))
-        ChatDebug.layout(.layoutPlace, id: traceID, offered: offered, answer: size)
+        let size = measure(child, width: bounds.width)
+        ChatDebug.layout(.layoutPlace, id: traceID, offered: ProposedViewSize(width: bounds.width, height: nil), answer: size)
         let x = onRight ? bounds.maxX - size.width : bounds.minX
         child.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading,
                     proposal: ProposedViewSize(width: size.width, height: size.height))
