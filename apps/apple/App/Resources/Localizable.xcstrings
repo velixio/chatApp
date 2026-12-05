@@ -840,13 +840,13 @@
         }
       }
     },
-    "Check your connection, then try again." : {
+    "Try again. If it keeps happening, quit and reopen the app." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check your connection, then try again."
+            "value" : "Try again. If it keeps happening, quit and reopen the app."
           }
         }
       }
