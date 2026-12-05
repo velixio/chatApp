@@ -67,6 +67,7 @@ targets:
         PushGatewayKey: $(PUSH_GATEWAY_KEY)
         APNSEnvironment: $(APNS_ENVIRONMENT)
         KeychainAccessGroup: $(AppIdentifierPrefix)$(APP_ID).shared
+        MLSKeychainAccessGroup: $(AppIdentifierPrefix)$(APP_ID).shared
         AppGroupID: group.$(APP_ID)
         UIBackgroundModes: [voip, audio, remote-notification]
     settings:
@@ -121,6 +122,7 @@ targets:
         PushGatewayKey: $(PUSH_GATEWAY_KEY)
         APNSEnvironment: $(APNS_ENVIRONMENT)
         KeychainAccessGroup: $(AppIdentifierPrefix)$(APP_ID).shared
+        MLSKeychainAccessGroup: $(AppIdentifierPrefix)$(APP_ID).shared
         AppGroupID: group.$(APP_ID)
     settings:
       base:
@@ -163,6 +165,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
         KeychainAccessGroup: $(AppIdentifierPrefix)$(APP_ID).shared
+        MLSKeychainAccessGroup: $(AppIdentifierPrefix)$(APP_ID).shared
         AppGroupID: group.$(APP_ID)
     settings:
       base:
@@ -199,6 +202,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
         KeychainAccessGroup: $(AppIdentifierPrefix)$(APP_ID).shared
+        MLSKeychainAccessGroup: $(AppIdentifierPrefix)$(APP_ID).shared
         AppGroupID: group.$(APP_ID)
     settings:
       base:

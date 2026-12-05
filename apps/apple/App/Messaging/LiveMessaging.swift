@@ -197,7 +197,12 @@ struct LiveMessaging {
 
     private static func makeEngine(container: URL, accountID: String, deviceID: String) -> MLSEngine? {
         #if canImport(MLSFFIBindings)
-        return try? makeMLSEngine(identity: "\(accountID)/\(deviceID)", storage: MessagingLocations.mlsURL(in: container))
+        do {
+            return try makeMLSEngine(identity: "\(accountID)/\(deviceID)", storage: MessagingLocations.mlsURL(in: container))
+        } catch {
+            log.error("MLS engine error: \(String(describing: error), privacy: .public)")
+            return nil
+        }
         #else
         return nil
         #endif
