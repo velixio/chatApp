@@ -44,8 +44,9 @@ struct RootView: View {
         }
         .alert("Your chats couldn't be opened", isPresented: $model.liveStoreUnavailable) {
             Button("Try again") { Task { await model.retryLiveStore() } }
+            Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Check your connection, then try again.")
+            Text("Try again. If it keeps happening, quit and reopen the app.")
         }
         #if os(iOS)
         .fullScreenCover(isPresented: isCallPresented) {

@@ -4,6 +4,9 @@ import LocalStore
 import Messaging
 import SecureMessaging
 import ServerKit
+import os
+
+private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "app", category: "messaging")
 
 /// A value two threads can read and write (the network type and the auto-download settings live on the main
 /// actor, but `AttachmentService` reads them from its own actor).
@@ -107,25 +110,40 @@ struct LiveMessaging {
         session: Session, client: ServerClient, network: NetworkType, settings: AutoDownloadSettings,
         readReceipts: Bool
     ) async -> LiveMessaging? {
-        guard let container,
-              makeEngineAvailable(),
-              let database = try? Database(url: MessagingLocations.databaseURL(in: container)),
-              (try? migrate(database)) != nil else { return nil }
+        guard let container else { log.error("chats unavailable: no data folder"); return nil }
+        guard makeEngineAvailable() else { log.error("chats unavailable: no MLS engine in this build"); return nil }
+        let database: Database
+        do {
+            database = try Database(url: MessagingLocations.databaseURL(in: container))
+            try migrate(database)
+        } catch {
+            log.error("chats unavailable: database open or migrate failed: \(String(describing: error), privacy: .public)")
+            return nil
+        }
         let now: @Sendable () -> Date = { Date() }
         let lock = ProcessLock(url: MessagingLocations.lockURL(in: container))
         let media = MessagingLocations.mediaURL(in: container)
         // Data left by another account or device (or by a sign-out wipe that never finished) is wiped before anything opens
         // it, and before the engine opens its storage. If the wipe fails, no live store is installed.
         let repo = Repository(db: database, now: now)
-        guard (try? await LocalAccountData.prepare(
-            accountID: session.accountID, deviceID: session.deviceID, container: container, repo: repo,
-            wipe: { @Sendable in try await DeviceSync.wipe(
-                repo: repo, mediaDirectory: media, lock: lock,
-                wipeMLS: { try MessagingLocations.removeMLSStorage(in: container) }, deleteSigningKey: deleteSigningKey) }
-        )) != nil,
-              (try? FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)) != nil,
-              let mls = makeEngine(container: container, accountID: session.accountID, deviceID: session.deviceID)
-        else { return nil }
+        do {
+            try await LocalAccountData.prepare(
+                accountID: session.accountID, deviceID: session.deviceID, container: container, repo: repo,
+                wipe: { @Sendable in try await DeviceSync.wipe(
+                    repo: repo, mediaDirectory: media, lock: lock,
+                    wipeMLS: { try MessagingLocations.removeMLSStorage(in: container) }, deleteSigningKey: deleteSigningKey) })
+        } catch {
+            log.error("chats unavailable: local data prepare failed: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+        do {
+            try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
+        } catch {
+            log.error("chats unavailable: media folder failed: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+        guard let mls = makeEngine(container: container, accountID: session.accountID, deviceID: session.deviceID)
+        else { log.error("chats unavailable: MLS engine failed to open its storage"); return nil }
         let deps = MessagingDeps(
             me: (session.accountID, session.deviceID), server: client, mls: mls,
             repo: repo, lock: lock,
