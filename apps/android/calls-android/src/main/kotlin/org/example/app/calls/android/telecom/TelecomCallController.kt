@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.telecom.TelecomManager
 import java.util.concurrent.ConcurrentHashMap
+import org.example.app.calls.android.AudioRouter
 import org.example.app.calls.android.CallController
 import org.example.app.calls.android.CallExtras
 import org.example.app.calls.android.CallInfo
@@ -82,6 +83,8 @@ class TelecomCallController(private val context: Context, ringer: Ringer = Syste
     }
 
     override fun reportMissed(call: CallInfo) = CallNotifications.missed(context, call)
+
+    override fun audioRouter(callId: String): AudioRouter = TelecomAudioRouter(callId)
 }
 
 /**
@@ -114,6 +117,7 @@ class FallbackCallController(private val telecom: CallController, private val pl
     fun telecomFailed(callId: String) {
         val p = placed[callId] ?: return
         if (!onPlain.add(callId)) return
+        routers[callId]?.switchTo(plain.audioRouter(callId))
         if (p.incoming) plain.reportIncoming(p.call) else plain.reportOutgoing(p.call)
     }
 
@@ -125,8 +129,63 @@ class FallbackCallController(private val telecom: CallController, private val pl
         val controller = of(callId)
         placed.remove(callId)
         onPlain.remove(callId)
+        routers.remove(callId)
         controller.reportEnded(callId, reason)
     }
 
     override fun reportMissed(call: CallInfo) = plain.reportMissed(call)
+
+    /**
+     * The router follows the call: if Telecom refuses the call after its audio started, [telecomFailed] moves the
+     * router to the plain one, so a call is never left without a route.
+     */
+    override fun audioRouter(callId: String): AudioRouter = SwitchingAudioRouter(of(callId).audioRouter(callId)).also {
+        routers[callId] = it
+    }
+
+    private val routers = ConcurrentHashMap<String, SwitchingAudioRouter>()
+}
+
+/** An [AudioRouter] whose target can change once, while it runs ([FallbackCallController]). */
+private class SwitchingAudioRouter(private var target: AudioRouter) : AudioRouter {
+    private var video = false
+    private var speaker: ((Boolean) -> Unit)? = null
+    private var wantSpeaker: Boolean? = null
+    private var released = false
+
+    @Synchronized
+    override fun start(video: Boolean, onSpeaker: (Boolean) -> Unit) {
+        this.video = video
+        speaker = onSpeaker
+        target.start(video, onSpeaker)
+    }
+
+    @Synchronized
+    override fun setSpeaker(on: Boolean) {
+        wantSpeaker = on
+        target.setSpeaker(on)
+    }
+
+    @Synchronized
+    override fun setVideo(on: Boolean) {
+        video = on
+        target.setVideo(on)
+    }
+
+    @Synchronized
+    override fun release() {
+        released = true
+        target.release()
+    }
+
+    /** Hands the running call to [next], carrying over what the user asked for. */
+    @Synchronized
+    fun switchTo(next: AudioRouter) {
+        if (released) return
+        target.release()
+        target = next
+        val report = speaker ?: return
+        next.start(video, report)
+        wantSpeaker?.let { next.setSpeaker(it) }
+    }
 }

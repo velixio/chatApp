@@ -24,6 +24,12 @@ interface CallController {
 
     /** A call that ended before this device could ring: a "Missed call" notice. */
     fun reportMissed(call: CallInfo)
+
+    /**
+     * Where this call's sound goes (earpiece, speaker, headset, Bluetooth), done the way this controller shows the
+     * call: through Telecom, or through `AudioManager`. Asked once when the call's audio starts.
+     */
+    fun audioRouter(callId: String): AudioRouter = NoAudioRouter
 }
 
 /** Who an account is to this device. Only a contact that is not blocked rings. */

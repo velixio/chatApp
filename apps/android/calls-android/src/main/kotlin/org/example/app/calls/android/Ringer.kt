@@ -28,6 +28,16 @@ class SystemRinger(context: Context) : Ringer {
     enum class Alert { Ring, Vibrate, Silent }
 
     companion object {
+        /**
+         * The audio usage the ringtone plays with. `USAGE_NOTIFICATION_RINGTONE` is also played on the loudspeaker
+         * when a headset is connected (a phone ringing out loud is what a ringtone is for), so with a headset the
+         * ring uses `USAGE_VOICE_COMMUNICATION_SIGNALLING`, which the phone sends to where call audio goes (the
+         * headset), not to the loudspeaker. Its volume is the call volume. Without a headset: the ringtone usage,
+         * with the ringer volume, as before.
+         */
+        fun ringUsage(headsetConnected: Boolean): Int =
+            if (headsetConnected) AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING else AudioAttributes.USAGE_NOTIFICATION_RINGTONE
+
         private val PATTERN = longArrayOf(0, 1_000, 1_000)
 
         fun alert(ringerMode: Int, interruptionFilter: Int, callsFromAnyone: Boolean): Alert {
@@ -59,7 +69,7 @@ class SystemRinger(context: Context) : Ringer {
                         ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                     ringtone = RingtoneManager.getRingtone(context, uri)?.apply {
                         audioAttributes = AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                            .setUsage(ringUsage(headsetConnected()))
                             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                             .build()
                         isLooping = true
@@ -83,6 +93,12 @@ class SystemRinger(context: Context) : Ringer {
         ringtone = null
         if (vibrating) vibrator()?.cancel()
         vibrating = false
+    }
+
+    /** A wired, USB or Bluetooth headset (or earbuds) is connected now. */
+    private fun headsetConnected(): Boolean {
+        val audio = context.getSystemService(AudioManager::class.java) ?: return false
+        return AudioDeviceTypes.headsetConnected(audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type })
     }
 
     private fun currentAlert(): Alert {

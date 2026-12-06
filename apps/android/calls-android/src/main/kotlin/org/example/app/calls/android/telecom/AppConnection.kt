@@ -2,11 +2,19 @@ package org.example.app.calls.android.telecom
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.OutcomeReceiver
+import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
+import android.telecom.CallEndpointException
 import android.telecom.Connection
 import android.telecom.DisconnectCause
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import java.util.concurrent.ConcurrentHashMap
+import androidx.annotation.RequiresApi
+import org.example.app.calls.android.AudioDevices
+import org.example.app.calls.android.AudioRoute
 import org.example.app.calls.android.CallExtras
 import org.example.app.calls.android.CallInfo
 import org.example.app.calls.android.CallsRuntime
@@ -17,7 +25,7 @@ import org.example.app.core.calls.CallEndReason
  * One call in Telecom. Telecom's requests (answer from a headset or watch, reject, disconnect) go to the engine;
  * the engine's results come back through [TelecomCallController]. Being self-managed, it shows its own UI.
  */
-class AppConnection(private val context: Context, val call: CallInfo) : Connection() {
+class AppConnection(private val context: Context, val call: CallInfo) : Connection(), TelecomAudioPort {
     init {
         connectionProperties = PROPERTY_SELF_MANAGED
         connectionCapabilities = CAPABILITY_MUTE
@@ -55,6 +63,64 @@ class AppConnection(private val context: Context, val call: CallInfo) : Connecti
         CallsRuntime.engine?.hangUp()
     }
 
+    // Audio routes. Telecom tells the connection which outputs exist and which one is in use; the call's
+    // [TelecomAudioRouter] (if the call already started its audio) is told at once, else it reads these when it starts.
+
+    @Volatile var availableDevices = AudioDevices()
+        private set
+    @Volatile var currentRoute: AudioRoute? = null
+        private set
+    private var endpoints: List<CallEndpoint> = emptyList()
+
+    /** API 34 and later: the outputs Telecom offers changed (a headset or earbuds connected or disconnected). */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    override fun onAvailableCallEndpointsChanged(availableEndpoints: List<CallEndpoint>) {
+        endpoints = availableEndpoints
+        availableDevices = TelecomRoutes.devices(availableEndpoints.map { it.endpointType })
+        notifyRouter()
+    }
+
+    /** API 34 and later: the output in use changed. */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    override fun onCallEndpointChanged(endpoint: CallEndpoint) {
+        currentRoute = TelecomRoutes.route(endpoint.endpointType)
+        notifyRouter()
+    }
+
+    /** API 29 to 33 (and still called after, but then the endpoint callbacks above are the ones used). */
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun onCallAudioStateChanged(state: CallAudioState?) {
+        if (state == null || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        availableDevices = TelecomRoutes.devicesFromMask(state.supportedRouteMask)
+        currentRoute = TelecomRoutes.routeFromMask(state.route)
+        notifyRouter()
+    }
+
+    private fun notifyRouter() {
+        AppConnections.routers[call.callId]?.onTelecomState(availableDevices, currentRoute)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun requestRoute(route: AudioRoute): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val type = TelecomRoutes.endpointType(route)
+            val endpoint = endpoints.firstOrNull { it.endpointType == type } ?: return false
+            requestCallEndpointChange(
+                endpoint,
+                java.util.concurrent.Executor { it.run() },
+                object : OutcomeReceiver<Void, CallEndpointException> {
+                    override fun onResult(result: Void?) = Unit
+
+                    // Refused: the screen goes back to the route that is really in use.
+                    override fun onError(error: CallEndpointException) = notifyRouter()
+                },
+            )
+        } else {
+            setAudioRoute(TelecomRoutes.mask(route))
+        }
+        return true
+    }
+
     /** The engine ended the call. */
     fun end(reason: CallEndReason) {
         setDisconnected(DisconnectCause(cause(reason)))
@@ -90,8 +156,12 @@ internal object AppConnections {
 
     fun isEnded(callId: String): Boolean = synchronized(ended) { callId in ended }
 
+    /** The call's audio router, while its audio runs. */
+    val routers = ConcurrentHashMap<String, TelecomAudioRouter>()
+
     fun put(connection: AppConnection) {
         byCall[connection.call.callId] = connection
+        routers[connection.call.callId]?.bind(connection)
     }
 
     operator fun get(callId: String): AppConnection? = byCall[callId]
