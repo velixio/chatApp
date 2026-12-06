@@ -1,0 +1,106 @@
+#if os(macOS)
+import SwiftUI
+
+/// The "Update available" row: what the updater is doing, and the click that downloads and opens the new version.
+struct UpdateRow: View {
+    let updater: MacUpdater
+
+    var body: some View {
+        switch updater.state {
+        case .none:
+            EmptyView()
+        case .downloading(let fraction):
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Downloading update")
+                    .font(.subheadline)
+                ProgressView(value: fraction)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Downloading update")
+            .accessibilityValue(Text(fraction, format: .percent.precision(.fractionLength(0))))
+            .accessibilityIdentifier("update.available")
+        case .ready where updater.opened:
+            // The app is sandboxed and cannot replace itself, so the person finishes the install.
+            Text("The new version is open. Drag \(AppBrand.name) to Applications to finish.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("update.available")
+        case .available, .ready, .failed:
+            Button { updater.install() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.circle")
+                        .foregroundStyle(AppColor.accent)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(updater.state == .failed ? "Couldn't download the update. Try again." : "Update available")
+                            .font(.subheadline)
+                        if let version = updater.version, updater.state != .failed {
+                            Text("Version \(version)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Download the new version")
+            .accessibilityLabel(updater.state == .failed ? "Couldn't download the update. Try again."
+                                : "Update available, version \(updater.version ?? "")")
+            .accessibilityHint("Downloads the new version and opens it")
+            .accessibilityIdentifier("update.available")
+        }
+    }
+}
+
+/// The strip at the bottom of the Mac list column; it takes no room when there is no update.
+struct UpdateBanner: View {
+    let updater: MacUpdater
+
+    var body: some View {
+        if updater.state != .none {
+            VStack(spacing: 0) {
+                Divider()
+                UpdateRow(updater: updater)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+            }
+            .motion(Motion.standard, value: updater.state)
+        }
+    }
+}
+
+/// Settings > Help > About: the check button, its result, and the update row when there is one.
+struct UpdateSettingsRows: View {
+    let updater: MacUpdater
+
+    var body: some View {
+        if updater.state != .none {
+            UpdateRow(updater: updater)
+        }
+        Button {
+            Task { await updater.check(userAsked: true) }
+        } label: {
+            HStack {
+                Text("Check for updates")
+                Spacer()
+                if updater.isChecking { ProgressView().controlSize(.small) }
+            }
+        }
+        .disabled(updater.isChecking)
+        .accessibilityIdentifier("update.check")
+        switch updater.notice {
+        case .upToDate:
+            Text("\(AppBrand.name) is up to date.")
+                .font(.footnote).foregroundStyle(.secondary)
+        case .checkFailed:
+            Text("Couldn't check for updates.")
+                .font(.footnote).foregroundStyle(.secondary)
+        case nil:
+            EmptyView()
+        }
+    }
+}
+#endif
