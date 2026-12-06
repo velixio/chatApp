@@ -4702,6 +4702,17 @@
         }
       }
     },
+    "Chat list width" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat list width"
+          }
+        }
+      }
+    },
     "Your profile" : {
       "extractionState" : "manual",
       "localizations" : {

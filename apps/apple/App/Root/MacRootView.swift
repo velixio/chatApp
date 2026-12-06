@@ -25,14 +25,16 @@ struct MacRootView: View {
     /// The person asked for the search field (⌘F), so the launch-time release below must not take it away.
     @State private var searchRequested = false
     @FocusState private var searchFocused: Bool
+    /// The list column's width, dragged by its trailing edge (300–380) and kept between launches.
+    @AppStorage("mac.listColumnWidth") private var listWidth: Double = MacColumnDivider.defaultWidth
 
     var body: some View {
         HStack(spacing: 0) {
             MacRail(model: model, section: $section)
             Divider()
             listColumn
-                .frame(width: 340)
-            Divider()
+                .frame(width: MacColumnDivider.clamp(listWidth))
+            MacColumnDivider(width: $listWidth)
             NavigationStack(path: $detailPath) {
                 detailRoot
                     .navigationDestination(for: ChatRoute.self) { route in
@@ -304,6 +306,57 @@ private struct MacEmptyDetail: View {
         .background(AppColor.chatWallpaper)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(id)
+    }
+}
+
+/// The edge between the list column and the conversation (mockup 13): drag it to resize the list between 300 and
+/// 380 points, double-click it for the default width. VoiceOver adjusts it in steps of 20.
+struct MacColumnDivider: View {
+    static let range: ClosedRange<Double> = 300...380
+    static let defaultWidth: Double = 350
+    static func clamp(_ width: Double) -> Double { min(max(width, range.lowerBound), range.upperBound) }
+
+    @Binding var width: Double
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var dragStart: Double?
+    @State private var hovering = false
+
+    var body: some View {
+        Divider()
+            .overlay {
+                Color.clear
+                    .frame(width: 8)
+                    .contentShape(Rectangle())
+                    .onHover { inside in
+                        guard inside != hovering else { return }
+                        hovering = inside
+                        if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                    }
+                    .gesture(
+                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                            .onChanged { value in
+                                let start = dragStart ?? Self.clamp(width)
+                                dragStart = start
+                                // The list is on the leading side: in right-to-left layouts dragging left widens it.
+                                let delta = layoutDirection == .rightToLeft ? -value.translation.width : value.translation.width
+                                width = Self.clamp(start + delta)
+                            }
+                            .onEnded { _ in dragStart = nil }
+                    )
+                    .onTapGesture(count: 2) { width = Self.defaultWidth }
+            }
+            .onDisappear { if hovering { NSCursor.pop(); hovering = false } }
+            .accessibilityElement()
+            .accessibilityLabel("Chat list width")
+            .accessibilityValue(Text("\(Int(Self.clamp(width)))"))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: width = Self.clamp(Self.clamp(width) + 20)
+                case .decrement: width = Self.clamp(Self.clamp(width) - 20)
+                @unknown default: break
+                }
+            }
+            .accessibilityIdentifier("mac.listColumn.divider")
     }
 }
 

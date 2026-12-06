@@ -27,7 +27,9 @@ p.note{color:var(--sec);margin:0 0 22px;max-width:1000px;font-size:14px}
 .me{width:32px;height:32px;border-radius:50%;background:#C9874A;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:13px}
 /* list column */
 .list{width:350px;flex:none;border-right:1px solid var(--line);display:flex;flex-direction:column;position:relative}
-.grip{position:absolute;right:-3px;top:0;bottom:0;width:6px;cursor:col-resize}
+.grip{position:absolute;right:-4px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:3}
+.grip:hover,.grip.on{background:linear-gradient(90deg,transparent 3px,var(--accent) 3px,var(--accent) 5px,transparent 5px)}
+body.dragging{cursor:col-resize;user-select:none}
 .lh{display:flex;align-items:center;padding:44px 16px 10px}
 .lh h2{font-size:22px;margin:0;flex:1;font-weight:700}
 .rb{width:32px;height:32px;border-radius:50%;background:var(--raised);display:flex;align-items:center;justify-content:center;color:var(--text)}
@@ -188,6 +190,7 @@ p.note{color:var(--sec);margin:0 0 22px;max-width:1000px;font-size:14px}
   <div class="me" title="Your profile">S</div>
  </nav>
  <section class="list">
+  <div class="grip" title="Drag to resize (300–380)"></div>
   <div class="lh"><h2>Calls</h2><div class="rb" title="New call"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div></div>
   <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search</div>
   <div class="chips"><div class="chip sel">All</div><div class="chip">Missed</div></div>
@@ -213,5 +216,15 @@ p.note{color:var(--sec);margin:0 0 22px;max-width:1000px;font-size:14px}
  <div><b>Mac conventions.</b> A right-click or Control-click opens the row's context menu: pin, mute, mark as read or unread, archive, delete. Message bubbles open the same message menu by right-click as by long-press on a phone. Rows highlight on hover.</div>
  <div><b>Change from the current build.</b> The list column is fixed at 340pt in <code>MacRootView.swift</code>. This mockup makes it resizable between 300 and 380pt (default 350), as the brief asks. Other differences need the CI screenshot tour to see.</div>
 </div>
+<script>
+// Drag the edge between the list and the conversation: 300 to 380, both windows share the width (as the app remembers it).
+let w=350;const lists=[...document.querySelectorAll('.list')];
+document.querySelectorAll('.grip').forEach(g=>g.addEventListener('pointerdown',e=>{
+ e.preventDefault();const x0=e.clientX,w0=w;g.classList.add('on');document.body.classList.add('dragging');
+ const mv=ev=>{w=Math.max(300,Math.min(380,w0+ev.clientX-x0));lists.forEach(l=>l.style.width=w+'px')};
+ const up=()=>{g.classList.remove('on');document.body.classList.remove('dragging');removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};
+ addEventListener('pointermove',mv);addEventListener('pointerup',up)}));
+document.querySelectorAll('.grip').forEach(g=>g.addEventListener('dblclick',()=>{w=350;lists.forEach(l=>l.style.width=w+'px')}));
+</script>
 </body>
 </html>
