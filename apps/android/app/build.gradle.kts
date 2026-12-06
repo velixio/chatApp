@@ -5,10 +5,16 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// The only place the application ID is set. Never copy it into another file.
-val appId: String = Properties().apply {
-    rootProject.file("app-id.properties").inputStream().use { load(it) }
-}.getProperty("applicationId")
+// The application ID, in order: the APP_ID environment variable (CI sets it from the APP_ID repository
+// variable), the git-ignored local-app.properties (key applicationId), then app-id.properties
+// (the placeholder). Never copy it into another tracked file.
+val appId: String = System.getenv("APP_ID")?.takeIf { it.isNotBlank() }
+    ?: sequenceOf("local-app.properties", "app-id.properties")
+        .map { rootProject.file(it) }
+        .filter { it.exists() }
+        .map { f -> Properties().apply { f.inputStream().use { load(it) } }.getProperty("applicationId") }
+        .firstOrNull { !it.isNullOrBlank() }
+    ?: error("No applicationId in APP_ID, local-app.properties or app-id.properties")
 
 android {
     namespace = "org.example.app"

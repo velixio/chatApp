@@ -137,7 +137,7 @@ private fun Avatar(name: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** "@shimul" with its state: a small spinner while checking, a tick when free, the error colour when taken or not allowed. */
+/** "@maya" with its state: a small spinner while checking, a tick when free, the error colour when taken or not allowed. */
 @Composable
 private fun UsernameChip(username: String, check: UsernameCheck?, modifier: Modifier, onClick: () -> Unit) {
     val bad = check == UsernameCheck.Taken || check == UsernameCheck.Invalid

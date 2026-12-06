@@ -22,17 +22,17 @@ jobs:
   android:
     uses: ./.github/workflows/android-build.yml
     with:
-      server_host: chat.shimul.me
+      server_host: ${{ vars.SERVER_HOST }}
 
   ios:
     uses: ./.github/workflows/ios-build.yml
     with:
-      server_host: chat.shimul.me
+      server_host: ${{ vars.SERVER_HOST }}
 
   mac:
     uses: ./.github/workflows/mac-build.yml
     with:
-      server_host: chat.shimul.me
+      server_host: ${{ vars.SERVER_HOST }}
 
   server:
     runs-on: ubuntu-24.04

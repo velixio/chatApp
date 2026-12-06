@@ -38,6 +38,12 @@ fi
 # An ID followed by anything but a letter, digit or underscore: "<id>.nse" counts, "<id>le" does not.
 pattern() { printf '%s([^A-Za-z0-9_]|$)' "$(printf '%s' "$1" | sed 's/[.]/\\./g')"; }
 ids="$(pattern "$placeholder")|$(pattern "$app_id")"
+# The git-ignored local override (AppID.local.xcconfig) holds the real ID: it must not appear in tracked files either.
+local_xcconfig=apps/apple/AppID.local.xcconfig
+if [ -f "$local_xcconfig" ]; then
+  local_id=$(sed -nE 's/^[[:space:]]*APP_ID[[:space:]]*=[[:space:]]*([^[:space:]/]+).*/\1/p' "$local_xcconfig" | head -n 1)
+  [ -z "$local_id" ] || ids="$ids|$(pattern "$local_id")"
+fi
 
 # Tracked files only: git-ignored build output (.build, the MLS Kotlin bindings) is never read.
 dirs=()

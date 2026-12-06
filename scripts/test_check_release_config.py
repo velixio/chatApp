@@ -339,6 +339,16 @@ class CheckReleaseConfigTests(unittest.TestCase):
         self.assertIn("app group group.com.realbrand.chat", r.stdout)
         self.assertIn("real bundle ID (found com.realbrand.chat.mac.nse)", r.stdout)
 
+    def test_app_id_from_local_xcconfig_override(self):
+        make_fixture(self.root)
+        use_app_id_xcconfig(self.root, "org.example.app")
+        with open(os.path.join(self.root, "AppID.xcconfig"), "a") as f:
+            f.write('#include? "AppID.local.xcconfig"\n')
+        with open(os.path.join(self.root, "AppID.local.xcconfig"), "w") as f:
+            f.write("APP_ID = com.realbrand.chat\n")
+        r = run(self.root)
+        self.assertIn("app group group.com.realbrand.chat", r.stdout)
+
     def test_placeholder_app_id_in_xcconfig_flagged(self):
         make_fixture(self.root)
         use_app_id_xcconfig(self.root, "org.example.app")

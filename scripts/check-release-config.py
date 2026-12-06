@@ -69,12 +69,25 @@ def resolve(value, settings, overrides=None):
 
 
 def load_xcconfig(path):
-    """KEY = VALUE lines of an .xcconfig file; `//` comments and #include lines are skipped."""
+    """KEY = VALUE lines of an .xcconfig file; `//` comments are skipped. `#include "x"` and
+    `#include? "x"` load a file next to it (the optional form may be missing), and a later line
+    overrides an earlier one, as in Xcode."""
     settings = {}
     with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.split("//", 1)[0].strip()
-            if not line or line.startswith("#"):
+            if not line:
+                continue
+            if line.startswith("#include"):
+                optional = line.startswith("#include?")
+                name = line.split(None, 1)[1].strip().strip('"') if " " in line else ""
+                inc = os.path.join(os.path.dirname(path), name)
+                if name and os.path.isfile(inc):
+                    settings.update(load_xcconfig(inc))
+                elif not optional:
+                    raise SystemExit("error: %s includes %s, which is missing" % (path, name))
+                continue
+            if line.startswith("#"):
                 continue
             key, sep, value = line.partition("=")
             if sep:

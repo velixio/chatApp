@@ -10,8 +10,10 @@ fun props(path: String): Properties = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
-// Application ID: only from app-id.properties.
-val appId: String = props("app-id.properties").getProperty("applicationId")
+// Application ID: same order as app/build.gradle.kts: APP_ID env, local-app.properties, app-id.properties.
+val appId: String = System.getenv("APP_ID")?.takeIf { it.isNotBlank() }
+    ?: props("local-app.properties").getProperty("applicationId")?.takeIf { it.isNotBlank() }
+    ?: props("app-id.properties").getProperty("applicationId")
 // Gateway URL and public key: committed, not secret (docs/protocol/push.md).
 val gateway = props("push-gateway.properties")
 // Firebase options: owner credential file, gitignored, may be absent (debug and tests).

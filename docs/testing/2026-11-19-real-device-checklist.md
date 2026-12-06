@@ -1,7 +1,7 @@
 # Real-device check (v0.2.0)
 
 Three devices: an Android phone (APK), an iPhone (unsigned .ipa, sideloaded), a Mac (zip).
-Two accounts on chat.shimul.me: **A** (Android + Mac linked) and **B** (iPhone).
+Two accounts on the production server (SERVER_HOST variable): **A** (Android + Mac linked) and **B** (iPhone).
 Unsigned iPhone/Mac builds sign in with the email code (no passkeys). Note anything that
 looks wrong, is slow, or needs explaining; a screenshot per problem is enough.
 

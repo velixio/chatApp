@@ -304,6 +304,8 @@ jobs:
         run: scripts/android-fetch-rnnoise-model.sh
       - name: Build the unsigned release bundle (no signing properties are set on CI)
         working-directory: apps/android
+        env:
+          APP_ID: ${{ vars.APP_ID }}
         run: ./gradlew --no-daemon :app:bundleRelease :app:exportRuntimeDependencies
       - name: Bundle ABIs are exactly arm64-v8a, armeabi-v7a, x86_64; 16 KB alignment of 64-bit libraries
         run: scripts/check-android-bundle.sh --require libmlsffi.so apps/android/app/build/outputs/bundle/release/app-release.aab

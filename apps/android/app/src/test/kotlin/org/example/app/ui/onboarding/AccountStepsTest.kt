@@ -30,45 +30,45 @@ class AccountStepsTest {
 
     @Test
     fun nameShowsTheSuggestedUsernameAsAChipAndNoUsernameField() {
-        rule.setContent { AppTheme { NameScreen(SignUpDraft("Shimul", "shimul"), UsernameCheck.Available, null, {}, {}, {}) } }
-        rule.onNodeWithContentDescription("@shimul, available").assertExists()
+        rule.setContent { AppTheme { NameScreen(SignUpDraft("Maya", "maya"), UsernameCheck.Available, null, {}, {}, {}) } }
+        rule.onNodeWithContentDescription("@maya, available").assertExists()
         rule.onNodeWithContentDescription("Username").assertDoesNotExist()
     }
 
     @Test
     fun tappingTheChipOpensTheUsernameField() {
-        rule.setContent { AppTheme { NameScreen(SignUpDraft("Shimul", "shimul"), UsernameCheck.Available, null, {}, {}, {}) } }
-        rule.onNodeWithContentDescription("@shimul, available").performClick()
+        rule.setContent { AppTheme { NameScreen(SignUpDraft("Maya", "maya"), UsernameCheck.Available, null, {}, {}, {}) } }
+        rule.onNodeWithContentDescription("@maya, available").performClick()
         rule.onNodeWithContentDescription("Username").assertExists()
     }
 
     @Test
     fun noSuggestionShowsTheUsernameFieldFromTheStart() {
-        rule.setContent { AppTheme { NameScreen(SignUpDraft("শিমুল", ""), null, null, {}, {}, {}) } }
+        rule.setContent { AppTheme { NameScreen(SignUpDraft("মায়া", ""), null, null, {}, {}, {}) } }
         rule.onNodeWithContentDescription("Username").assertExists()
     }
 
     @Test
     fun usernameTakenShowsTheSpecsWords() {
-        rule.setContent { AppTheme { NameScreen(SignUpDraft("Shimul", "sh", usernameEdited = true), UsernameCheck.Taken, null, {}, {}, {}) } }
+        rule.setContent { AppTheme { NameScreen(SignUpDraft("Maya", "sh", usernameEdited = true), UsernameCheck.Taken, null, {}, {}, {}) } }
         rule.onNodeWithText("Taken").assertExists()
     }
 
     @Test
     fun usernameInvalidShowsTheSpecsWords() {
-        rule.setContent { AppTheme { NameScreen(SignUpDraft("Shimul", "sh", usernameEdited = true), UsernameCheck.Invalid, null, {}, {}, {}) } }
+        rule.setContent { AppTheme { NameScreen(SignUpDraft("Maya", "sh", usernameEdited = true), UsernameCheck.Invalid, null, {}, {}, {}) } }
         rule.onNodeWithText("3–32 letters, numbers or _").assertExists()
     }
 
     @Test
     fun usernameUnknownShowsTheSpecsWords() {
-        rule.setContent { AppTheme { NameScreen(SignUpDraft("Shimul", "sh", usernameEdited = true), UsernameCheck.Unknown, null, {}, {}, {}) } }
+        rule.setContent { AppTheme { NameScreen(SignUpDraft("Maya", "sh", usernameEdited = true), UsernameCheck.Unknown, null, {}, {}, {}) } }
         rule.onNodeWithText("Couldn't check").assertExists()
     }
 
     @Test
     fun aTakenUsernameFromSignUpShowsTheErrorUnderTheOpenField() {
-        rule.setContent { AppTheme { NameScreen(SignUpDraft("Shimul", "shimul", usernameEdited = true), UsernameCheck.Taken, AccountError.UsernameTaken, {}, {}, {}) } }
+        rule.setContent { AppTheme { NameScreen(SignUpDraft("Maya", "maya", usernameEdited = true), UsernameCheck.Taken, AccountError.UsernameTaken, {}, {}, {}) } }
         rule.onNodeWithContentDescription("Username").assertExists()
         rule.onNodeWithText("Taken").assertIsDisplayed()
     }

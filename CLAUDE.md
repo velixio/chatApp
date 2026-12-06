@@ -37,7 +37,7 @@ and why.
 - Current phase:
   1. UI design pass: Mac layout and sign-in first, with mockups the owner approves.
   2. Fix the server sign-in error.
-  3. Deploy the server at chat.shimul.me.
+  3. Deploy the production server (host in the SERVER_HOST repository variable).
   4. Real-device checks.
 - Next milestone: a v0.5.0 release with the redesigned UI. No deadline set.
 - Decision owner: the project owner. Builders and reviewers are agents you manage.

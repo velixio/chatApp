@@ -70,6 +70,15 @@ jobs:
       - name: Fetch the noise model
         run: apps/apple/Packages/CallMedia/scripts/fetch-rnnoise-model.sh
 
+      - name: Write the app ID
+        env:
+          APP_ID: ${{ vars.APP_ID }}
+        run: |
+          set -euo pipefail
+          [[ -n "$APP_ID" ]] || { echo "::error::Set the APP_ID repository variable"; exit 1; }
+          [[ "$APP_ID" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::Bad APP_ID"; exit 1; }
+          printf 'APP_ID = %s\n' "$APP_ID" > apps/apple/AppID.local.xcconfig
+
       - name: Generate Xcode project
         run: |
           brew install xcodegen
@@ -81,8 +90,11 @@ jobs:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SERVER_HOST: ${{ vars.SERVER_HOST }}
         run: |
           set -euo pipefail
+          [[ -n "$SERVER_HOST" ]] || { echo "::error::Set the SERVER_HOST repository variable"; exit 1; }
+          [[ "$SERVER_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::Bad SERVER_HOST"; exit 1; }
           work="$RUNNER_TEMP/mac-distribution"
           mkdir -m 700 "$work"
           key="$work/key.p8"
@@ -97,8 +109,8 @@ jobs:
           xcodebuild -project apps/apple/App.xcodeproj -scheme AppMac -configuration Release \
             -destination 'generic/platform=macOS' -archivePath "$work/App.xcarchive" \
             "${auth[@]}" DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
-            ENABLE_HARDENED_RUNTIME=YES DEFAULT_SERVER_HOST=chat.shimul.me \
-            PASSKEY_DOMAINS=chat.shimul.me "${version_args[@]}" archive
+            ENABLE_HARDENED_RUNTIME=YES DEFAULT_SERVER_HOST=chat.maya.me \
+            PASSKEY_DOMAINS=chat.maya.me "${version_args[@]}" archive
 
           options="$work/ExportOptions.plist"
           plutil -create xml1 "$options"

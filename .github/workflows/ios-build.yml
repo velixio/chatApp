@@ -9,16 +9,16 @@ on:
   workflow_dispatch:
     inputs:
       server_host:
-        description: Server the app connects to by default
-        default: chat.shimul.me
-        required: true
+        description: Server the app connects to by default (empty uses the SERVER_HOST repository variable)
+        default: ''
+        required: false
   # release.yml calls this for a version tag.
   workflow_call:
     inputs:
       server_host:
-        description: Server the app connects to by default
+        description: Server the app connects to by default (empty uses the SERVER_HOST repository variable)
         type: string
-        default: chat.shimul.me
+        default: ''
         required: false
 
 permissions:
@@ -53,13 +53,13 @@ jobs:
       # PASSKEY_DOMAINS=none: an unsigned app cannot use passkeys, so it goes straight to the email code.
       - name: Build the app
         env:
-          SERVER_HOST: ${{ inputs.server_host }}
+          SERVER_HOST: ${{ inputs.server_host || vars.SERVER_HOST }}
         run: |
           set -euo pipefail
-          [[ "$SERVER_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::Bad server name"; exit 1; }
+          [[ -z "$SERVER_HOST" || "$SERVER_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::Bad server name"; exit 1; }
           xcodebuild -project apps/apple/App.xcodeproj -scheme AppiOS -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" \
-            DEFAULT_SERVER_HOST="$SERVER_HOST" PASSKEY_DOMAINS=none \
+            ${SERVER_HOST:+DEFAULT_SERVER_HOST="$SERVER_HOST"} PASSKEY_DOMAINS=none \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= CODE_SIGN_ENTITLEMENTS= \
             build
 

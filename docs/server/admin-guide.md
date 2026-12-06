@@ -19,6 +19,17 @@ You need a Linux host with Docker and the compose plugin, a DNS name pointing at
 
 The server policy (invite requirement, call quality limits, retention, upload limits, abuse contact) is a JSON file named by `APP_POLICY_FILE`; see section 5 of the design for the fields and defaults.
 
+## Your app ID and server host (building the apps)
+
+The repository holds only placeholders (`org.example.app`, `home.example.org`). Your real values stay out of it:
+
+| Value | CI (repository variable) | Local build (git-ignored file) |
+|---|---|---|
+| App ID (bundle and application ID) | `APP_ID` | iPhone and Mac: `apps/apple/AppID.local.xcconfig` with `APP_ID = <your ID>`. Android: `apps/android/local-app.properties` with `applicationId=<your ID>`, or the `APP_ID` environment variable. |
+| Production server host | `SERVER_HOST` | Pass `DEFAULT_SERVER_HOST=<host>` to `xcodebuild`, or `-PappLinkHost=<host>` to Gradle. |
+
+Set both under Settings, Secrets and variables, Actions, Variables. The signed workflows (TestFlight, Mac Developer ID) fail with a clear message if either is empty. Unsigned test builds without `SERVER_HOST` keep the placeholder server.
+
 ## Security contact and legal pages
 
 The server serves four files from `APP_DOCS_DIR`, read on every request, so edits show without a restart. Under compose, `deploy/docs/` on the host is mounted read-only at `/docs` in the container, and `.env.example` already sets `APP_DOCS_DIR=/docs`.
