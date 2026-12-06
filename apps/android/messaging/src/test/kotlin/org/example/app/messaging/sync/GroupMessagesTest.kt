@@ -85,6 +85,7 @@ class GroupMessagesTest {
         assertEquals("acc-ana", bob.repo.reactions("t-1").single().accountId)
         assertNotNull(bob.repo.message("t-1")!!.editedAt)
         assertNotNull(bob.repo.attachmentForMessage("p-1"))
+        ana.nowMs = NOW + 30 // the delete is stamped after the message it removes
         ana.outbox.enqueueControl(chatId) { id, at -> ContentEnvelope.Delete(id, at, "t-1") }
         ana.outbox.flush()
         bob.processor.sync()

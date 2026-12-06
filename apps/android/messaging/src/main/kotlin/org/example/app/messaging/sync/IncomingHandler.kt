@@ -261,7 +261,12 @@ class IncomingHandler(
             }
             is ContentEnvelope.Delete -> {
                 val message = repo.message(envelope.target)
-                if (message != null && message.chatId == chatId && !ChatMapping.isReservedId(envelope.target)) repo.markDeleted(envelope.target, account)
+                // R3: the sender check is in the query (markDeleted). A delete outside the 2-day window (plus 5 minutes of clock
+                // skew) of the message's own time, or for a message received longer ago than the window plus the 30 days the
+                // server keeps an inbox, is ignored. An absent target is ignored too.
+                if (message != null && message.chatId == chatId && !ChatMapping.isReservedId(envelope.target) &&
+                    deleteAllowed(envelope.at, message.sentAt, message.receivedAt, clock.now())
+                ) repo.markDeleted(envelope.target, account)
                 AppliedResult.Ignored
             }
             is ContentEnvelope.React -> {
@@ -417,3 +422,18 @@ private const val FETCHED_LIST_MS = 60_000L
 
 /** How far ahead of this device's clock a timer message's own time may claim to be. */
 private const val MAX_TIMER_SKEW_MS = 5 * 60_000L
+
+/**
+ * R3: whether a received delete (stamped [deleteAt]) may erase a message sent at [sentAt] and received at [receivedAt], at
+ * [now] (all epoch ms). `deleteAt - sentAt` must be 0 to the 2-day window plus 5 minutes of clock skew, and [receivedAt]
+ * no more than the window plus 30 days (the server's inbox retention) ago.
+ */
+internal fun deleteAllowed(deleteAt: Long, sentAt: Long, receivedAt: Long, now: Long): Boolean {
+    val windowMs = org.example.app.core.chats.DeleteRules.everyoneWindow * 1000
+    val gap = deleteAt - sentAt
+    if (gap < 0 || gap > windowMs + MAX_TIMER_SKEW_MS) return false
+    return now - receivedAt <= windowMs + INBOX_RETENTION_MS
+}
+
+/** How long the server keeps an undelivered inbox item. */
+private const val INBOX_RETENTION_MS = 30L * 24 * 60 * 60 * 1000

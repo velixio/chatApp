@@ -401,7 +401,16 @@ interface Repository {
      */
     fun deleteUnsentMessage(id: String, sender: String): Boolean
     fun replaceUnsentEnvelope(id: String, sender: String, envelope: ByteArray, folded: String, receivedAt: Long): Boolean
+    /** Delete for everyone: clears the envelope and search text, and erases the message's attachment rows and local files. */
     fun markDeleted(id: String, sender: String): Boolean
+    /**
+     * Delete for me: removes the message with its reactions, poll votes, outbox row, attachment rows and local files,
+     * lowers the chat's unread count when it counted, and keeps a tombstone so [insertMessage] ignores the same id from
+     * now on. False when there is no such message.
+     */
+    fun hideMessage(id: String, ownAccount: String): Boolean
+    /** True when [id] was deleted for me ([hideMessage]). */
+    fun isHidden(id: String): Boolean
     fun setReaction(messageId: String, accountId: String, emoji: String)
     fun reactions(messageId: String): List<ReactionRecord>
     /** Keeps [optionIds] as [accountId]'s vote on [pollId] unless a later one (by [at]) is already stored. The poll need not be stored yet. */

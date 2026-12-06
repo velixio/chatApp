@@ -46,6 +46,7 @@ import org.example.app.core.chats.GroupChangeFailed
 import org.example.app.core.chats.GroupCreateFailed
 import org.example.app.core.chats.GroupCreated
 import org.example.app.core.chats.Contact
+import org.example.app.core.chats.DeleteRules
 import org.example.app.core.chats.DeliveryStatus
 import org.example.app.core.chats.IncomingCallDecision
 import org.example.app.core.chats.Message
@@ -1182,13 +1183,16 @@ class LiveChatStore(
     }
 
     /** Downloads a suspended account turned back to not-yet-attempted, with their chat; asked again by [resumePendingCreates]. */
+    /** The running download of each message, so deleting the message stops it. */
+    private val downloadJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+
     private val pausedDownloads = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     override fun download(messageId: String, chatId: String) {
         if (closed.get()) return
         inFlight.update { it + 1 }
         // The lookup is a database read, so it runs in the scope with the rest, never on the caller's (main) thread.
-        scope.launch {
+        val job = scope.launch {
             try {
                 val record = repo.attachmentForMessage(messageId) ?: return@launch
                 val att = Att(record.id, record.key, record.digest, record.size, record.cipherSize)
@@ -1196,6 +1200,8 @@ class LiveChatStore(
                 reload()
                 try {
                     val blob = downloader.download(att)
+                    // The message may have been deleted while this ran: then no file is kept.
+                    if (repo.attachmentForMessage(messageId) == null) { blob.delete(); return@launch }
                     repo.setAttachmentState(record.id, AttachmentState.LOCAL, record.cipherSize, blob.path)
                 } catch (e: CancellationException) {
                     throw e
@@ -1213,6 +1219,8 @@ class LiveChatStore(
                 inFlight.update { it - 1 }
             }
         }
+        downloadJobs[messageId] = job
+        job.invokeOnCompletion { downloadJobs.remove(messageId, job) }
     }
 
     /**
@@ -1321,13 +1329,41 @@ class LiveChatStore(
         val queued: Boolean = repo.transaction {
             val record = repo.message(messageId) ?: return@transaction null
             if (record.chatId != chatId || record.senderAccount != device.accountId || record.deleted || record.id.startsWith(ChatMapping.CALL_PREFIX)) return@transaction null
-            val left = !isPlaceholder(record.envelope)
-            if (!repo.markDeleted(messageId, device.accountId)) null else left
+            // R1, checked again at confirm time: only a message that went out, and no later than the window after it was sent.
+            if (isPlaceholder(record.envelope) || record.status == "sending" || record.status == "failed") return@transaction null
+            if (nowMs() - record.sentAt > DeleteRules.everyoneWindow * 1000) return@transaction null
+            if (!repo.markDeleted(messageId, device.accountId)) null else true
         } ?: return@write
-        // An attachment that never uploaded keeps nothing; one that is uploading cleans up when it finishes.
-        if (messageId !in uploading && repo.get(PENDING_UPLOAD_PREFIX + messageId)?.isNotEmpty() == true) discardPending(messageId)
-        // A message that never left the device has nothing to delete on the other side.
         if (queued) sendControl(chatId) { id, at -> ContentEnvelope.Delete(id, at, messageId) }
+    }
+
+    /** Delete for me (R4): this device only, nothing is sent. */
+    override fun deleteForMe(messageId: String, chatId: String) = write {
+        val record = repo.message(messageId) ?: return@write
+        if (record.chatId != chatId || ChatMapping.isReservedId(messageId)) return@write
+        val mine = record.senderAccount == device.accountId
+        if (mine && (record.status == "sending" || record.status == "failed")) {
+            // Never left this device: it and its pending upload go, as Cancel does.
+            if (repo.get(PENDING_UPLOAD_PREFIX + messageId)?.isNotEmpty() == true) {
+                val job = uploadJobs[messageId]
+                if (job != null) {
+                    cancelled += messageId
+                    job.invokeOnCompletion { cancelled -= messageId }
+                    job.cancel()
+                } else removeUnsent(messageId)
+            } else {
+                repo.transaction { repo.deleteUnsentMessage(messageId, device.accountId) }
+                outbox.forget(listOf(messageId))
+                pendingDir(messageId).deleteRecursively()
+            }
+            return@write
+        }
+        val paths = repo.attachmentForMessage(messageId)?.localPath
+        downloadJobs.remove(messageId)?.cancel()
+        if (!repo.transaction { repo.hideMessage(messageId, device.accountId) }) return@write
+        outbox.forget(listOf(messageId))
+        // A blob a download finished after the row went (or one the repository did not own) goes too, from the blob folder only.
+        paths?.let { File(it).takeIf { f -> isInside(f, blobDir) }?.delete() }
     }
 
     private fun sendControl(chatId: String, make: (String, Long) -> ContentEnvelope) {
