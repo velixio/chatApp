@@ -10,7 +10,7 @@ import (
 var versionFile string
 
 // Version returns the server's release version without a leading "v", for
-// example "0.2.0". Bump the VERSION file with each release.
+// example "0.4.0". Bump the VERSION file with each release.
 func Version() string { return strings.TrimSpace(versionFile) }
 
 // parseVersion reads a dotted numeric version with an optional leading "v" and
