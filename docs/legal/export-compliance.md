@@ -17,11 +17,11 @@ Every item uses standard, published algorithms (IETF RFCs). Nothing is proprieta
 
 ## 2. Apple
 
-- Set `ITSAppUsesNonExemptEncryption = YES` in each app and extension target, because the apps ship encryption that the OS does not provide ([Apple: overview of export compliance](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance)).
+- The Mac app and extension retain `ITSAppUsesNonExemptEncryption = YES` because they ship encryption that the OS does not provide ([Apple: overview of export compliance](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance)).
 - In App Store Connect's export compliance questions, answer that the app uses standard encryption algorithms that are not provided by Apple's OS (same source).
 - For that answer, Apple asks for the French encryption declaration, and only if the app is distributed on the App Store in France. A CCATS is listed only for apps with proprietary algorithms, which does not apply here ([Apple: export compliance documentation for encryption](https://developer.apple.com/help/app-store-connect/reference/export-compliance-documentation-for-encryption/)).
 - After Apple approves the documents, Apple issues an `ITSEncryptionExportComplianceCode`. Add it to `apps/apple/project.yml`. 👤
-- **Done:** `INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: 'YES'` is set in `project.yml` for both app targets and both NSE targets. `scripts/check-release-config.py` checks it for the apps. Still 👤: the `ITSEncryptionExportComplianceCode`, once Apple issues it.
+- On 2026-12-06, the owner confirmed iOS distribution excludes France. App Store Connect indicated no documents were required for the declared standard algorithms. The owner approved `ITSAppUsesNonExemptEncryption = NO` for the iPhone app and its notification extension. Reassess before changing countries or encryption.
 
 ## 3. United States (EAR)
 
