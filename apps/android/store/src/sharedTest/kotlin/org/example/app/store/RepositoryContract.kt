@@ -238,6 +238,20 @@ abstract class RepositoryContract {
         assertTrue(repo.search("charlie", 10).isEmpty())
     }
 
+    @Test fun hideMessageRemovesTheRowAndKeepsATombstone() {
+        repo.insertMessage(message("m1", "alpha bravo"))
+        repo.insertMessage(message("m2", "charlie", sentAt = 2_000))
+        assertTrue(repo.hideMessage("m1", "bob"))
+        assertNull(repo.message("m1"))
+        assertTrue(repo.isHidden("m1"))
+        assertTrue(repo.search("alpha", 10).isEmpty())
+        assertEquals(listOf("m2"), repo.messages("chat1", null, 10).map { it.id })
+        // The same message delivered again is not stored.
+        assertFalse(repo.insertMessage(message("m1", "alpha bravo")))
+        assertNull(repo.message("m1"))
+        assertFalse(repo.hideMessage("nope", "bob"))
+    }
+
     @Test fun r1AnEditAddsChangesAndRemovesACaption() {
         repo.insertMessage(message("m1", "").copy(caption = null))
         assertTrue(repo.applyEdit("m1", "alice", byteArrayOf(1), "added", 5, "added", null))

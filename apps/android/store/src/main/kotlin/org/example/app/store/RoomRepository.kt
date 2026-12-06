@@ -269,6 +269,8 @@ class RoomRepository(
 
     // messages
     override fun insertMessage(m: MessageRecord): Boolean {
+        // A message deleted for me is never stored again, whatever delivers it.
+        if (messages.isHidden(m.id)) return false
         val inserted = messages.insert(m.toEntity()) != -1L
         // A message stored for a removed one-to-one chat brings it back into the list.
         if (inserted) chats.unhide(m.chatId)
@@ -302,7 +304,37 @@ class RoomRepository(
     }
     override fun applyEdit(id: String, sender: String, envelope: ByteArray, folded: String, at: Long, caption: String?, linkPreview: String?) =
         messages.applyEdit(id, sender, envelope, folded, at, caption, linkPreview) > 0
-    override fun markDeleted(id: String, sender: String) = messages.markDeleted(id, sender) > 0
+    override fun markDeleted(id: String, sender: String): Boolean {
+        val paths = ArrayList<String>()
+        val marked = transaction {
+            val done = messages.markDeleted(id, sender) > 0
+            if (done) {
+                paths += messages.pathsFor(listOf(id))
+                messages.deleteAttachmentsFor(id)
+            }
+            done
+        }
+        // Files go after the commit, and only from inside the app's media folders.
+        paths.forEach { p -> runCatching { java.io.File(p).takeIf(::insideMediaRoots)?.delete() } }
+        return marked
+    }
+    override fun hideMessage(id: String, ownAccount: String): Boolean {
+        val paths = ArrayList<String>()
+        val hidden = transaction {
+            val m = messages.get(id) ?: return@transaction false
+            paths += messages.pathsFor(listOf(id))
+            messages.unreadAmong(listOf(id), ownAccount).forEach { chats.reduceUnread(it.chatId, it.n) }
+            outbox.removeAll(listOf(id))
+            messages.deletePollVotesFor(id)
+            // Reactions and attachment rows go with the message row (cascade).
+            messages.deleteByIds(listOf(id))
+            messages.hide(HiddenMessageEntity(id, m.chatId))
+            true
+        }
+        paths.forEach { p -> runCatching { java.io.File(p).takeIf(::insideMediaRoots)?.delete() } }
+        return hidden
+    }
+    override fun isHidden(id: String) = messages.isHidden(id)
     override fun setReaction(messageId: String, accountId: String, emoji: String) {
         if (emoji.isEmpty()) messages.removeReaction(messageId, accountId)
         else messages.setReaction(ReactionEntity(messageId, accountId, emoji))
