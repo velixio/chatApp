@@ -100,7 +100,7 @@ class ChatScreenActionsTest {
     private fun longPress(text: String) = rule.onNodeWithText(text).performTouchInput { longClick() }
 
     @Test
-    fun longPressOnAnotherPersonsTextOffersReplyReactCopyForward() {
+    fun longPressOnAnotherPersonsTextOffersReplyReactCopyForwardAndDelete() {
         launch(sampleWith(listOf(m(1, text = "hello there"))))
         longPress("hello there")
         rule.onNodeWithText("Reply").assertIsDisplayed()
@@ -109,7 +109,7 @@ class ChatScreenActionsTest {
         rule.onNodeWithContentDescription("React with 👍").assertIsDisplayed()
         rule.onNodeWithContentDescription("React with 🙏").assertIsDisplayed()
         rule.onNodeWithText("Edit").assertDoesNotExist()
-        rule.onNodeWithText("Delete").assertDoesNotExist()
+        rule.onNodeWithText("Delete").assertIsDisplayed()
     }
 
     @Test
@@ -181,20 +181,45 @@ class ChatScreenActionsTest {
     }
 
     @Test
-    fun deleteAsksForConfirmationThenDeletes() {
-        val store = sampleWith(listOf(m(1, "me", "oops", DeliveryStatus.Sent)))
+    fun deleteOnARecentOwnMessageOffersEveryoneAndMeThenDeletes() {
+        val store = sampleWith(listOf(m(1, "me", "oops", DeliveryStatus.Sent, at = Instant.now().minusSeconds(60))))
         launch(store)
         longPress("oops")
         rule.onNodeWithText("Delete").performClick()
-        rule.onNodeWithText("Delete this message for everyone?").assertIsDisplayed()
+        rule.onNodeWithText("Delete message?").assertIsDisplayed()
+        rule.onNodeWithText("Delete for everyone").assertIsDisplayed()
+        rule.onNodeWithText("Delete for me").assertIsDisplayed()
         rule.onNodeWithText("Cancel").performClick()
         assertEquals(MessageContent.Text("oops"), store.chat("chat-riya")!!.messages.single().content)
         longPress("oops")
         rule.onNodeWithText("Delete").performClick()
-        // The menu has closed; "Delete" is now the dialog's button.
-        rule.onNodeWithText("Delete").performClick()
+        rule.onNodeWithText("Delete for everyone").performClick()
         rule.waitForIdle()
         assertEquals(MessageContent.Deleted, store.chat("chat-riya")!!.messages.single().content)
+    }
+
+    @Test
+    fun deleteOnSomeoneElsesMessageOffersOnlyDeleteForMe() {
+        val store = sampleWith(listOf(m(1, text = "hello there"), m(2, text = "second")))
+        launch(store)
+        longPress("hello there")
+        rule.onNodeWithText("Delete").performClick()
+        rule.onNodeWithText("Delete message?").assertIsDisplayed()
+        rule.onNodeWithText("It's removed from this device only.").assertIsDisplayed()
+        rule.onNodeWithText("Delete for everyone").assertDoesNotExist()
+        rule.onNodeWithText("Delete for me").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("m2"), store.chat("chat-riya")!!.messages.map { it.id })
+    }
+
+    @Test
+    fun deleteOnAnOwnMessageOlderThanTwoDaysOffersOnlyDeleteForMe() {
+        // m() sends 10 days ago.
+        launch(sampleWith(listOf(m(1, "me", "old one", DeliveryStatus.Sent))))
+        longPress("old one")
+        rule.onNodeWithText("Delete").performClick()
+        rule.onNodeWithText("Delete for everyone").assertDoesNotExist()
+        rule.onNodeWithText("Delete for me").assertIsDisplayed()
     }
 
     @Test

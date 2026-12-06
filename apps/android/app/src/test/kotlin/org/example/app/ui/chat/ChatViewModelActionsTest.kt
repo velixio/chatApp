@@ -37,7 +37,8 @@ class ChatViewModelActionsTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private val base = Instant.parse("2020-01-01T10:00:00Z")
+    // Recent, so a message of mine is still inside the delete-for-everyone window.
+    private val base = Instant.now().minusSeconds(3600)
 
     private fun message(
         n: Int, sender: String = "riya", status: DeliveryStatus = DeliveryStatus.Read,
@@ -63,6 +64,7 @@ class ChatViewModelActionsTest {
         override fun react(emoji: String, messageId: String, chatId: String) { actions += "react:$emoji:$messageId" }
         override fun edit(messageId: String, chatId: String, text: String) { actions += "edit:$messageId:$text" }
         override fun delete(messageId: String, chatId: String) { actions += "delete:$messageId" }
+        override fun deleteForMe(messageId: String, chatId: String) { actions += "deleteForMe:$messageId" }
         override fun retrySend(messageId: String) { actions += "retry:$messageId" }
         override fun send(content: MessageContent, chatId: String, replyTo: String?) { actions += "send:$chatId:${(content as? MessageContent.Text)?.text}:$replyTo" }
     }
@@ -208,6 +210,31 @@ class ChatViewModelActionsTest {
         assertFalse(vm.edit("gone", "x"))
         assertFalse(vm.retry("gone"))
         assertEquals(emptyList(), store.actions)
+    }
+
+    @Test
+    fun deleteForEveryoneIsRefusedForSomeoneElsesAndForAnOldOwnMessageButDeleteForMeWorks() = runTest {
+        val theirs = message(1, "riya")
+        val old = message(2, "me", DeliveryStatus.Sent).copy(sentAt = base.minusSeconds(3L * 86_400))
+        val failed = message(3, "me", DeliveryStatus.Failed)
+        val store = PagedStore(sampleWith(listOf(theirs, old, failed)), listOf(theirs, old, failed))
+        val vm = vm(store)
+        assertFalse(vm.delete("m1"))
+        assertFalse(vm.delete("m2"))
+        assertFalse(vm.delete("m3"))
+        assertEquals(emptyList(), store.actions)
+        assertTrue(vm.deleteForMe("m1"))
+        assertTrue(vm.deleteForMe("m2"))
+        assertTrue(vm.deleteForMe("m3"))
+        assertEquals(listOf("deleteForMe:m1", "deleteForMe:m2", "deleteForMe:m3"), store.actions)
+    }
+
+    @Test
+    fun deleteForEveryoneIsAllowedForARecentSentMessage() = runTest {
+        val own = message(1, "me", DeliveryStatus.Sent)
+        val store = PagedStore(sampleWith(listOf(own)), listOf(own))
+        assertTrue(vm(store).delete("m1"))
+        assertEquals(listOf("delete:m1"), store.actions)
     }
 
     @Test
@@ -367,6 +394,7 @@ class ChatViewModelActionsTest {
             it.copy(content = MessageContent.Text(text), editedAt = Instant.now())
         }
         override fun delete(messageId: String, chatId: String) = change(messageId) { it.copy(content = MessageContent.Deleted, reactions = emptyList()) }
+        override fun deleteForMe(messageId: String, chatId: String) { all.removeAll { it.id == messageId }; publish() }
     }
 
     private fun windowed(count: Int, sender: String = "riya"): WindowStore {
@@ -471,6 +499,7 @@ class ChatViewModelActionsTest {
         val inner = windowed(180, sender = "me")
         val store = object : ChatStore by inner {
             override fun delete(messageId: String, chatId: String) { order += "delete"; inner.delete(messageId, chatId) }
+            override fun deleteForMe(messageId: String, chatId: String) { order += "deleteForMe"; inner.deleteForMe(messageId, chatId) }
             override suspend fun awaitWrites() { order += "await" }
             override fun messages(chatId: String, before: String?, limit: Int): List<Message> { order += "read"; return inner.messages(chatId, before, limit) }
         }

@@ -53,13 +53,15 @@ class InMemoryRepository : Repository {
         val groupMembers: MutableMap<String, List<GroupMemberRecord>> = linkedMapOf(),
         val receipts: MutableMap<Triple<String, String, String>, ReceiptRecord> = linkedMapOf(),
         val pollVotes: MutableMap<Pair<String, String>, PollVoteRecord> = linkedMapOf(),
+        /** Message id to chat id: the tombstones of messages deleted for me. */
+        val hidden: MutableMap<String, String> = linkedMapOf(),
     ) {
         fun copy(): State = State(
             LinkedHashMap(contacts), LinkedHashMap(chats), LinkedHashMap(drafts), java.util.TreeMap(conversations), LinkedHashMap(members),
             LinkedHashMap(safety), LinkedHashMap(messages), LinkedHashMap(reactions), LinkedHashMap(attachments),
             LinkedHashMap(outbox), java.util.TreeMap(raw), LinkedHashMap(processed), LinkedHashMap(folders),
             LinkedHashMap(folderChats), LinkedHashMap(blocked), ArrayList(calls), java.util.TreeMap(kv), LinkedHashMap(profiles),
-            LinkedHashMap(groupMembers), LinkedHashMap(receipts), LinkedHashMap(pollVotes),
+            LinkedHashMap(groupMembers), LinkedHashMap(receipts), LinkedHashMap(pollVotes), LinkedHashMap(hidden),
         )
     }
 
@@ -187,6 +189,7 @@ class InMemoryRepository : Repository {
         s.attachments.values.removeAll { it.messageId in msgs }
         s.outbox.values.removeAll { it.chatId == id }
         s.safety.remove(id)
+        s.hidden.values.removeAll { it == id }
         s.groupMembers.remove(id)
         s.receipts.keys.removeAll { it.first in msgs }
         Unit
@@ -272,7 +275,7 @@ class InMemoryRepository : Repository {
 
     // messages
     override fun insertMessage(m: MessageRecord): Boolean = tx {
-        if (m.id in s.messages) false else {
+        if (m.id in s.messages || m.id in s.hidden) false else {
             s.messages[m.id] = m
             s.chats[m.chatId]?.let { if (it.hidden) s.chats[m.chatId] = it.copy(hidden = false) }
             true
@@ -324,7 +327,34 @@ class InMemoryRepository : Repository {
     override fun markDeleted(id: String, sender: String): Boolean = tx {
         val m = s.messages[id]
         if (m == null || m.senderAccount != sender) false
-        else { s.messages[id] = m.copy(deleted = true, envelope = ByteArray(0), folded = ""); true }
+        else {
+            s.messages[id] = m.copy(deleted = true, envelope = ByteArray(0), folded = "")
+            eraseMedia(setOf(id))
+            true
+        }
+    }
+    override fun hideMessage(id: String, ownAccount: String): Boolean = tx {
+        val m = s.messages[id]
+        if (m == null) false else {
+            if (m.senderAccount != ownAccount && m.senderAccount != "system" && m.status != "read") {
+                s.chats[m.chatId]?.let { s.chats[m.chatId] = it.copy(unread = maxOf(0, it.unread - 1)) }
+            }
+            s.messages.remove(id)
+            s.reactions.keys.removeAll { it.first == id }
+            s.pollVotes.keys.removeAll { it.first == id }
+            s.outbox.remove(id)
+            eraseMedia(setOf(id))
+            s.hidden[id] = m.chatId
+            true
+        }
+    }
+    override fun isHidden(id: String): Boolean = tx { id in s.hidden }
+
+    /** Removes the attachment rows of [ids] and, after the rows, their files. */
+    private fun eraseMedia(ids: Set<String>) {
+        val paths = s.attachments.values.filter { it.messageId in ids }.mapNotNull { it.localPath }
+        s.attachments.values.removeAll { it.messageId in ids }
+        paths.forEach { runCatching { java.io.File(it).delete() } }
     }
     override fun setReaction(messageId: String, accountId: String, emoji: String) = tx {
         if (emoji.isEmpty()) s.reactions.remove(messageId to accountId)

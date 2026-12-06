@@ -209,6 +209,16 @@ class ChatStoreTest {
         assertEquals(MessageContent.Deleted, s.chat("chat-kiran")!!.lastMessage!!.content)
     }
 
+    @Test fun deleteForMeRemovesTheMessageAndTheChatMovesToThePreviousOne() {
+        val s = store()
+        s.send(MessageContent.Text("first"), "chat-kiran", null)
+        s.send(MessageContent.Text("second"), "chat-kiran", null)
+        val id = s.chat("chat-kiran")!!.lastMessage!!.id
+        s.deleteForMe(id, "chat-kiran")
+        assertEquals(MessageContent.Text("first"), s.chat("chat-kiran")!!.lastMessage!!.content)
+        assertTrue(s.chat("chat-kiran")!!.messages.none { it.id == id })
+    }
+
     @Test fun foldersAddRenameMoveDelete() {
         val s = store()
         val f = s.addFolder("Family", setOf("chat-kiran"))

@@ -161,6 +161,17 @@ data class MessageEntity(
     @ColumnInfo(name = "link_preview") val linkPreview: String? = null,
 )
 
+/** The tombstone of a message deleted for me: its id is never stored again. Added in version 8. */
+@Entity(
+    tableName = "hidden_messages",
+    foreignKeys = [ForeignKey(ChatEntity::class, ["id"], ["chat_id"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("chat_id", name = "hidden_messages_chat")],
+)
+data class HiddenMessageEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "chat_id") val chatId: String,
+)
+
 /** What a contact says about themselves; the highest `ver` wins. Added in version 3. */
 @Entity(tableName = "profiles")
 data class ProfileEntity(

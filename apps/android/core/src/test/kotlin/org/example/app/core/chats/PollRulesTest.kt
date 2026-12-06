@@ -67,7 +67,7 @@ class PollRulesTest {
     @Test fun aPollOffersOnlyReplyReactAndDelete() {
         val m = Message("p", "a", Instant.EPOCH, MessageContent.Poll("Lunch?", options, false), DeliveryStatus.Sent, null, emptyList())
         assertEquals(listOf(MessageAction.Reply, MessageAction.React, MessageAction.Delete), MessageActions.available(m, isMine = true))
-        assertEquals(listOf(MessageAction.Reply, MessageAction.React), MessageActions.available(m, isMine = false))
+        assertEquals(listOf(MessageAction.Reply, MessageAction.React, MessageAction.Delete), MessageActions.available(m, isMine = false))
         assertEquals(MessagePreview.Resource("preview_poll", listOf("Lunch?")), m.preview)
     }
 }

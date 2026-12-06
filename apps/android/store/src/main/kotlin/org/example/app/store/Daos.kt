@@ -134,6 +134,10 @@ interface MessageDao {
     fun deleteUnsent(id: String, sender: String): Int
     @Query("UPDATE messages SET deleted = 1, envelope = x'', folded = '' WHERE id = :id AND sender_account = :sender")
     fun markDeleted(id: String, sender: String): Int
+    @Query("DELETE FROM attachments WHERE message_id = :messageId") fun deleteAttachmentsFor(messageId: String)
+    @Query("DELETE FROM poll_votes WHERE poll_id = :pollId") fun deletePollVotesFor(pollId: String)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) fun hide(h: HiddenMessageEntity)
+    @Query("SELECT EXISTS(SELECT 1 FROM hidden_messages WHERE id = :id)") fun isHidden(id: String): Boolean
     @Query("UPDATE messages SET status = 'sending', received_at = :now WHERE id = :id AND status = 'failed'") fun resetForRetry(id: String, now: Long): Int
 
     @Query("SELECT id FROM messages WHERE expires_at IS NOT NULL AND expires_at <= :now") fun expiredIds(now: Long): List<String>

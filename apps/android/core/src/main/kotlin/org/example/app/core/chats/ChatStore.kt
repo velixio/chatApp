@@ -102,7 +102,10 @@ interface ChatStore {
     /** Sets my answer to a poll: [optionIds] replaces my earlier one, empty takes it back. */
     fun vote(pollId: String, chatId: String, optionIds: List<String>) {}
     fun edit(messageId: String, chatId: String, text: String)
+    /** Delete for everyone: my own message, as it was. The caller checked [DeleteRules]; a receiver checks it again. */
     fun delete(messageId: String, chatId: String)
+    /** Delete for me: removes any message from this device only, with its media. Nothing is sent. */
+    fun deleteForMe(messageId: String, chatId: String)
     fun download(messageId: String, chatId: String)
     /** Puts a message that failed to send back in the queue (`DeliveryStatus.Failed`). Same message, same wire format. */
     fun retrySend(messageId: String) {}

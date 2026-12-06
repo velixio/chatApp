@@ -545,7 +545,10 @@
     <string name="emoji_objects">Objects</string>
     <string name="emoji_symbols">Symbols</string>
     <string name="emoji_flags">Flags</string>
-    <string name="chat_delete_confirm">Delete this message for everyone?</string>
+    <string name="chat_delete_title">Delete message?</string>
+    <string name="chat_delete_local_only">It\'s removed from this device only.</string>
+    <string name="chat_delete_for_everyone">Delete for everyone</string>
+    <string name="chat_delete_for_me">Delete for me</string>
     <string name="chat_not_sent">Not sent</string>
     <string name="chat_try_again">Try again</string>
     <string name="chat_today">Today</string>

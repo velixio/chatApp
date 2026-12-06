@@ -215,6 +215,10 @@ class SampleChatStore(
         it.copy(content = MessageContent.Deleted, media = null, reactions = emptyList())
     }
 
+    override fun deleteForMe(messageId: String, chatId: String) = mutate {
+        change(chatId) { chat -> chat.copy(messages = chat.messages.filter { it.id != messageId }) }
+    }
+
     /** Sample data has nothing to download. */
     override fun download(messageId: String, chatId: String) {}
 
