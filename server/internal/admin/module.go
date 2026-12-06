@@ -10,6 +10,7 @@ import (
 
 	"github.com/drag0n-flyer/myApp/server/internal/core"
 	"github.com/drag0n-flyer/myApp/server/internal/push"
+	"github.com/drag0n-flyer/myApp/server/internal/serverinfo"
 	"github.com/drag0n-flyer/myApp/server/internal/turn"
 	"github.com/jackc/pgx/v5"
 )
@@ -51,6 +52,10 @@ type Sources struct {
 	}
 	Info interface {
 		Document(ctx context.Context) ([]byte, error)
+	}
+	// Updates says whether a newer release exists. Optional; it only informs.
+	Updates interface {
+		UpdateStatus() serverinfo.UpdateStatus
 	}
 }
 
