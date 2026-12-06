@@ -60,3 +60,7 @@ tools/call-lab/Generated/
 # Android: Firebase credentials are an owner credential (see apps/android/README.md, "Push setup")
 google-services.json
 apps/android/firebase.properties
+
+# Real app ID, kept out of the repository (see docs/server/admin-guide.md)
+apps/apple/AppID.local.xcconfig
+apps/android/local-app.properties

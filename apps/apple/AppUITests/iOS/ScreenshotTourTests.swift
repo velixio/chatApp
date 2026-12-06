@@ -100,13 +100,13 @@ final class ScreenshotTourTests: XCTestCase {
         guard tourTap(app.element("invite.submit")), app.textFields["account.name"].waitForExistence(timeout: 8) else { return }
         shot("\(prefix)-name-empty")
         app.textFields["account.name"].tap()
-        app.textFields["account.name"].typeText("Shimul")
+        app.textFields["account.name"].typeText("Maya")
         _ = app.element("name.chip").waitForExistence(timeout: 8)
         shot("\(prefix)-name")
         guard tourTap(app.element("name.continue")), app.textFields["account.email"].waitForExistence(timeout: 8) else { return }
         shot("\(prefix)-email")
         app.textFields["account.email"].tap()
-        app.textFields["account.email"].typeText("shimul@example.com")
+        app.textFields["account.email"].typeText("maya@example.com")
         guard tourTap(app.element("email.continue")), app.textFields["verify.field"].waitForExistence(timeout: 8) else { return }
         shot("\(prefix)-code")
         app.textFields["verify.field"].tap()

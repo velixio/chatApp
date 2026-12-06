@@ -319,8 +319,8 @@ private let betaLink = InviteLink(host: "chat.example.org", code: "BETA-2026")
 }
 
 @Test func usernameSuggestions() {
-    #expect(UsernameSuggestion.from("Shimul") == "shimul")
-    #expect(UsernameSuggestion.from("Shimul Hasan") == "shimulhasan")
+    #expect(UsernameSuggestion.from("Maya") == "maya")
+    #expect(UsernameSuggestion.from("Maya Hasan") == "mayahasan")
     #expect(UsernameSuggestion.from("  Ana-Maria  ") == "anamaria")
     #expect(UsernameSuggestion.from("José Ångström") == "joseangstrom")
     #expect(UsernameSuggestion.from("3rd Eye_1") == "rdeye_1")
@@ -336,14 +336,14 @@ private let betaLink = InviteLink(host: "chat.example.org", code: "BETA-2026")
 /// The system transliterator is only available on Apple platforms (see `UsernameSuggestion`).
 @Test func usernameSuggestionsTransliterate() {
     #expect(UsernameSuggestion.from("Дмитрий") == "dmitrij")
-    #expect(UsernameSuggestion.from("শিমুল") != nil)
+    #expect(UsernameSuggestion.from("মায়া") != nil)
 }
 #endif
 
 @Test func usernameWithDigits() {
-    #expect(UsernameSuggestion.withDigits("shimul", 7) == "shimul07")
-    #expect(UsernameSuggestion.withDigits("shimul", 42) == "shimul42")
-    #expect(UsernameSuggestion.withDigits("shimul", 142) == "shimul42")
+    #expect(UsernameSuggestion.withDigits("maya", 7) == "maya07")
+    #expect(UsernameSuggestion.withDigits("maya", 42) == "maya42")
+    #expect(UsernameSuggestion.withDigits("maya", 142) == "maya42")
     #expect(UsernameSuggestion.withDigits(String(repeating: "a", count: 32), 5).count == 32)
 }
 

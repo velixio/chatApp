@@ -189,7 +189,7 @@ class AccessibilityTest {
 
     @Test fun welcome() = screen { WelcomeScreen(canCreateAccount = true, busy = false, error = null, onGetStarted = {}, onHaveAccount = {}, onOtherServer = {}) }
 
-    @Test fun name() = screen { NameScreen(SignUpDraft("Shimul", "shimul"), org.example.app.core.account.UsernameCheck.Available, null, {}, {}, {}) }
+    @Test fun name() = screen { NameScreen(SignUpDraft("Maya", "maya"), org.example.app.core.account.UsernameCheck.Available, null, {}, {}, {}) }
 
     @Test fun email() = screen { EmailScreen("", null, false, {}, {}) }
 

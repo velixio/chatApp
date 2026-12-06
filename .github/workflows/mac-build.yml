@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       server_host:
-        description: Server the app connects to by default
-        default: chat.shimul.me
-        required: true
+        description: Server the app connects to by default (empty uses the SERVER_HOST repository variable)
+        default: ''
+        required: false
   # A push to ci/mac-release builds it too: there a fix for the Release build can be tried
   # without a tag (owner, 2026-12-06).
   push:
@@ -19,9 +19,9 @@ on:
   workflow_call:
     inputs:
       server_host:
-        description: Server the app connects to by default
+        description: Server the app connects to by default (empty uses the SERVER_HOST repository variable)
         type: string
-        default: chat.shimul.me
+        default: ''
         required: false
 
 permissions:
@@ -59,13 +59,13 @@ jobs:
         # Compile and link errors are also posted as annotations (at most 20), which can be read
         # without access to the job log.
         env:
-          SERVER_HOST: ${{ inputs.server_host || 'chat.shimul.me' }}
+          SERVER_HOST: ${{ inputs.server_host || vars.SERVER_HOST }}
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/build.log"
           if ! xcodebuild -project apps/apple/App.xcodeproj -scheme AppMac -configuration Release \
             -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd" \
-            DEFAULT_SERVER_HOST="$SERVER_HOST" PASSKEY_DOMAINS=none \
+            ${SERVER_HOST:+DEFAULT_SERVER_HOST="$SERVER_HOST"} PASSKEY_DOMAINS=none \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS= \
             ENABLE_HARDENED_RUNTIME=NO build 2>&1 | tee "$log"; then
             grep -E "error:|\*\* BUILD FAILED|Undefined symbols|ld: " "$log" | sort -u | head -20 |

@@ -67,13 +67,13 @@ final class MacScreenshotTourTests: XCTestCase {
             app.textFields["invite.field"].typeText("BETA-2026")
             if tourTap(app.element("invite.submit")), app.textFields["account.name"].waitForExistence(timeout: 8) {
                 app.textFields["account.name"].click()
-                app.textFields["account.name"].typeText("Shimul")
+                app.textFields["account.name"].typeText("Maya")
                 _ = app.element("name.chip").waitForExistence(timeout: 8)
                 shot("onboarding-name")
                 if tourTap(app.element("name.continue")), app.textFields["account.email"].waitForExistence(timeout: 8) {
                     shot("onboarding-email")
                     app.textFields["account.email"].click()
-                    app.textFields["account.email"].typeText("shimul@example.com")
+                    app.textFields["account.email"].typeText("maya@example.com")
                     if tourTap(app.element("email.continue")), app.textFields["verify.field"].waitForExistence(timeout: 8) {
                         shot("onboarding-code")
                         app.textFields["verify.field"].click()

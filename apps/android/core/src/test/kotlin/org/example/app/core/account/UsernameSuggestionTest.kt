@@ -8,8 +8,8 @@ import kotlin.test.assertTrue
 
 class UsernameSuggestionTest {
     @Test fun lowercasesAndDropsSpaces() {
-        assertEquals("shimul", UsernameSuggestion.from("Shimul"))
-        assertEquals("shimuldas", UsernameSuggestion.from("Shimul Das"))
+        assertEquals("maya", UsernameSuggestion.from("Maya"))
+        assertEquals("mayadas", UsernameSuggestion.from("Maya Das"))
     }
 
     @Test fun keepsDigitsAndUnderscoresButDropsOtherMarks() {
@@ -35,13 +35,13 @@ class UsernameSuggestionTest {
     @Test fun emptyOrNonLatinWithoutATransliteratorHasNoSuggestion() {
         assertNull(UsernameSuggestion.from(""))
         assertNull(UsernameSuggestion.from("   "))
-        assertNull(UsernameSuggestion.from("শিমুল"))
+        assertNull(UsernameSuggestion.from("মায়া"))
         assertNull(UsernameSuggestion.from("😀😀😀"))
     }
 
     @Test fun usesTheTransliteratorBeforeFiltering() {
-        val fake = Latinizer { if (it == "শিমুল") "Shimul" else if (it == "Zoë") "Zoe" else it }
-        assertEquals("shimul", UsernameSuggestion.from("শিমুল", fake))
+        val fake = Latinizer { if (it == "মায়া") "Maya" else if (it == "Zoë") "Zoe" else it }
+        assertEquals("maya", UsernameSuggestion.from("মায়া", fake))
         assertEquals("zoe", UsernameSuggestion.from("Zoë", fake))
     }
 
@@ -51,8 +51,8 @@ class UsernameSuggestionTest {
     }
 
     @Test fun twoDigitsAreAddedWithinThirtyTwo() {
-        val r = UsernameSuggestion.withDigits("shimul", Random(1))
-        assertTrue(Regex("shimul[0-9]{2}").matches(r), r)
+        val r = UsernameSuggestion.withDigits("maya", Random(1))
+        assertTrue(Regex("maya[0-9]{2}").matches(r), r)
         val long = UsernameSuggestion.withDigits("a".repeat(32), Random(2))
         assertEquals(32, long.length)
         assertTrue(UsernameCheck.isValid(long))

@@ -84,7 +84,7 @@ Words in quotes are the exact strings. Nothing else is shown.
 - A 76 pt avatar circle shows the first letter of the name as it is typed (accent on accent
   container; a person outline when empty). Title "What's your name?". One field, no label,
   placeholder "Name".
-- Under the field a chip shows the suggested username, "@shimul ✓". `UsernameSuggestion.from(name)`
+- Under the field a chip shows the suggested username, "@maya ✓". `UsernameSuggestion.from(name)`
   (pure, unit-tested on both platforms): transliterate to Latin with the system transliterator (no
   dependency), lowercase, keep `a–z 0–9 _`, must start with a letter, 3–32 characters; empty
   result → no suggestion. The app checks it with the existing availability call (debounced); if
