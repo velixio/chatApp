@@ -28,7 +28,7 @@ enum NSEAdapters {
     static func make(deps: MessagingDeps) -> Adapters? {
         let keys = EscrowKeyProvider(server: deps.server)
         let conversations = ConversationManager(deps: deps, escrowKey: keys.closure)
-        let handler = IncomingHandler(me: deps.me, now: deps.now)
+        let handler = IncomingHandler(me: deps.me, now: deps.now, mediaDirectory: deps.mediaDirectory)
         let inbox = InboxProcessor(deps: deps, conversations: conversations, handler: handler, controls: nil)
         return Adapters(handler: handler, inbox: inbox, conversations: conversations)
     }

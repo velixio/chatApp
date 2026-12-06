@@ -473,7 +473,7 @@ public final class Repository: @unchecked Sendable {
 
     /// Delete for Me: keeps a tombstone (`hidden = 1`, `deleted = 1`, content gone) so a repeat delivery, an edit or a
     /// reaction changes nothing, and the chat, search, gallery and unread counts no longer see the message. Also drops
-    /// reactions, attachment rows and any queued send. Returns the local media paths, or `nil` when there is no such
+    /// reactions and attachment rows (a message of mine already queued still goes out). Returns the local media paths, or `nil` when there is no such
     /// message in `chatID` or it is hidden already. `me` is this account (an unread message of someone else lowers the count).
     public func hideMessage(id: String, chatID: String, me: String) throws -> [String]? {
         try db.transaction { d in
@@ -484,7 +484,6 @@ public final class Repository: @unchecked Sendable {
                 try d.execute("UPDATE chats SET unread = MAX(0, unread - 1) WHERE id=?", [.text(chatID)])
             }
             try d.execute("UPDATE messages SET hidden=1, deleted=1, envelope=x'', folded='' WHERE id=?", [.text(id)])
-            try d.execute("DELETE FROM outbox WHERE message_id=?", [.text(id)])
             return try eraseSideData(id, d)
         }
     }

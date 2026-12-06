@@ -224,6 +224,33 @@ private func raw(_ conv: ConversationRecord, cursor: Int64 = 900, kind: String =
         #expect(try bob.deps.repo.message(id: "m2")?.deleted == true)
     }
 
+    @Test func receivedDeleteAppliesOnlyInsideTheWindow() async throws {
+        let rig = try await Rig.make()
+        let record = try await startChat(rig)
+        let bob = Side(rig.bob1)
+        for id in ["in", "late", "early"] { try await send(rig.ana1, record, .text(id, replyTo: nil), id: id) }
+        _ = try await bob.processor.syncOnce()
+        let sentMs = Int64((try #require(try bob.deps.repo.message(id: "in")).sentAt.timeIntervalSince1970 * 1000).rounded())
+
+        func apply(_ target: String, at ms: Int64) throws {
+            let plaintext = ContentEnvelope(id: UUID().uuidString.lowercased(), at: ms, body: .delete(target: target)).encoded()
+            let incoming = Incoming.application(
+                group: GroupID(raw: record.groupID), sender: "acc-ana/\(rig.ana1.deviceID)", plaintext: plaintext, epoch: 1)
+            _ = try bob.deps.repo.transaction { try bob.handler.apply(incoming, raw: raw(record), db: bob.deps.repo) }
+        }
+        let window = Int64(DeleteRules.everyoneWindow) * 1000
+        try apply("in", at: sentMs + window)
+        #expect(try bob.deps.repo.message(id: "in")?.deleted == true)
+        try apply("late", at: sentMs + window + 301_000)
+        #expect(try bob.deps.repo.message(id: "late")?.deleted == false, "more than window + 5 min after sending")
+        try apply("early", at: sentMs - 1_000)
+        #expect(try bob.deps.repo.message(id: "early")?.deleted == false, "a delete before the message")
+        // Received 33 days ago: a late delete cannot erase it (the rule itself; the handler passes `receivedAt`).
+        #expect(DeleteRules.receiverAccepts(
+            deleteAt: Date(timeIntervalSince1970: 1), targetSentAt: Date(timeIntervalSince1970: 0),
+            targetReceivedAt: bob.deps.now().addingTimeInterval(-33 * 86_400), now: bob.deps.now()) == false)
+    }
+
     @Test func reactionsAndReceipts() async throws {
         let rig = try await Rig.make()
         let record = try await startChat(rig)
