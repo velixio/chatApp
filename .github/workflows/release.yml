@@ -1,6 +1,6 @@
 # Release: pushing a version tag (v1.2.3) builds the Android APK, the unsigned iPhone .ipa, the
 # Mac app and the server binaries, then publishes a GitHub Release with them attached. The
-# signed iPhone app goes out through ios-testflight.yml, started by hand.
+# signed iPhone upload starts in ios-testflight.yml when this tagged release is requested.
 
 name: release
 
