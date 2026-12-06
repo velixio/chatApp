@@ -81,13 +81,13 @@ class CameraGateState(val message: String?)
 private enum class CameraNotice { NoPermission, Unavailable }
 
 /**
- * The camera rules of a video call: asks for the permission when video is first wanted (a started or accepted video
+ * The camera rules of a call with your video on (started as video, or audio with video turned on later): asks for the permission when video is first wanted (a started or accepted video
  * call, or video turned on), and when it is refused or revoked, or the camera fails, turns video off so the call
  * goes on as audio, with a one-line message.
  */
 @Composable
 internal fun CameraGate(viewModel: CallViewModel, call: CallState, surface: CallVideoSurface?, access: CameraAccess): CameraGateState {
-    val videoWanted = call.isVideoCall && call.isVideoOn && !call.isEnded
+    val videoWanted = call.isVideoOn && !call.isEnded
     var granted by remember { mutableStateOf(access.isGranted()) }
     var refused by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<CameraNotice?>(null) }

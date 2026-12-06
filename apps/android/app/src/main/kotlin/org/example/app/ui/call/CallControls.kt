@@ -72,7 +72,7 @@ fun CallControls(
 ) {
     @Composable
     fun controls(item: () -> Modifier) {
-        if (call.isVideoCall && call.isVideoOn) {
+        if (call.isVideoOn) {
             if (canFlip) CallControl(stringResource(R.string.call_ctrl_flip), R.drawable.ic_sync, onClick = onFlip, modifier = item())
         } else {
             CallControl(stringResource(R.string.call_ctrl_speaker), R.drawable.ic_volume_up, isOn = call.isSpeakerOn, onClick = onSpeaker, modifier = item(), toggle = true)

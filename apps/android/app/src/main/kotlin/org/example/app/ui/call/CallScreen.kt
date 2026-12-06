@@ -166,6 +166,7 @@ fun CallScreen(
         val fade = remember { Animatable(1f) }
         CallBackHandler(onMinimise)
         val surface by CallVideo.surface.collectAsStateWithLifecycle()
+        val remoteOn by (surface?.remoteVideoOn ?: ALWAYS_OFF).collectAsStateWithLifecycle()
         val camera = CameraGate(viewModel, current, surface, cameraAccess ?: rememberSystemCameraAccess())
 
         if (ticking) {
@@ -223,13 +224,12 @@ fun CallScreen(
                     Text(it, Modifier.fillMaxWidth().padding(bottom = 8.dp), style = MaterialTheme.typography.bodyMedium, color = Color.White, textAlign = TextAlign.Center)
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (current.isVideoCall && current.isVideoOn) {
+                    if (current.isVideoOn || remoteOn) {
                         val live = surface
-                        val remoteOn by (live?.remoteVideoOn ?: ALWAYS_OFF).collectAsStateWithLifecycle()
                         val front by (live?.frontCamera ?: ALWAYS_ON).collectAsStateWithLifecycle()
                         VideoStage(
                             remote = live?.remote, local = live?.local, avatarName = viewModel.contactName(current), avatarKey = current.contactId,
-                            egl = live?.eglContext, remoteVideoOn = remoteOn, mirrorLocal = front,
+                            egl = live?.eglContext, remoteVideoOn = remoteOn, mirrorLocal = front, localVideoOn = current.isVideoOn,
                         )
                         Column(Modifier.align(Alignment.TopCenter).padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(viewModel.contactName(current), style = MaterialTheme.typography.titleLarge, color = Color.White, textAlign = TextAlign.Center)
