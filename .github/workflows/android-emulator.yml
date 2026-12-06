@@ -1,13 +1,9 @@
 name: android-emulator
 
+# The slowest Android job: only on pull requests and by hand (owner, 2026-12-06). android.yml runs the
+# unit tests on every push.
 on:
   workflow_dispatch:
-  push:
-    branches-ignore: [feat/server]
-    paths:
-      - 'apps/android/**'
-      - 'scripts/android-live-server.sh'
-      - '.github/workflows/android-emulator.yml'
   pull_request:
     paths:
       - 'apps/android/**'
