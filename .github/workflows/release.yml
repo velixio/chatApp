@@ -1,6 +1,9 @@
 # Release: pushing a version tag (v1.2.3) builds the Android APK, the unsigned iPhone .ipa, the
 # Mac app and the server binaries, then publishes a GitHub Release with them attached. The
-# signed iPhone upload starts in ios-testflight.yml when this tagged release is requested.
+# signed iPhone upload starts in ios-testflight.yml when this tagged release is requested, and
+# mac-developer-id.yml then adds the signed and notarized Mac image as App-<tag>-mac.dmg. The
+# Mac image built here is ad-hoc signed, so it is named -mac-unsigned.dmg: only the notarized
+# one may carry the name the server offers to the Mac app as an update.
 
 name: release
 
@@ -80,7 +83,7 @@ jobs:
           mkdir files
           mv dist/App-android/app-debug.apk "files/App-$TAG-android.apk"
           mv dist/App-ios/App-ios.ipa "files/App-$TAG-ios-unsigned.ipa"
-          mv dist/App-mac/App-mac.dmg "files/App-$TAG-mac.dmg"
+          mv dist/App-mac/App-mac.dmg "files/App-$TAG-mac-unsigned.dmg"
           for f in dist/server/*; do mv "$f" "files/$(basename "$f")-$TAG"; done
           (cd files && sha256sum * > SHA256SUMS)
           ls -la files
@@ -89,5 +92,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          # A test build (debug-signed Android, unsigned iPhone, ad-hoc Mac), so it is marked a pre-release.
+          # Published as a pre-release first: mac-developer-id.yml makes it the full, latest release once the
+          # notarized Mac image is attached, so servers never announce a release that has no Mac update file.
           gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes --prerelease
