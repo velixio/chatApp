@@ -720,7 +720,13 @@ fun ChatScreen(
             NewPollSheet(onDismiss = { pollSheet = false }, onSend = { q, options, multi -> viewModel.sendPoll(q, options, multi) })
         }
         confirmDelete?.let { id ->
-            DeleteDialog(onConfirm = { confirmDelete = null; viewModel.delete(id) }, onDismiss = { confirmDelete = null })
+            val target = byId[id]
+            DeleteDialog(
+                everyone = target != null && viewModel.canDeleteForEveryone(target),
+                onForEveryone = { confirmDelete = null; viewModel.delete(id) },
+                onForMe = { confirmDelete = null; viewModel.deleteForMe(id) },
+                onDismiss = { confirmDelete = null },
+            )
         }
         forwardText?.let { forwarding ->
             ForwardSheet(

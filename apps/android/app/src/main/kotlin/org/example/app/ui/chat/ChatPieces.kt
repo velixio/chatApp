@@ -115,13 +115,27 @@ internal fun ForwardSheet(contacts: List<Contact>, onPick: (Contact) -> Unit, on
     }
 }
 
-/** "Delete this message for everyone?" with Delete and Cancel. */
+/**
+ * "Delete message?" (spec 2026-12-06 R6). With [everyone] it offers stacked "Delete for everyone", "Delete for me" and Cancel;
+ * otherwise a body saying it is removed from this device only, and "Delete for me" and Cancel.
+ */
 @Composable
-internal fun DeleteDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun DeleteDialog(everyone: Boolean, onForEveryone: () -> Unit, onForMe: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.chat_delete_confirm)) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.chat_action_delete)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        title = { Text(stringResource(R.string.chat_delete_title)) },
+        text = if (everyone) null else ({ Text(stringResource(R.string.chat_delete_local_only)) }),
+        confirmButton = {
+            if (everyone) {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = onForEveryone) { Text(stringResource(R.string.chat_delete_for_everyone), color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = onForMe) { Text(stringResource(R.string.chat_delete_for_me), color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+                }
+            } else {
+                TextButton(onClick = onForMe) { Text(stringResource(R.string.chat_delete_for_me), color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        dismissButton = if (everyone) null else ({ TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }),
     )
 }

@@ -23,6 +23,7 @@ import org.example.app.core.chats.Chat
 import org.example.app.core.chats.ChatStore
 import org.example.app.core.chats.ChatTimeline
 import org.example.app.core.chats.Contact
+import org.example.app.core.chats.DeleteRules
 import org.example.app.core.chats.DeliveryStatus
 import org.example.app.core.chats.HistoryPager
 import org.example.app.core.chats.Message
@@ -342,11 +343,29 @@ class ChatViewModel(
         return true
     }
 
+    /** True when "Delete for everyone" is offered for [m] now (my own, sent, inside the 2-day window). */
+    fun canDeleteForEveryone(m: Message): Boolean = DeleteRules.canDeleteForEveryone(m, mine(m), java.time.Instant.now())
+
+    /** Delete for everyone. Checked again here: when the window closed while the dialog was open, nothing happens. */
     fun delete(messageId: String): Boolean {
         val m = current(messageId) ?: return false
         if (!MessageActions.stillApplies(MessageAction.Delete, m, mine(m))) return false
+        if (!canDeleteForEveryone(m)) return false
         store.delete(messageId, chatId)
         reloadAfterWrite(messageId)
+        return true
+    }
+
+    /** Delete for me: this device only, any message. */
+    fun deleteForMe(messageId: String): Boolean {
+        val m = current(messageId) ?: return false
+        if (!MessageActions.stillApplies(MessageAction.Delete, m, mine(m))) return false
+        store.deleteForMe(messageId, chatId)
+        viewModelScope.launch {
+            store.awaitWrites()
+            // A message outside the store's cached page would otherwise stay in what was loaded.
+            known.update { list -> list.filterNot { it.id == messageId } }
+        }
         return true
     }
 
