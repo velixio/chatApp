@@ -46,6 +46,7 @@ object EmptyChatStore : ChatStore {
     override fun react(emoji: String, messageId: String, chatId: String) = Unit
     override fun edit(messageId: String, chatId: String, text: String) = Unit
     override fun delete(messageId: String, chatId: String) = Unit
+    override fun deleteForMe(messageId: String, chatId: String) = Unit
     override fun download(messageId: String, chatId: String) = Unit
     override fun recordCall(summary: CallSummary, contactId: String, outgoing: Boolean, at: Instant) = Unit
     override fun safetyNumber(chatId: String): SafetyNumber? = null
