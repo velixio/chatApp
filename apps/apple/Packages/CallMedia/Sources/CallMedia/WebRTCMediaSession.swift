@@ -78,11 +78,11 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
     }
 
     public func removeRemoteRenderer(_ renderer: any RTCVideoRenderer) {
-        let pc: RTCPeerConnection? = lock.withLock {
+        let (pc, ours): (RTCPeerConnection?, RTCRtpSender?) = lock.withLock {
             remoteRenderers.removeAll { $0 === renderer }
-            return self.pc
+            return (self.pc, videoSender)
         }
-        Self.remoteVideoTrack(of: pc)?.remove(renderer)
+        Self.remoteVideoTrack(of: pc, ours: ours)?.remove(renderer)
     }
 
     /// Shows the camera preview in `renderer`. Frames arrive while video is on.
@@ -106,13 +106,21 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
 
     /// Attaches every registered remote renderer to the remote video track, once there is one (adding twice is a no-op).
     private func refreshRemoteRenderers() {
-        let (pc, renderers): (RTCPeerConnection?, [any RTCVideoRenderer]) = lock.withLock { (self.pc, remoteRenderers) }
-        guard let track = Self.remoteVideoTrack(of: pc) else { return }   // WebRTC is queried outside the lock
+        let (pc, ours, renderers): (RTCPeerConnection?, RTCRtpSender?, [any RTCVideoRenderer]) =
+            lock.withLock { (self.pc, videoSender, remoteRenderers) }
+        guard let track = Self.remoteVideoTrack(of: pc, ours: ours) else { return }   // WebRTC is queried outside the lock
         for r in renderers { track.add(r) }
     }
 
-    private static func remoteVideoTrack(of pc: RTCPeerConnection?) -> RTCVideoTrack? {
-        pc?.transceivers.first { $0.mediaType == .video }?.receiver.track as? RTCVideoTrack
+    /// The receiver track of our own video transceiver (the one whose sender is `ours`), else the first video
+    /// transceiver that has been negotiated (non-empty `mid`), else the first video transceiver.
+    private static func remoteVideoTrack(of pc: RTCPeerConnection?, ours: RTCRtpSender?) -> RTCVideoTrack? {
+        guard let pc else { return nil }
+        let video = pc.transceivers.filter { $0.mediaType == .video }
+        let pick = ours.flatMap { o in video.first { $0.sender.senderId == o.senderId } }
+            ?? video.first { !$0.mid.isEmpty }
+            ?? video.first
+        return pick?.receiver.track as? RTCVideoTrack
     }
 
     public init(prewarm: Bool = false) {
@@ -144,39 +152,40 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
 
         let aSource = factory.audioSource(with: Self.emptyConstraints)
         let aTrack = factory.audioTrack(with: aSource, trackId: "audio0")
-        let aInit = RTCRtpTransceiverInit()
-        aInit.direction = .sendRecv
-        aInit.streamIds = ["call"]
-        let aTransceiver = pc.addTransceiver(with: aTrack, init: aInit)
+        // Why `add(_:streamIds:)` and not `addTransceiver`: in this app the callee makes the offer and the caller
+        // answers. When a remote offer is applied, WebRTC reuses only transceivers that were created by `add(track)`
+        // (JSEP 5.10); one made with `addTransceiver` is left alone and a new receive-only one is created for the
+        // offer's line. With `addTransceiver` the answering side therefore never sent its audio or video, and its
+        // first video transceiver was the unused one, so the other person's video never showed. `add(track)` makes
+        // the same transceiver work whether this side offers or answers.
+        let aSource = factory.audioSource(with: Self.emptyConstraints)
+        let aTrack = factory.audioTrack(with: aSource, trackId: "audio0")
+        let aSender = pc.add(aTrack, streamIds: ["call"])
 
-        var vSource: RTCVideoSource?, vTrack: RTCVideoTrack?, vSender: RTCRtpSender?, cap: RTCCameraVideoCapturer?
-        if video {
-            let source = factory.videoSource()
-            let track = factory.videoTrack(with: source, trackId: "video0")
-            track.isEnabled = false   // off until setVideo(tier)
-            let vInit = RTCRtpTransceiverInit()
-            vInit.direction = .sendRecv
-            vInit.streamIds = ["call"]
-            vSender = pc.addTransceiver(with: track, init: vInit)?.sender
-            vSource = source; vTrack = track
-            cap = RTCCameraVideoCapturer(delegate: source)
-            startRemoteVideoMonitor()
-        }
+        // Every call negotiates a video line, audio-only calls included (the `video` argument is kept for the
+        // MediaSession protocol but does not change this), so video can be turned on mid-call without a new offer.
+        // Nothing is captured or sent until `setVideo(tier)`: the track starts disabled and detached from the sender,
+        // the same state `VideoController.setVideo(nil, ...)` leaves it in, and the capturer is not started.
+        let vSource = factory.videoSource()
+        let vTrack = factory.videoTrack(with: vSource, trackId: "video0")
+        vTrack.isEnabled = false
+        let vSender = pc.add(vTrack, streamIds: ["call"])
+        vSender?.track = nil   // the line stays sendrecv; no frames until setVideo turns the camera on
+        let cap = RTCCameraVideoCapturer(delegate: vSource)
+        startRemoteVideoMonitor()
 
         // Local renderers added before the video track existed (the stage shows from ringing) attach now.
         let waiting: [any RTCVideoRenderer] = lock.withLock {
             self.pc = pc
-            audioSource = aSource; audioTrack = aTrack; audioSender = aTransceiver?.sender
+            audioSource = aSource; audioTrack = aTrack; audioSender = aSender
             videoSource = vSource; videoTrack = vTrack; videoSender = vSender; capturer = cap
-            if let vSource, let vTrack, let vSender, let cap {
+            if let vSender {
                 videoController = VideoController(source: vSource, track: vTrack, sender: vSender, capturer: cap)
             }
             return localRenderers
         }
-        if let vTrack {
-            for r in waiting { vTrack.add(r) }
-            lock.withLock { localAttachments += waiting.count }
-        }
+        for r in waiting { vTrack.add(r) }
+        lock.withLock { localAttachments += waiting.count }
     }
 
     public func makeOffer(receive: AudioProfile, iceRestart: Bool) async throws -> String {
