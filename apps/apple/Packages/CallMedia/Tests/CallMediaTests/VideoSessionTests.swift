@@ -58,12 +58,67 @@ final class VideoSessionTests: XCTestCase {
         await s.close()
     }
 
+    /// An audio call still has a video track and line (so video can start mid-call): a local renderer attaches at once,
+    /// and adding renderers and switching the camera before video is on is harmless.
     func testRendererOnAudioOnlySessionIsHarmless() async throws {
         let s = WebRTCMediaSession()
         try await s.configure(iceServers: [], policy: .all, video: false)
         let r = Sink()
         s.addLocalRenderer(r); s.addRemoteRenderer(r)
+        XCTAssertEqual(s.localAttachmentsForTesting, 1)
         await s.switchCamera()
+        await s.close()
+    }
+
+    /// An audio-call session negotiates a video line too, so `setVideo` has something to turn on later.
+    func testAudioOnlyOfferContainsVideoSection() async throws {
+        let a = WebRTCMediaSession()
+        try await a.configure(iceServers: [], policy: .all, video: false)
+        let offer = try await a.makeOffer(receive: .for(.balanced), iceRestart: false)
+        XCTAssertTrue(offer.contains("m=audio"))
+        XCTAssertTrue(offer.contains("m=video"))
+        await a.close()
+    }
+
+    /// Splits SDP into its m-sections (each starts at an `m=` line; session-level lines before the first are dropped).
+    private static func mSections(_ sdp: String) -> [String] {
+        var sections: [String] = []
+        for line in sdp.components(separatedBy: "\n") {
+            let l = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if l.hasPrefix("m=") { sections.append(l) } else if !sections.isEmpty { sections[sections.count - 1] += "\n" + l }
+        }
+        return sections
+    }
+
+    /// The answering side must send too. A transceiver made with `addTransceiver` is not reused for a remote offer,
+    /// which left the answer `recvonly`; senders made with `add(track)` give `sendrecv` in every section.
+    private func assertAnswerIsSendRecv(offererVideo: Bool, answererVideo: Bool) async throws {
+        let a = WebRTCMediaSession(), b = WebRTCMediaSession()
+        try await a.configure(iceServers: [], policy: .all, video: offererVideo)
+        try await b.configure(iceServers: [], policy: .all, video: answererVideo)
+        let p = AudioProfile.for(.balanced)
+        let offer = try await a.makeOffer(receive: p, iceRestart: false)
+        let answer = try await b.acceptOffer(offer, send: p, receive: p)
+        let sections = Self.mSections(answer)
+        XCTAssertEqual(sections.count, 2, answer)
+        for m in sections { XCTAssertTrue(m.contains("a=sendrecv"), m) }
+        XCTAssertFalse(answer.contains("a=recvonly"), answer)
+        await a.close(); await b.close()
+    }
+
+    func testAnswerIsSendRecvForAudioCalls() async throws {
+        try await assertAnswerIsSendRecv(offererVideo: false, answererVideo: false)
+    }
+
+    func testAnswerIsSendRecvForVideoCalls() async throws {
+        try await assertAnswerIsSendRecv(offererVideo: true, answererVideo: true)
+    }
+
+    /// Turning video on in a session configured as audio-only works (no crash, no offer needed) and turning it off again too.
+    func testSetVideoOnAudioOnlySessionIsHarmless() async throws {
+        let s = WebRTCMediaSession()
+        try await s.configure(iceServers: [], policy: .all, video: false)
+        await s.setVideo(nil, ceiling: .balanced)
         await s.close()
     }
 }

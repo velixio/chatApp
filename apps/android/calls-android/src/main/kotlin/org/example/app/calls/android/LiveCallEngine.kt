@@ -105,6 +105,10 @@ class LiveCallEngine(
     private val sessionLock = Any()
     @Volatile private var mediaJob: Job? = null
     @Volatile private var ticker: Job? = null
+    /** This call's audio route, from the call's audio starting until it ends. Taken and cleared by [stopAudio]. */
+    private val audioLock = Any()
+    private var audio: AudioRouter? = null
+    private var routedVideo = false
     /** The ICE servers fetched before an outgoing call was placed; the next media setup uses them once instead of asking again. */
     @Volatile private var preflightIce: Pair<String, List<org.example.app.calls.session.IceServer>>? = null
     /** Calls whose history (or missed notice) is written: each is written once. */
@@ -162,6 +166,7 @@ class LiveCallEngine(
             _state.value = CallState(contactId, CallPhase.Ended(CallEndReason.Failed), video, false, DataMode.entries.first(), net)
             return@enqueue
         }
+        startAudio(id, video)
         run(machine.handle(CallEvent.Start(contact, video, id)))
     }
 
@@ -170,7 +175,11 @@ class LiveCallEngine(
     override fun hangUp() = submit(CallEvent.Hangup)
     override fun setMode(preference: ModePreference) = submit(CallEvent.SetPreference(preference))
     override fun setMuted(on: Boolean) = submit(CallEvent.SetMuted(on))
-    override fun setSpeaker(on: Boolean) = submit(CallEvent.SetSpeaker(on))
+    /** The router moves the sound and reports back what it did (see [startAudio]); with no router running the machine just records the choice. */
+    override fun setSpeaker(on: Boolean) = enqueue {
+        val router = audio
+        if (router != null) router.setSpeaker(on) else run(machine.handle(CallEvent.SetSpeaker(on)))
+    }
     override fun setVideo(on: Boolean) = submit(CallEvent.SetVideo(on))
 
     override fun setNetwork(type: NetworkType) = enqueue {
@@ -214,6 +223,7 @@ class LiveCallEngine(
                 run(machine.handle(if (ringing) CallEvent.LocalFailure else CallEvent.Hangup))
             }
             closeMedia()
+            stopAudio()
             done.complete(Unit)
         }
         if (withTimeoutOrNull(SHUTDOWN_MS) { done.await() } == null) {
@@ -223,6 +233,7 @@ class LiveCallEngine(
             }
             // The queue is stuck behind the hang-up: close the peer connection and the microphone from here.
             closeMedia()
+            stopAudio()
         }
     }
 
@@ -336,6 +347,7 @@ class LiveCallEngine(
         is CallEffect.SetNoiseSuppression -> quietly { it.setNoiseSuppression(effect.mode) }
         is CallEffect.End -> {
             closeMedia()
+            stopAudio()
             null
         }
         is CallEffect.RecordHistory -> {
@@ -436,12 +448,14 @@ class LiveCallEngine(
     /** Publishes the state and tells the phone about each new phase once. A phone that refuses a ring fails the call. */
     private fun publish(s: CallState?): CallEvent? {
         _state.value = s
+        if (s != null && !s.isEnded) videoChanged(s.isVideoOn)
         val id = callId ?: return null
         val phase = s?.phase ?: return null
         val before = shownPhase
         if (phase == before) return null
         shownPhase = phase
         shownCall = if (phase is CallPhase.Ended) null else id
+        if (phase is CallPhase.Ended) stopAudio()
         if (!phase.isEnded() && ticker == null) startTicker()
         val call = CallInfo(id, contact, s.isVideoCall)
         return when (phase) {
@@ -450,7 +464,9 @@ class LiveCallEngine(
             CallPhase.Ringing -> null
             // The call service starts here; a phone that refuses it (ForegroundServiceStartNotAllowedException) fails the call.
             CallPhase.Connecting ->
-                if (before == CallPhase.Incoming || before == CallPhase.Ringing) refused { controller.reportAnswered(id, s.isVideoOn) } else null
+                if (before == CallPhase.Incoming || before == CallPhase.Ringing) {
+                    refused { controller.reportAnswered(id, s.isVideoOn) } ?: startAudio(id, s.isVideoOn).let { null }
+                } else null
             CallPhase.Active -> {
                 if (before != CallPhase.Reconnecting) safely { controller.reportActive(id) }
                 null
@@ -460,6 +476,46 @@ class LiveCallEngine(
                 safely { controller.reportEnded(id, phase.reason) }
                 null
             }
+        }
+    }
+
+    /**
+     * The call's audio starts (answered, or placed): the router takes over the sound. What it reports is the truth,
+     * so it goes into the machine as [CallEvent.SetSpeaker] and the speaker button shows it. Does nothing if already
+     * running.
+     */
+    private fun startAudio(id: String, video: Boolean) {
+        val router = synchronized(audioLock) {
+            if (audio != null) return
+            routedVideo = video
+            controller.audioRouter(id).also { audio = it }
+        }
+        try {
+            router.start(video) { on -> submit(CallEvent.SetSpeaker(on)) }
+        } catch (_: Exception) {
+            // No route is better than no call: the sound stays where the phone puts it.
+        }
+    }
+
+    /** Gives the sound back, on every way a call can end. Safe to call again. */
+    private fun stopAudio() {
+        val router = synchronized(audioLock) { audio.also { audio = null } } ?: return
+        try {
+            router.release()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Own video went on or off (from the published state): video alone moves the sound to the speaker, unless a headset is connected. */
+    private fun videoChanged(on: Boolean) {
+        val router = synchronized(audioLock) {
+            if (routedVideo == on) return
+            routedVideo = on
+            audio
+        } ?: return
+        try {
+            router.setVideo(on)
+        } catch (_: Exception) {
         }
     }
 

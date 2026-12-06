@@ -320,6 +320,11 @@
     <string name="call_decline">Decline</string>
     <string name="call_remote_video">Video from the other person</string>
     <string name="call_self_video">Your video</string>
+    <string name="call_tile_switch">Switch pictures</string>
+    <string name="call_tile_move_top_start">Move to top start</string>
+    <string name="call_tile_move_top_end">Move to top end</string>
+    <string name="call_tile_move_bottom_start">Move to bottom start</string>
+    <string name="call_tile_move_bottom_end">Move to bottom end</string>
     <string name="call_mic_denied_title">Microphone access is off</string>
     <string name="call_camera_denied_title">Camera access is off</string>
     <string name="call_open_settings">Settings</string>

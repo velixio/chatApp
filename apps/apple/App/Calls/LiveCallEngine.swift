@@ -51,6 +51,8 @@ final class LiveCallEngine {
     /// Server call ID to the CallKit UUID that VoIP push made for it (push calls only).
     private var pushKitIDs: [String: UUID] = [:]
     private var endLatch = SystemEndLatch()
+    /// Our camera was on in the last state seen, to notice the moment it turns on.
+    private var sawVideoOn = false
     #else
     var ringer: MacRinger?
     #endif
@@ -63,6 +65,7 @@ final class LiveCallEngine {
         self.server = server; self.settings = settings; self.network = network
         self.clock = clock; self.makeMedia = makeMedia
         #if os(iOS)
+        audio.onExternalChange = { [weak self] connected in self?.applySpeaker(.externalChanged(connected: connected)) }
         showsIncoming = true    // CallKit rings on iPhone; the call screen shows under it
         #else
         showsIncoming = false   // Mac: the banner and notification ring; the call window opens on answer
@@ -121,6 +124,7 @@ final class LiveCallEngine {
         shownToUI = false
         #if os(iOS)
         endLatch.begin()
+        sawVideoOn = false
         #endif
         reportedConnected = false
         onStats?(nil)
@@ -135,6 +139,12 @@ final class LiveCallEngine {
         state = shownToUI ? s : nil
         if shownToUI { onChange?(s) }
         guard let s else { return }
+        #if os(iOS)
+        if s.isVideoOn != sawVideoOn {
+            sawVideoOn = s.isVideoOn
+            if s.isVideoOn, !s.isEnded { applySpeaker(.videoTurnedOn) }
+        }
+        #endif
         if s.phase == .active, !reportedConnected {
             reportedConnected = true
             platformConnected(callID: callID)
@@ -244,11 +254,24 @@ extension LiveCallEngine: @MainActor CallEngine {
     func setPreference(_ preference: ModePreference) { runner?.handle(.setPreference(preference)) }
     func setMuted(_ on: Bool) { runner?.handle(.setMuted(on)) }
     func setSpeaker(_ on: Bool) {
-        runner?.handle(.setSpeaker(on))
         #if os(iOS)
-        audio.setSpeaker(on)
+        applySpeaker(.userTapped(on))
+        #else
+        runner?.handle(.setSpeaker(on))
         #endif
     }
+
+    #if os(iOS)
+    /// `SpeakerPlan` decides where the sound goes; the call state then shows the real result.
+    private func applySpeaker(_ event: SpeakerEvent) {
+        guard let r = runner, let s = r.state, !s.isEnded else { return }
+        let decision = SpeakerPlan.decide(wantsSpeaker: s.isSpeakerOn, externalConnected: audio.externalConnected,
+                                          videoOn: s.isVideoOn, event: event)
+        // Before CallKit activates the session an override is lost; `callKitAudioDidActivate` applies it again.
+        if audio.isActive { audio.setSpeaker(decision.overrideToSpeaker) }
+        if s.isSpeakerOn != decision.showsSpeaker { r.handle(.setSpeaker(decision.showsSpeaker)) }
+    }
+    #endif
     func setVideo(_ on: Bool) { if let runner { send(.setVideo(on), to: runner) } }
     func end() { hangUpFromApp(.hangup) }
     func answer(video: Bool) { if let runner { send(.answer(video: video), to: runner) } }
@@ -368,7 +391,10 @@ extension LiveCallEngine: CallKitCallHandling {
         if matches(callID) != nil { runner?.handle(.setMuted(muted)) }
     }
 
-    func callKitAudioDidActivate(_ session: AVAudioSession) { audio.didActivate(session) }
+    func callKitAudioDidActivate(_ session: AVAudioSession) {
+        audio.didActivate(session)
+        applySpeaker(.audioActivated)
+    }
     func callKitAudioDidDeactivate(_ session: AVAudioSession) { audio.didDeactivate(session) }
 
     func callKitReset() {

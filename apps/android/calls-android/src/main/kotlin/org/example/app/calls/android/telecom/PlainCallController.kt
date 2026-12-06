@@ -2,6 +2,7 @@ package org.example.app.calls.android.telecom
 
 import android.content.Context
 import java.util.concurrent.ConcurrentHashMap
+import org.example.app.calls.android.AudioRouter
 import org.example.app.calls.android.CallController
 import org.example.app.calls.android.CallInfo
 import org.example.app.calls.android.CallNotifications
@@ -44,4 +45,6 @@ class PlainCallController(private val context: Context, ringer: Ringer = SystemR
     }
 
     override fun reportMissed(call: CallInfo) = CallNotifications.missed(context, call)
+
+    override fun audioRouter(callId: String): AudioRouter = PlainAudioRouter(context)
 }

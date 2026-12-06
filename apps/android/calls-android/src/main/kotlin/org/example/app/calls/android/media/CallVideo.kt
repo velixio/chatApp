@@ -17,7 +17,7 @@ interface VideoFeed {
 
 /**
  * What the call screen needs from the live media session: the two pictures, whether the other side is sending video,
- * and the camera controls. One exists per call that has video; it is gone when the call's media closes.
+ * and the camera controls. One exists per live call (every call has a video line, so video can start mid-call); it is gone when the call's media closes.
  */
 interface CallVideoSurface {
     /** For `SurfaceViewRenderer.init`: the EGL context the session's encoder and decoder share. */
@@ -41,7 +41,7 @@ interface CallVideoSurface {
     fun cameraPermissionGranted()
 }
 
-/** The video surface of the call in progress, if it has video. The call screen reads it; the media session sets it. */
+/** The video surface of the call in progress. The call screen reads it; the media session sets it. */
 object CallVideo {
     private val current = MutableStateFlow<CallVideoSurface?>(null)
     val surface: StateFlow<CallVideoSurface?> = current.asStateFlow()

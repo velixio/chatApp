@@ -18,9 +18,11 @@ struct CallView: View {
     var body: some View {
         ZStack {
             if let call = model.activeCall {
-                CallBackground(isVideo: call.isVideoCall && call.isVideoOn)
-                if call.isVideoCall && call.isVideoOn {
-                    VideoStageView(remote: video.remoteVideoOn, local: !video.cameraDenied, avatarName: call.contact.displayName, colorKey: call.contact.id,
+                // Video shows when either side has it on; `isVideoCall` only says how the call began.
+                let showsVideo = call.isVideoOn || video.remoteVideoOn
+                CallBackground(isVideo: showsVideo)
+                if showsVideo {
+                    VideoStageView(remote: video.remoteVideoOn, local: call.isVideoOn && !video.cameraDenied, avatarName: call.contact.displayName, colorKey: call.contact.id,
                                    session: video.session)
                 } else {
                     ScrollView {

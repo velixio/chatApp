@@ -129,7 +129,20 @@ class LiveCallEngineTest {
         }
     }
 
+    /** Records what the engine asks of the audio router; [report] is the router telling the call what it did. */
+    private class FakeRouter : AudioRouter {
+        val log: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
+        private var onSpeaker: ((Boolean) -> Unit)? = null
+        override fun start(video: Boolean, onSpeaker: (Boolean) -> Unit) { log += "start:$video"; this.onSpeaker = onSpeaker }
+        override fun setSpeaker(on: Boolean) { log += "speaker:$on" }
+        override fun setVideo(on: Boolean) { log += "video:$on" }
+        override fun release() { log += "release" }
+        fun report(on: Boolean) = onSpeaker!!(on)
+    }
+
     private class FakeController : CallController {
+        val router = FakeRouter()
+        override fun audioRouter(callId: String): AudioRouter = router
         val log: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
         /** Stands in for `ForegroundServiceStartNotAllowedException` from the call service. */
         var serviceRefused = false
@@ -682,5 +695,78 @@ class LiveCallEngineTest {
 
         fun context(isContact: Boolean, mobileLimit: CoreMode = CoreMode.DataSaver) =
             CallContext(server, UserSettings(call = CallSettings(mobileDataLimit = mobileLimit), ipHiding = IPHiding.NonContacts), NetworkType.Wifi, isContact)
+    }
+
+    @Test
+    fun anOutgoingCallStartsTheAudioRouteAtOnceAndReleasesItWhenItEnds() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.engine.start("bob", video = false)
+        runCurrent()
+        assertEquals(listOf("start:false"), h.controller.router.log)
+        h.engine.hangUp()
+        runCurrent()
+        assertEquals(listOf("start:false", "release"), h.controller.router.log)
+        // The server ending the call afterwards releases nothing twice.
+        h.signaling.events.emit(CallServerEvent.Ended("c1", "hangup"))
+        runCurrent()
+        assertEquals(1, h.controller.router.log.count { it == "release" })
+    }
+
+    @Test
+    fun aVideoCallRoutesWithVideoOn() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.engine.start("bob", video = true)
+        runCurrent()
+        assertEquals("start:true", h.controller.router.log.first())
+    }
+
+    @Test
+    fun theSpeakerButtonAsksTheRouterAndTheRoutersReportIsWhatTheScreenShows() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.engine.start("bob", video = false)
+        runCurrent()
+        h.engine.setSpeaker(true)
+        runCurrent()
+        assertTrue("speaker:true" in h.controller.router.log)
+        assertEquals(false, h.engine.state.value?.isSpeakerOn, "the tap alone changes nothing on the screen")
+        h.controller.router.report(true)
+        runCurrent()
+        assertEquals(true, h.engine.state.value?.isSpeakerOn)
+        // A headset connected: the router moves the sound and says so.
+        h.controller.router.report(false)
+        runCurrent()
+        assertEquals(false, h.engine.state.value?.isSpeakerOn)
+    }
+
+    @Test
+    fun anIncomingCallStartsItsAudioRouteWhenAnsweredNotWhileRinging() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.engine.ring(ring())
+        runCurrent()
+        assertEquals(emptyList(), h.controller.router.log)
+        h.engine.answer(video = false)
+        runCurrent()
+        assertEquals(listOf("start:false"), h.controller.router.log)
+        h.engine.hangUp()
+        runCurrent()
+        assertEquals("release", h.controller.router.log.last())
+    }
+
+    @Test
+    fun aDeclinedOrFailedRingNeverStartsTheRouteAndShutdownReleasesIt() = runTest(UnconfinedTestDispatcher()) {
+        val d = harness()
+        d.engine.ring(ring())
+        runCurrent()
+        d.engine.decline()
+        runCurrent()
+        assertEquals(emptyList(), d.controller.router.log)
+        val h = harness()
+        h.engine.ring(ring())
+        runCurrent()
+        h.engine.answer(video = false)
+        runCurrent()
+        h.engine.shutdown()
+        assertEquals("release", h.controller.router.log.last())
+        assertEquals(1, h.controller.router.log.count { it == "release" })
     }
 }

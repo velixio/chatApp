@@ -840,6 +840,17 @@
         }
       }
     },
+    "Switches the pictures" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switches the pictures"
+          }
+        }
+      }
+    },
     "Try again. If it keeps happening, quit and reopen the app." : {
       "extractionState" : "manual",
       "localizations" : {

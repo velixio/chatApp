@@ -102,7 +102,7 @@ object WebRtcFactory {
 }
 
 /**
- * [MediaSession] over WebRTC: Unified Plan, one BUNDLE, Opus audio, optional video. The Android form of the
+ * [MediaSession] over WebRTC: Unified Plan, one BUNDLE, Opus audio, and a video line in every call. The Android form of the
  * iPhone's `WebRTCMediaSession` (CallMedia). [settings] gives the noise setting when the call starts.
  */
 class WebRtcMediaSession(context: Context, private val settings: UserSettings) : MediaSession {
@@ -213,14 +213,24 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             peer.dispose()
             throw e
         }
-        if (video) {
-            cameras = try { Camera2Enumerator(appContext).deviceNames.size } catch (_: Exception) { 0 }
-            startRemoteVideoMonitor()
-            // Under the lock, with the closed check: a close that ran in between must not leave its surface published.
-            synchronized(lock) { if (!closed) CallVideo.publish(surface) }
-        }
+        // Every call has a video line (see [attach]), so the surface and the remote-video monitor exist whatever [video] is.
+        // Counting cameras does not open one.
+        cameras = try { Camera2Enumerator(appContext).deviceNames.size } catch (_: Exception) { 0 }
+        startRemoteVideoMonitor()
+        // Under the lock, with the closed check: a close that ran in between must not leave its surface published.
+        synchronized(lock) { if (!closed) CallVideo.publish(surface) }
     }
 
+    /**
+     * Every call negotiates one audio line and one video line, even an audio call ([video] is not used here): that way
+     * video can be turned on in the middle of the call with no new offer. Nothing is captured or sent on the video line
+     * until [setVideo] is given a tier, and the camera is never opened before that.
+     *
+     * The senders come from `addTrack`, not `addTransceiver`: when the remote offer is applied, libwebrtc reuses only
+     * transceivers made by `addTrack`. With `addTransceiver` the side that answers got new receive-only lines, so it
+     * sent nothing and its remote video track was a dead one.
+     */
+    @Suppress("UNUSED_PARAMETER")
     private fun attach(f: PeerConnectionFactory, peer: PeerConnection, video: Boolean) {
         val noise = settings.noiseSuppression
         CaptureHook.enabled = AudioSetup.processing(noise).rnnoise
@@ -235,15 +245,15 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         try {
             aTrack = f.createAudioTrack("audio0", aSource)
             beforeAudioTransceiverForTesting?.invoke()
-            aSender = peer.addTransceiver(aTrack, transceiverInit()).sender
-            if (video) {
-                vSource = f.createVideoSource(false)
-                vTrack = f.createVideoTrack("video0", vSource).apply { setEnabled(false) } // off until setVideo(tier)
-                val transceiver = peer.addTransceiver(vTrack, transceiverInit())
-                vSender = transceiver.sender
-                vRemote = transceiver.receiver.track() as? VideoTrack
-                preferH264(f, transceiver)
-            }
+            aSender = peer.addTrack(aTrack, STREAM_IDS)
+            vSource = f.createVideoSource(false)
+            vTrack = f.createVideoTrack("video0", vSource).apply { setEnabled(false) } // off until setVideo(tier)
+            val sender = peer.addTrack(vTrack, STREAM_IDS)
+            vSender = sender
+            // The transceiver `addTrack` made for the video sender: its receiver is where the other person's video arrives.
+            val transceiver = peer.transceivers.first { it.sender.id() == sender.id() }
+            vRemote = transceiver.receiver.track() as? VideoTrack
+            preferH264(f, transceiver)
             synchronized(lock) {
                 if (closed) throw MediaSessionException("closed while configuring")
                 pc = peer
@@ -323,6 +333,9 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
 
     override suspend fun setVideo(tier: VideoTier?, ceiling: DataMode) {
         val effective = VideoLadder.effectiveTier(tier, ceiling)
+        // Video turned on in a call that started as audio: the call's service must carry the camera type before the camera
+        // opens (Android 14). Does nothing when no call service runs.
+        if (effective != null) CallService.cameraGranted(appContext)
         synchronized(lock) {
             val track = videoTrack ?: return
             val sender = videoSender ?: return
@@ -418,8 +431,9 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
 
     private fun requirePc(): PeerConnection = synchronized(lock) { pc } ?: throw MediaSessionException("not configured")
 
-    private fun transceiverInit() =
-        RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV, listOf("call"))
+    private companion object {
+        val STREAM_IDS = listOf("call")
+    }
 
     private fun audioConstraints(noise: NoiseSuppression): MediaConstraints {
         val p = AudioSetup.processing(noise)
