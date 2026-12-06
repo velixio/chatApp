@@ -93,6 +93,7 @@ func (m *Module) overview(w http.ResponseWriter, r *http.Request, s Session) err
 		}
 	}
 	out["calls"] = map[string]any{"enabled": m.d.Config.TURNSecret != "", "relays": relays}
+	out["setupProblems"] = setupProblems(m.d.Config)
 	httpx.JSON(w, http.StatusOK, out)
 	return nil
 }

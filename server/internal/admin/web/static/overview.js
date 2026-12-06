@@ -35,9 +35,23 @@ function updateNotice(u) {
   return box;
 }
 
+// setupNotice lists settings that stop people from signing in (passkey app lists).
+function setupNotice(problems) {
+  if (!Array.isArray(problems) || problems.length === 0) return null;
+  return el(
+    "section",
+    { className: "panel", role: "alert" },
+    el("h2", {}, "Sign-in needs attention"),
+    el("ul", {}, problems.map((p) => el("li", {}, String(p)))),
+    el("p", { className: "muted" }, "Set these in the server's .env and restart it."),
+  );
+}
+
 function render(o) {
   clear(root);
   root.removeAttribute("aria-busy");
+  const setup = setupNotice(o.setupProblems);
+  if (setup) root.appendChild(setup);
   const upd = updateNotice(o.update);
   if (upd) root.appendChild(upd);
   const c = o.counts || {};
