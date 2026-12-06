@@ -92,5 +92,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          # A test build (debug-signed Android, unsigned iPhone, ad-hoc Mac), so it is marked a pre-release.
+          # Published as a pre-release first: mac-developer-id.yml makes it the full, latest release once the
+          # notarized Mac image is attached, so servers never announce a release that has no Mac update file.
           gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes --prerelease
