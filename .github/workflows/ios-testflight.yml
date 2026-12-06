@@ -70,9 +70,17 @@ jobs:
         run: apps/apple/Packages/CallMedia/scripts/fetch-rnnoise-model.sh
 
       - name: Generate Xcode project
+        env:
+          EXPORT_CODE: ${{ vars.APPLE_EXPORT_COMPLIANCE_CODE }}
         run: |
           brew install xcodegen
           xcodegen generate --spec apps/apple/project.yml
+          if [[ -n "$EXPORT_CODE" ]]; then
+            for target in AppiOS AppNSEiOS; do
+              plutil -replace ITSEncryptionExportComplianceCode -string "$EXPORT_CODE" \
+                "apps/apple/Generated/$target-Info.plist"
+            done
+          fi
 
       - name: Write App Store Connect API key
         env:
@@ -111,6 +119,7 @@ jobs:
           codesign --verify --deep --strict "$APP"
           codesign -dvv "$APP" 2>&1 | grep -qx "TeamIdentifier=$TEAM_ID"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Info.plist")" = "$BUILD_NUMBER"
+          test -n "$(plutil -extract CFBundleDisplayName raw "$APP/PlugIns/NotificationService.appex/Info.plist")"
 
       - name: Install distribution identity and profiles
         env:

@@ -161,6 +161,7 @@ targets:
     info:
       path: Generated/AppNSEiOS-Info.plist
       properties:
+        CFBundleDisplayName: Notification Service
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
