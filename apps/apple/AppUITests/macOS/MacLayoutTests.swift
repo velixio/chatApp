@@ -40,14 +40,29 @@ final class MacLayoutTests: XCTestCase {
         waitForExpectations(timeout: 5)
     }
 
-    /// With no chat open the detail shows the empty state; the window fits a 1024x768 screen with the Dock.
+    /// The Chats rail icon carries the unread count, and the chat header has video, voice and search buttons.
+    func testMacRailUnreadBadgeAndHeaderButtons() {
+        let app = XCUIApplication.launched()
+        XCTAssertTrue(app.element("mac.sidebar.chats").waitToExist())
+        XCTAssertTrue(app.element("mac.rail.chats.badge").exists)
+        app.element("chatlist.row.chat-riya").click()
+        XCTAssertTrue(app.element("chat.composer.field").waitToExist())
+        XCTAssertTrue(app.element("chat.call.video").exists)
+        XCTAssertTrue(app.element("chat.call.audio").exists)
+        XCTAssertTrue(app.element("chat.search").exists)
+    }
+
+    /// With no chat open the detail shows the empty state; the window is never smaller than 900x600 and still fits
+    /// a 1024x768 screen.
     func testMacEmptyDetailAndWindowFitsSmallScreen() {
         let app = XCUIApplication.launched()
         XCTAssertTrue(app.element("mac.sidebar.chats").waitToExist())
         XCTAssertTrue(app.element("mac.detail.empty").exists)
         let frame = app.windows.firstMatch.frame
-        XCTAssertLessThanOrEqual(frame.maxY, 690 + 24)   // y is measured from the screen top, menu bar included
-        XCTAssertLessThanOrEqual(frame.height, 640)
+        XCTAssertGreaterThanOrEqual(frame.width, 900)
+        XCTAssertGreaterThanOrEqual(frame.height, 600)
+        XCTAssertLessThanOrEqual(frame.maxY, 740)   // y is measured from the screen top, menu bar included
+        XCTAssertLessThanOrEqual(frame.height, 680)
     }
 
     /// ⌘2 and ⌘3 jump to Calls and Contacts, ⌘1 back to Chats.

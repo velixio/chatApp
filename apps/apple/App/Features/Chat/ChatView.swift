@@ -166,9 +166,17 @@ struct ChatView: View {
                             .accessibilityLabel("Audio call")
                             .accessibilityIdentifier("chat.call.audio")
                     }
+                    #if os(macOS)
+                    // Mockup 13: video, voice and search sit in the header on the Mac.
+                    Button { startSearch() } label: { Image(systemName: "magnifyingglass") }
+                        .accessibilityLabel("Search")
+                        .accessibilityIdentifier("chat.search")
+                    #endif
                     Menu {
+                        #if os(iOS)
                         Button("Search", systemImage: "magnifyingglass") { startSearch() }
                             .accessibilityIdentifier("chat.menu.search")
+                        #endif
                         Button("Chat info", systemImage: "info.circle") { open(.info(chatID: chatID)) }
                             .accessibilityIdentifier("chat.menu.info")
                     } label: { Label("More", systemImage: "ellipsis.circle") }
