@@ -249,6 +249,12 @@ public final class SampleChatStore: ChatStore {
         }
     }
 
+    public func deleteForMe(messageID: String, in chatID: String) {
+        defer { onChange?() }
+        guard let c = index(of: chatID) else { return }
+        allChats[c].messages.removeAll { $0.id == messageID }
+    }
+
     /// Sample data has nothing to download.
     public func download(messageID: String, in chatID: String) {}
 

@@ -25,7 +25,7 @@ public enum MessageActions {
         var actions: [MessageAction] = [.reply, .react]
         if isText { actions += [.copy, .forward] } else if hasCaption { actions.append(.copy) }
         if isMine, canEdit { actions.append(.edit) }
-        if isMine { actions.append(.delete) }
+        actions.append(.delete)   // mine: for everyone and/or for me; someone else's: for me only (`DeleteRules`)
         return actions
     }
 
@@ -34,6 +34,36 @@ public enum MessageActions {
     public static func isStillApplicable(_ action: MessageAction, current: Message?, isMine: Bool) -> Bool {
         guard let current else { return false }
         return available(for: current, isMine: isMine).contains(action)
+    }
+}
+
+/// Who may be asked to delete what, and when a received delete counts (spec 2026-12-06).
+public enum DeleteRules {
+    /// How long after sending the sender may still delete for everyone: 2 days.
+    public static let everyoneWindow: TimeInterval = 172_800
+    /// Clock difference allowed between the sender's delete and the message's own time: 5 minutes.
+    public static let clockSkew: TimeInterval = 300
+    /// How long the server keeps an undelivered item: a delete may arrive this much after the window.
+    public static let inboxRetention: TimeInterval = 30 * 86_400
+
+    /// Whether "Delete for Everyone" is offered: my own message that was queued to the server, sent at most
+    /// `everyoneWindow` ago. A failed or still-uploading message was never queued, so only "Delete for Me" applies.
+    public static func canDeleteForEveryone(_ message: Message, isMine: Bool, now: Date) -> Bool {
+        guard isMine, message.status != .failed else { return false }
+        switch message.content {
+        case .deleted, .system, .call, .unsupported: return false
+        default: break
+        }
+        if let id = message.media?.attachmentID, id.hasPrefix("pending-") { return false }
+        return now.timeIntervalSince(message.sentAt) <= everyoneWindow
+    }
+
+    /// Whether a received delete may remove its target (the caller has checked chat and sender):
+    /// `deleteAt - targetSentAt` in 0...window+skew, and the target arrived at most window+retention ago.
+    public static func receiverAccepts(deleteAt: Date, targetSentAt: Date, targetReceivedAt: Date, now: Date) -> Bool {
+        let gap = deleteAt.timeIntervalSince(targetSentAt)
+        guard gap >= 0, gap <= everyoneWindow + clockSkew else { return false }
+        return now.timeIntervalSince(targetReceivedAt) <= everyoneWindow + inboxRetention
     }
 }
 
