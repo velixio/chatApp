@@ -11,6 +11,10 @@ on:
         description: Server the app connects to by default
         default: chat.shimul.me
         required: true
+  # A push to ci/mac-release builds it too: there a fix for the Release build can be tried
+  # without a tag (owner, 2026-12-06).
+  push:
+    branches: [ci/mac-release]
   # release.yml calls this for a version tag.
   workflow_call:
     inputs:
@@ -52,14 +56,22 @@ jobs:
       # The hardened runtime would refuse the ad-hoc signed libraries. PASSKEY_DOMAINS=none: without
       # its entitlements the app cannot use passkeys, so it goes straight to the email code.
       - name: Build the app
+        # Compile and link errors are also posted as annotations (at most 20), which can be read
+        # without access to the job log.
         env:
-          SERVER_HOST: ${{ inputs.server_host }}
+          SERVER_HOST: ${{ inputs.server_host || 'chat.shimul.me' }}
         run: |
-          xcodebuild -project apps/apple/App.xcodeproj -scheme AppMac -configuration Release \
+          set -o pipefail
+          log="$RUNNER_TEMP/build.log"
+          if ! xcodebuild -project apps/apple/App.xcodeproj -scheme AppMac -configuration Release \
             -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd" \
             DEFAULT_SERVER_HOST="$SERVER_HOST" PASSKEY_DOMAINS=none \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS= \
-            ENABLE_HARDENED_RUNTIME=NO build
+            ENABLE_HARDENED_RUNTIME=NO build 2>&1 | tee "$log"; then
+            grep -E "error:|\*\* BUILD FAILED|Undefined symbols|ld: " "$log" | sort -u | head -20 |
+              sed -e "s|$GITHUB_WORKSPACE/||g" -e 's/%/%25/g' | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
 
       - name: Check the app
         run: |
