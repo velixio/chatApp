@@ -217,4 +217,19 @@ private struct World {
         #expect(contents.contains(.voice(duration: 4.5)))
         #expect(contents.contains(.file(name: "notes.txt", bytes: 11)))
     }
+
+    /// The composer hands the recording over and must not delete it: the store copies it later, off the main actor,
+    /// then removes it from temp itself. (Deleting it at once made every voice note fail silently.)
+    @Test func testVoiceNoteIsSentAndItsRecordingRemoved() async throws {
+        let w = try await World.make()
+        await w.anaSays("hi")
+        let voice = w.ana1.device.directory.appendingPathComponent("recording.ogg")
+        try Data(repeating: 2, count: 4_000).write(to: voice)
+        w.ana1.store.sendVoice(voice, duration: 3, in: "acc-bob")
+        await w.ana1.store.settle()
+        #expect(!FileManager.default.fileExists(atPath: voice.path))
+        await w.bob1.catchUp()
+        let contents = w.bob1.store.messages(in: "acc-ana", before: nil, limit: 50).map(\.content)
+        #expect(contents.contains(.voice(duration: 3)))
+    }
 }

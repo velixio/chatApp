@@ -418,9 +418,8 @@ struct ComposerView: View {
         let capture: VoiceCapture = sampleMode ? SampleVoiceCapture() : VoiceRecordingController()
         let made = VoiceSession(capture: capture, rtl: layoutDirection == .rightToLeft) { [sendAttachment, sendSample] url, seconds in
             if let sendAttachment {
+                // The store copies the recording off the main actor, then removes it from temp itself.
                 sendAttachment(.voice(url, duration: seconds))
-                // The store has copied it into its own folder; the plaintext recording does not stay in temp.
-                try? FileManager.default.removeItem(at: url)
             } else {
                 try? FileManager.default.removeItem(at: url)
                 sendSample(.voice(duration: seconds))

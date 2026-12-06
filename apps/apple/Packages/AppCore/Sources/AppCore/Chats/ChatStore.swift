@@ -228,8 +228,10 @@ extension ChatStore {
         Array(searchMessages(query, limit: 500).filter { $0.chatID == chatID }.prefix(limit))
     }
 
+    /// Takes ownership of the recording and removes it once handed on (see `LiveChatStore.sendVoice`).
     public func sendVoice(_ fileURL: URL, duration: Double, in chatID: String) {
         sendAttachment(fileURL, kind: .voice, in: chatID)
+        try? FileManager.default.removeItem(at: fileURL)
     }
 
     /// Stores that never fail to send have nothing to retry.

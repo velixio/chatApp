@@ -473,8 +473,10 @@ public final class LiveChatStore: ChatStore {
         return String(trimmed.prefix(ContentEnvelope.maxCaptionLength))
     }
 
+    /// The store owns the recording: it removes `fileURL` once it is staged (or could not be), so the plaintext never
+    /// stays in temp. The caller must not remove it: the copy runs later, off the main actor.
     public func sendVoice(_ fileURL: URL, duration: Double, in chatID: String) {
-        sendMedia(fileURL, kind: .voice, duration: duration, chatID: chatID)
+        sendMedia(fileURL, kind: .voice, duration: duration, chatID: chatID, consumeSource: true)
     }
 
     // MARK: - Attachments
@@ -487,11 +489,13 @@ public final class LiveChatStore: ChatStore {
     /// `media/pending/<id>/` with a small description, and the row gets a placeholder envelope (no attachment ID yet)
     /// that is never queued. The upload then runs in the background (`AttachmentService.uploadPending`): a failure
     /// makes the row "failed" with the files kept, and "Try again" really uploads again.
+    /// `consumeSource`: remove `fileURL` after the copy, whatever its outcome.
     private func sendMedia(_ fileURL: URL, kind: MediaKind, duration: Double, chatID: String, caption: String? = nil,
-                           then: (@MainActor (_ staged: Bool) -> Void)? = nil) {
-        guard attachments != nil, !closed, ensureChatRow(chatID) != nil else { then?(false); return }
+                           consumeSource: Bool = false, then: (@MainActor (_ staged: Bool) -> Void)? = nil) {
+        let dropSource = { if consumeSource { try? FileManager.default.removeItem(at: fileURL) } }
+        guard attachments != nil, !closed, ensureChatRow(chatID) != nil else { dropSource(); then?(false); return }
         let id = freshID()
-        guard let folder = pendingFolder(id) else { then?(false); return }
+        guard let folder = pendingFolder(id) else { dropSource(); then?(false); return }
         let kindName: String
         switch kind {
         case .photo: kindName = "photo"
@@ -510,6 +514,7 @@ public final class LiveChatStore: ChatStore {
             let size: Int64
             do {
                 try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                defer { if consumeSource { try? fm.removeItem(at: fileURL) } }
                 try fm.copyItem(at: fileURL, to: staged)
                 size = Int64(try staged.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
                 try meta.write(to: folder)
