@@ -28,7 +28,12 @@ struct MacRootView: View {
     /// The list column's width, dragged by its trailing edge (300–380) and kept between launches.
     @AppStorage("mac.listColumnWidth") private var listWidth: Double = MacColumnDivider.defaultWidth
 
+    // Split into parts so the compiler can type-check it: as one chain the Release build gave up on it.
     var body: some View {
+        presentations(lifecycle(menuCommands(navigationHandlers(layout))))
+    }
+
+    private var layout: some View {
         HStack(spacing: 0) {
             MacRail(model: model, section: $section)
             Divider()
@@ -44,124 +49,140 @@ struct MacRootView: View {
             .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle("")
-        .onChange(of: model.openChatID) { _, id in
-            guard let id else { return }
-            open(.chat(id: id))
-            model.openChatID = nil
-        }
-        // Menu commands (MainCommands): the model counts up, this view acts. The lock cover removes this view, so
-        // nothing here runs while locked, and the model checks the rule again before it counts.
-        .onChange(of: selectedChatID) { _, id in model.onScreenChatID = id }
-        // The chat commands act on the key window's chat: this window sets it when it becomes key and clears it when it
-        // stops (another window, or Settings, takes over), so the items are off whenever no chat window is key.
-        .onChange(of: controlActiveState) { old, new in
-            if new == .key {
-                model.onScreenChatID = selectedChatID
-            } else if old == .key, model.onScreenChatID == selectedChatID {
-                model.onScreenChatID = nil
+    }
+
+    private func navigationHandlers(_ content: some View) -> some View {
+        content
+            .onChange(of: model.openChatID) { _, id in
+                guard let id else { return }
+                open(.chat(id: id))
+                model.openChatID = nil
             }
-        }
-        .onChange(of: section) { _, now in if now != .chats { detailPath = [] } }
-        .onChange(of: model.requestedSection) { _, requested in
-            guard let requested else { return }
-            section = requested
-            model.requestedSection = nil
-        }
-        .onChange(of: model.newChatRequests) { _, _ in showingNewChat = true }
-        .onChange(of: model.newGroupRequests) { _, _ in
-            if controlActiveState == .key { showingNewGroup = true }
-        }
-        .onChange(of: model.deleteChatRequest) { _, request in
-            guard let request, request.isFor(selectedChatID: selectedChatID, isKeyWindow: controlActiveState == .key) else { return }
-            chatToDelete = request.chatID
-        }
-        .onChange(of: model.markUnreadRequest) { _, request in
-            guard let request, request.isFor(selectedChatID: selectedChatID, isKeyWindow: controlActiveState == .key) else { return }
-            model.markUnread(chatID: request.chatID)
-        }
-        .onChange(of: model.listSearchRequests) { _, _ in
-            searchRequested = true
-            section = .chats
-            searchFocused = true
-        }
-        .onChange(of: model.chatInfoRequests) { _, _ in
-            guard let id = selectedChatID else { return }
-            if case .info? = detailPath.last { return }
-            detailPath.append(.info(chatID: id))
-        }
-        .onChange(of: model.closeChatRequests) { _, _ in
-            selectedChatID = nil
-            detailPath = []
-        }
-        .onDisappear { model.onScreenChatID = nil }
-        .task {
-            // AppKit gives the first text field the keyboard at launch; the Search field should not have it until asked.
-            try? await Task.sleep(for: .milliseconds(350))
-            if !searchRequested, let window = NSApp.keyWindow, window.firstResponder is NSText {
-                searchFocused = false
-                window.makeFirstResponder(nil)
-            }
-        }
-        .task {
-            // The update check: once shortly after launch, then when a day has passed (it skips itself otherwise).
-            try? await Task.sleep(for: .seconds(15))
-            while !Task.isCancelled {
-                await model.updater.checkIfDue()
-                try? await Task.sleep(for: .seconds(3600))
-            }
-        }
-        .onAppear {
-            model.onScreenChatID = selectedChatID
-            // A chat held while the app was locked is opened once, after unlock (the view did not exist before).
-            guard let id = model.openChatID else { return }
-            open(.chat(id: id))
-            model.openChatID = nil
-        }
-        .overlay(alignment: .top) {
-            if let caller = model.incomingCaller {
-                IncomingCallBanner(name: caller.displayName, colorKey: caller.id,
-                                   accept: { model.macRinger?.answerFromBanner() },
-                                   decline: { model.macRinger?.declineFromBanner() })
-                    .padding(.top, 10)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .animation(.default, value: model.incomingCaller)
-        .sheet(isPresented: $showingNewCall) { NewCallView(model: model) }
-        .sheet(isPresented: $showingNewGroup) {
-            NewGroupView(model: model) { chatID in
-                showingNewGroup = false
-                section = .chats
-                open(.chat(id: model.openChat(with: chatID)))
-            }
-        }
-        .confirmationDialog("Delete this chat?", isPresented: Binding(get: { chatToDelete != nil }, set: { if !$0 { chatToDelete = nil } }),
-                            titleVisibility: .visible) {
-            Button("Delete chat", role: .destructive) {
-                if let id = chatToDelete, id == selectedChatID {
-                    model.deleteChat(chatID: id)
-                    model.closeChatRequests += 1
+            // Menu commands (MainCommands): the model counts up, this view acts. The lock cover removes this view, so
+            // nothing here runs while locked, and the model checks the rule again before it counts.
+            .onChange(of: selectedChatID) { _, id in model.onScreenChatID = id }
+            // The chat commands act on the key window's chat: this window sets it when it becomes key and clears it when it
+            // stops (another window, or Settings, takes over), so the items are off whenever no chat window is key.
+            .onChange(of: controlActiveState) { old, new in
+                if new == .key {
+                    model.onScreenChatID = selectedChatID
+                } else if old == .key, model.onScreenChatID == selectedChatID {
+                    model.onScreenChatID = nil
                 }
-                chatToDelete = nil
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Removed from this device only.")
-        }
-        .sheet(isPresented: $showingAddContact, onDismiss: {
-            if let url = linkFromAddContact { linkFromAddContact = nil; model.handle(url: url) }
-        }) {
-            AddContactView(model: model, onLink: { linkFromAddContact = $0 })
-        }
-        .sheet(isPresented: $showingNewChat, onDismiss: {
-            if let url = linkFromNewChat { linkFromNewChat = nil; model.handle(url: url) }
-        }) {
-            NewChatView(model: model, onLink: { url in linkFromNewChat = url; showingNewChat = false }) { contactID in
-                showingNewChat = false
+            .onChange(of: section) { _, now in if now != .chats { detailPath = [] } }
+            .onChange(of: model.requestedSection) { _, requested in
+                guard let requested else { return }
+                section = requested
+                model.requestedSection = nil
+            }
+    }
+
+    private func menuCommands(_ content: some View) -> some View {
+        content
+            .onChange(of: model.newChatRequests) { _, _ in showingNewChat = true }
+            .onChange(of: model.newGroupRequests) { _, _ in
+                if controlActiveState == .key { showingNewGroup = true }
+            }
+            .onChange(of: model.deleteChatRequest) { _, request in
+                guard let request, request.isFor(selectedChatID: selectedChatID, isKeyWindow: controlActiveState == .key) else { return }
+                chatToDelete = request.chatID
+            }
+            .onChange(of: model.markUnreadRequest) { _, request in
+                guard let request, request.isFor(selectedChatID: selectedChatID, isKeyWindow: controlActiveState == .key) else { return }
+                model.markUnread(chatID: request.chatID)
+            }
+            .onChange(of: model.listSearchRequests) { _, _ in
+                searchRequested = true
                 section = .chats
-                open(.chat(id: model.openChat(with: contactID)))
+                searchFocused = true
             }
-        }
+            .onChange(of: model.chatInfoRequests) { _, _ in
+                guard let id = selectedChatID else { return }
+                if case .info? = detailPath.last { return }
+                detailPath.append(.info(chatID: id))
+            }
+            .onChange(of: model.closeChatRequests) { _, _ in
+                selectedChatID = nil
+                detailPath = []
+            }
+    }
+
+    private func lifecycle(_ content: some View) -> some View {
+        content
+            .onDisappear { model.onScreenChatID = nil }
+            .task {
+                // AppKit gives the first text field the keyboard at launch; the Search field should not have it until asked.
+                try? await Task.sleep(for: .milliseconds(350))
+                if !searchRequested, let window = NSApp.keyWindow, window.firstResponder is NSText {
+                    searchFocused = false
+                    window.makeFirstResponder(nil)
+                }
+            }
+            .task {
+                // The update check: once shortly after launch, then when a day has passed (it skips itself otherwise).
+                try? await Task.sleep(for: .seconds(15))
+                while !Task.isCancelled {
+                    await model.updater.checkIfDue()
+                    try? await Task.sleep(for: .seconds(3600))
+                }
+            }
+            .onAppear {
+                model.onScreenChatID = selectedChatID
+                // A chat held while the app was locked is opened once, after unlock (the view did not exist before).
+                guard let id = model.openChatID else { return }
+                open(.chat(id: id))
+                model.openChatID = nil
+            }
+    }
+
+    private func presentations(_ content: some View) -> some View {
+        content
+            .overlay(alignment: .top) {
+                if let caller = model.incomingCaller {
+                    IncomingCallBanner(name: caller.displayName, colorKey: caller.id,
+                                       accept: { model.macRinger?.answerFromBanner() },
+                                       decline: { model.macRinger?.declineFromBanner() })
+                        .padding(.top, 10)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.default, value: model.incomingCaller)
+            .sheet(isPresented: $showingNewCall) { NewCallView(model: model) }
+            .sheet(isPresented: $showingNewGroup) {
+                NewGroupView(model: model) { chatID in
+                    showingNewGroup = false
+                    section = .chats
+                    open(.chat(id: model.openChat(with: chatID)))
+                }
+            }
+            .confirmationDialog("Delete this chat?", isPresented: Binding(get: { chatToDelete != nil }, set: { if !$0 { chatToDelete = nil } }),
+                                titleVisibility: .visible) {
+                Button("Delete chat", role: .destructive) {
+                    if let id = chatToDelete, id == selectedChatID {
+                        model.deleteChat(chatID: id)
+                        model.closeChatRequests += 1
+                    }
+                    chatToDelete = nil
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Removed from this device only.")
+            }
+            .sheet(isPresented: $showingAddContact, onDismiss: {
+                if let url = linkFromAddContact { linkFromAddContact = nil; model.handle(url: url) }
+            }) {
+                AddContactView(model: model, onLink: { linkFromAddContact = $0 })
+            }
+            .sheet(isPresented: $showingNewChat, onDismiss: {
+                if let url = linkFromNewChat { linkFromNewChat = nil; model.handle(url: url) }
+            }) {
+                NewChatView(model: model, onLink: { url in linkFromNewChat = url; showingNewChat = false }) { contactID in
+                    showingNewChat = false
+                    section = .chats
+                    open(.chat(id: model.openChat(with: contactID)))
+                }
+            }
     }
 
     // MARK: List column
