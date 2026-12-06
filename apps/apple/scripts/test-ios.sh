@@ -142,8 +142,16 @@ show_hangs() {
 }
 trap show_hangs EXIT
 
-xcodebuild -project App.xcodeproj -scheme AppiOS -destination "id=$UDID" \
-  -configuration Debug -resultBundlePath "$RESULT" CODE_SIGNING_ALLOWED=NO ${ONLY[@]+"${ONLY[@]}"} test 2>&1 | tee "$LOG"
+# Failing tests and build errors are also posted as GitHub annotations (at most 20), which can be read without
+# access to the job log.
+if ! xcodebuild -project App.xcodeproj -scheme AppiOS -destination "id=$UDID" \
+  -configuration Debug -resultBundlePath "$RESULT" CODE_SIGNING_ALLOWED=NO ${ONLY[@]+"${ONLY[@]}"} test 2>&1 | tee "$LOG"; then
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then
+    grep -E "error:|Test Case .* failed|\*\* TEST FAILED|\*\* BUILD FAILED" "$LOG" | sort -u | head -20 |
+      sed -e "s|${GITHUB_WORKSPACE:-/nonexistent}/||g" -e 's/%/%25/g' | while IFS= read -r line; do echo "::error::$line"; done
+  fi
+  exit 1
+fi
 
 # The notification service extension must be embedded and declare the right extension point.
 . "$HERE/lib-nse.sh"
