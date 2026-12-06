@@ -418,27 +418,30 @@ private struct MacRail: View {
     private func railButton(_ target: MainSection, symbol: String, label: LocalizedStringKey, id: String, unread: Int = 0) -> some View {
         Button { section = target } label: {
             railIcon(symbol, selected: section == target)
-                .overlay(alignment: .topTrailing) {
-                    if unread > 0 {
-                        Text(unread > 99 ? "99+" : "\(unread)")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(colorScheme == .dark ? Color(hex: 0x06231A) : Color.white)
-                            .padding(.horizontal, 5)
-                            .frame(minWidth: 18, minHeight: 18)
-                            .background(Capsule().fill(AppColor.accent))
-                            .fixedSize()
-                            .offset(x: 2, y: -2)
-                            .accessibilityHidden(true)
-                            .accessibilityIdentifier("mac.rail.chats.badge")
-                    }
-                }
         }
         .buttonStyle(.plain)
         .help(label)
         .accessibilityLabel(label)
-        .accessibilityValue(unread > 0 ? Text("\(unread) unread") : Text(verbatim: ""))
         .accessibilityIdentifier(id)
         .accessibilityAddTraits(section == target ? .isSelected : [])
+        // The badge sits outside the button so it is its own accessibility element: inside the button its identifier
+        // is merged away (and hidden elements are invisible to UI tests). VoiceOver reads it as "N unread".
+        .overlay(alignment: .topTrailing) {
+            if unread > 0 {
+                Text(unread > 99 ? "99+" : "\(unread)")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(colorScheme == .dark ? Color(hex: 0x06231A) : Color.white)
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 18, minHeight: 18)
+                    .background(Capsule().fill(AppColor.accent))
+                    .fixedSize()
+                    .offset(x: 2, y: -2)
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text("\(unread) unread"))
+                    .accessibilityIdentifier("mac.rail.chats.badge")
+            }
+        }
     }
 
     private func railIcon(_ symbol: String, selected: Bool) -> some View {
