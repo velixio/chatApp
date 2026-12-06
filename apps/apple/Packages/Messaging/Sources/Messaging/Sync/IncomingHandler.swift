@@ -32,11 +32,15 @@ public struct IncomingHandler: Sendable {
     let now: @Sendable () -> Date
     let log: @Sendable (String) -> Void
     private let membership: Membership
+    /// Where downloaded media lives; a delete for everyone removes the message's files from it. `nil`: files are left.
+    let mediaDirectory: URL?
 
     public init(
         me: (accountID: String, deviceID: String), now: @escaping @Sendable () -> Date,
-        log: @escaping @Sendable (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+        log: @escaping @Sendable (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) },
+        mediaDirectory: URL? = nil
     ) {
+        self.mediaDirectory = mediaDirectory
         self.me = me
         self.now = now
         self.log = log
@@ -239,8 +243,19 @@ public struct IncomingHandler: Sendable {
                 caption: result.envelope.caption, linkPreview: result.envelope.preview?.json)
             return .ignored
         case .delete(let target):
-            guard let message = try db.message(id: target), message.chatID == chatID else { return .ignored }
-            try db.markDeleted(id: target, sender: account)
+            // Delete for Everyone, receiver side (owner review: spec R3). Applied only when the target is in this chat,
+            // was sent by the delete's sender (also checked in SQL), the delete came within the window of its sending
+            // (clock skew allowed), and the target arrived not longer ago than the window plus the server's retention.
+            guard let message = try db.message(id: target), message.chatID == chatID, message.senderAccount == account,
+                  DeleteRules.receiverAccepts(
+                    deleteAt: Date(timeIntervalSince1970: Double(envelope.at) / 1000), targetSentAt: message.sentAt,
+                    targetReceivedAt: message.receivedAt, now: now()) else { return .ignored }
+            if let paths = try db.deleteForEveryone(id: target, sender: account), let mediaDirectory {
+                for path in paths where MediaPathGuard.isInside(URL(fileURLWithPath: path), directory: mediaDirectory) {
+                    try? FileManager.default.removeItem(at: URL(fileURLWithPath: path))
+                }
+                if let folder = PendingUpload.folder(in: mediaDirectory, messageID: target) { PendingUpload.removeFolder(folder) }
+            }
             return .ignored
         case .react(let target, let emoji):
             guard let message = try db.message(id: target), message.chatID == chatID, !message.deleted else { return .ignored }

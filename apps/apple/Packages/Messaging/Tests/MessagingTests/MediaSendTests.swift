@@ -433,7 +433,9 @@ private struct Rig {
         try await rig.send()
         let id = try #require(rig.last?.id)
         await rig.gate.waitForUploads(1)
-        rig.ana.store.delete(messageID: id, in: "acc-bob")
+        rig.ana.store.delete(messageID: id, in: "acc-bob")   // for everyone: refused, it was never queued
+        #expect(rig.last?.id == id)
+        rig.ana.store.deleteForMe(messageID: id, in: "acc-bob")
         rig.gate.release()
         await rig.ana.store.settle()
         #expect(await rig.messagePosts() == 0, "neither the message nor a delete went out")

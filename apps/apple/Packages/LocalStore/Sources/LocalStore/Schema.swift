@@ -105,6 +105,12 @@ let schemaV5: [String] = [
 /// Poll votes: each account's latest answer to a poll message. No foreign key to `messages`, so a vote that arrives before
 /// its poll is kept until the poll comes. `at` is the vote's own time: an older vote never replaces a newer one.
 /// `option_ids` is a JSON array of strings (empty = answer taken back).
+/// Delete for Me keeps a tombstone row with `hidden = 1` (also `deleted = 1`), so the same message delivered again,
+/// or a later edit or reaction for it, changes nothing and shows nothing.
+let schemaV7: [String] = [
+    "ALTER TABLE messages ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
+]
+
 let schemaV6: [String] = [
     """
     CREATE TABLE poll_votes(chat_id TEXT NOT NULL, message_id TEXT NOT NULL, account_id TEXT NOT NULL, at INTEGER NOT NULL, \

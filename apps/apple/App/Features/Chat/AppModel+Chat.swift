@@ -125,13 +125,25 @@ extension AppModel {
         return true
     }
 
-    /// Deletes an own message for everyone. False when it is gone, already deleted, or not ours.
+    /// Deletes a message. For everyone: only an own, queued message inside `DeleteRules.everyoneWindow`, re-checked here
+    /// because the window may have closed while the dialog was open (false then). For me: any message, from this device only.
+    /// False when it is gone, already deleted, or the option no longer applies.
     @discardableResult
-    func delete(messageID: String, in chatID: String, followedBy nextID: String? = nil) -> Bool {
+    func delete(messageID: String, in chatID: String, forEveryone: Bool, followedBy nextID: String? = nil) -> Bool {
         guard let current = currentMessage(id: messageID, in: chatID, followedBy: nextID),
               MessageActions.isStillApplicable(.delete, current: current, isMine: isMine(current)) else { return false }
-        chatStore.delete(messageID: messageID, in: chatID)
+        if forEveryone {
+            guard DeleteRules.canDeleteForEveryone(current, isMine: isMine(current), now: Date()) else { return false }
+            chatStore.delete(messageID: messageID, in: chatID)
+        } else {
+            chatStore.deleteForMe(messageID: messageID, in: chatID)
+        }
         return true
+    }
+
+    /// Whether the delete dialog offers "Delete for Everyone" for this message now.
+    func canDeleteForEveryone(_ message: Message) -> Bool {
+        DeleteRules.canDeleteForEveryone(message, isMine: isMine(message), now: Date())
     }
 
     /// Sends `text` to the chat with `contactID` (created if needed) and returns that chat's ID.

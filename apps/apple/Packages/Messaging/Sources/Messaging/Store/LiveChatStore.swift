@@ -819,29 +819,62 @@ public final class LiveChatStore: ChatStore {
         if outcome.queued { sendControl(.edit(target: messageID, text: outcome.wireText), chatID: chatID) }
     }
 
+    /// Delete for Everyone. Does nothing for a message that is not mine, was never queued (failed or still uploading),
+    /// or is older than `DeleteRules.everyoneWindow` (the window may have closed while the dialog was open).
     public func delete(messageID: String, in chatID: String) {
         guard let record = (try? repo.message(id: messageID)) ?? nil, record.chatID == chatID,
-              record.senderAccount == deps.me.accountID, !record.deleted,
-              !record.id.hasPrefix(ChatMapping.callPrefix) else { return }
+              record.senderAccount == deps.me.accountID, !record.deleted, record.status != "failed",
+              !record.id.hasPrefix(ChatMapping.callPrefix),
+              deps.now().timeIntervalSince(record.sentAt) <= DeleteRules.everyoneWindow else { return }
         // One transaction reads whether the message was ever queued and marks it deleted, so an upload that commits
         // in between cannot leave the peer with a message that has no Delete after it. (The upload's own commit also
         // refuses a row already marked deleted.)
         let accountID = deps.me.accountID
-        let marked: Bool? = try? repo.transaction { () -> Bool? in
+        let erased: (neverQueued: Bool, paths: [String])? = try? repo.transaction { () -> (neverQueued: Bool, paths: [String])? in
             guard let current = try repo.message(id: messageID), current.chatID == chatID, current.senderAccount == accountID,
                   !current.deleted else { return nil }
             let never = ContentEnvelope.decode(current.envelope).body.attachment.map { !AttachmentID.isValid($0.id) } ?? false
-            guard try repo.markDeleted(id: messageID, sender: accountID) else { return nil }
-            return never
+            // A message never queued is only removed by Delete for Me: nothing is marked here.
+            if never { return (true, []) }
+            guard let paths = try repo.deleteForEveryone(id: messageID, sender: accountID) else { return nil }
+            return (false, paths)
         }
-        guard let neverQueued = marked else { return }
-        if neverQueued, !uploading.contains(messageID) {
-            // A running upload cleans up after itself when it finds the message deleted.
-            _ = try? repo.deleteUnsentMessage(id: messageID, sender: deps.me.accountID)
-            if let folder = pendingFolder(messageID) { PendingUpload.removeFolder(folder) }
-        }
+        guard let erased, !erased.neverQueued else { return }
+        removeMedia(paths: erased.paths, messageID: messageID)
         refresh()
-        if !neverQueued { sendControl(.delete(target: messageID), chatID: chatID) }
+        sendControl(.delete(target: messageID), chatID: chatID)
+    }
+
+    /// Delete for Me: removes the message, its media and any pending upload from this device. Sends nothing, and the
+    /// row stays hidden so a repeat delivery or a later edit or reaction shows nothing.
+    public func deleteForMe(messageID: String, in chatID: String) {
+        let accountID = deps.me.accountID
+        guard let record = (try? repo.message(id: messageID)) ?? nil, record.chatID == chatID,
+              record.senderAccount != ChatMapping.systemSender, !record.id.hasPrefix(ChatMapping.callPrefix) else { return }
+        let attachmentID = (try? repo.attachment(messageID: messageID))?.map(\.id)
+        if let attachmentID, let attachments { Task { await attachments.cancelDownload(attachmentID: attachmentID) } }
+        if record.senderAccount == accountID, !record.deleted,
+           ContentEnvelope.decode(record.envelope).body.attachment.map({ !AttachmentID.isValid($0.id) }) ?? false {
+            // Never queued: as before, mark it deleted so a running upload gives up, then drop the row and its folder.
+            guard (try? repo.markDeleted(id: messageID, sender: accountID)) == true else { return }
+            if !uploading.contains(messageID) {
+                _ = try? repo.deleteUnsentMessage(id: messageID, sender: accountID)
+                if let folder = pendingFolder(messageID) { PendingUpload.removeFolder(folder) }
+            }
+            refresh()
+            return
+        }
+        guard let paths = (try? repo.hideMessage(id: messageID, chatID: chatID, me: accountID)) ?? nil else { return }
+        removeMedia(paths: paths, messageID: messageID)
+        refresh()
+    }
+
+    /// Deletes the message's local media files (only inside the media folder) and its pending-upload folder.
+    private func removeMedia(paths: [String], messageID: String) {
+        for path in paths where MediaPathGuard.isInside(URL(fileURLWithPath: path), directory: deps.mediaDirectory) {
+            try? FileManager.default.removeItem(at: URL(fileURLWithPath: path))
+        }
+        if let folder = pendingFolder(messageID) { PendingUpload.removeFolder(folder) }
     }
 
     /// Queued in the chat's outbox, behind the message it refers to; retried like a message.

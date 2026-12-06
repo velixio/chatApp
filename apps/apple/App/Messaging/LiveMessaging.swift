@@ -158,7 +158,7 @@ struct LiveMessaging {
         let outbox = Outbox(
             deps: deps, conversations: conversations, keys: keys, readReceiptsEnabled: { readReceiptsBox.value })
         let inbox = InboxProcessor(
-            deps: deps, conversations: conversations, handler: IncomingHandler(me: deps.me, now: now), controls: outbox)
+            deps: deps, conversations: conversations, handler: IncomingHandler(me: deps.me, now: now, mediaDirectory: media), controls: outbox)
         syncHook.set { _ = try await inbox.syncOnce() }
 
         // Sign-out removes the database rows, the media and the MLS storage in the app-group container.

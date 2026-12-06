@@ -27,7 +27,23 @@ final class ChatActionsTests: XCTestCase {
         XCTAssertTrue(app.buttons["Copy"].exists)
         XCTAssertTrue(app.buttons["Forward"].exists)
         XCTAssertFalse(app.buttons["Edit"].exists, "Edit is only for your own messages")
-        XCTAssertFalse(app.buttons["Delete"].exists, "Delete is only for your own messages")
+        // Someone else's message can be removed from this device only.
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.buttons["Delete for Me"].waitToExist())
+        XCTAssertFalse(app.buttons["Delete for Everyone"].exists, "Delete for Everyone is only for your own messages")
+        app.buttons["Cancel"].tap()
+    }
+
+    func testDeleteDialogOnOwnMessageOffersDeleteForMe() {
+        let app = openRiya()
+        let own = app.staticTexts["Yes! Around 6 🙂"]
+        XCTAssertTrue(own.waitToExist())
+        own.press(forDuration: 1.0)
+        if !app.buttons["Delete"].waitForExistence(timeout: 3) { own.press(forDuration: 1.5) }
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.buttons["Delete for Me"].waitToExist())
+        XCTAssertTrue(app.buttons["Cancel"].exists)
+        app.buttons["Cancel"].tap()
     }
 
     func testReplyShowsBarAndSendsQuote() {

@@ -65,7 +65,10 @@ public protocol ChatStore: PeopleStore, GroupStore, GroupMessageStore {
     /// Sets my answer to a poll message: the option IDs I pick, none to take my answer back.
     func votePoll(messageID: String, optionIDs: [String], in chatID: String)
     func edit(messageID: String, in chatID: String, text: String)
+    /// Delete for Everyone: own message within `DeleteRules.everyoneWindow`; sends a delete to the chat.
     func delete(messageID: String, in chatID: String)
+    /// Delete for Me: removes any message and its media from this device only; sends nothing.
+    func deleteForMe(messageID: String, in chatID: String)
     func download(messageID: String, in chatID: String)
     func recordCall(_ summary: CallSummary, contactID: String, outgoing: Bool, at date: Date)
     /// False while the engine cannot give real member keys: the Verify screen and the Verified seal stay hidden.

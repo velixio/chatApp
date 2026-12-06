@@ -273,6 +273,46 @@ private func text(_ message: Message?) -> String? {
         await store.settle()
     }
 
+    @Test func deleteForMeHidesTheMessageKeepsItHiddenAndSendsNothing() async throws {
+        let rig = try await Rig.make()
+        try await rig.anaChatsWithBob()
+        rig.clock.advance()
+        try rig.insertText(rig.ana, chat: "acc-bob", id: "first", from: "acc-bob", text: "first")
+        rig.clock.advance()
+        try rig.insertText(rig.ana, chat: "acc-bob", id: "theirs", from: "acc-bob", text: "second")
+        let store = rig.ana.store
+        store.refresh()
+        #expect(text(store.chat(id: "acc-bob")?.messages.last) == "second")
+        let postsBefore = await rig.server.requests().count
+
+        store.deleteForMe(messageID: "theirs", in: "acc-bob")
+        #expect(store.messages(in: "acc-bob", before: nil, limit: 10).map(\.id) == ["first"])
+        #expect(text(store.chat(id: "acc-bob")?.messages.last) == "first", "the chat list moves to the previous message")
+        // The same message delivered again is not shown.
+        try rig.insertText(rig.ana, chat: "acc-bob", id: "theirs", from: "acc-bob", text: "second")
+        store.refresh()
+        #expect(store.messages(in: "acc-bob", before: nil, limit: 10).map(\.id) == ["first"])
+        store.edit(messageID: "theirs", in: "acc-bob", text: "changed")
+        store.react("👍", to: "theirs", in: "acc-bob")
+        #expect(store.messages(in: "acc-bob", before: nil, limit: 10).map(\.id) == ["first"])
+        await store.settle()
+        #expect(await rig.server.requests().count == postsBefore, "nothing was sent")
+    }
+
+    @Test func deleteForEveryoneIsRefusedAfterTheWindow() async throws {
+        let rig = try await Rig.make()
+        try await rig.anaChatsWithBob()
+        try rig.insertText(rig.ana, chat: "acc-bob", id: "mine", from: "acc-ana", text: "old one", status: "sent")
+        let store = rig.ana.store
+        store.refresh()
+        rig.clock.advance(DeleteRules.everyoneWindow + 1)
+        let postsBefore = await rig.server.requests().count
+        store.delete(messageID: "mine", in: "acc-bob")
+        await store.settle()
+        #expect(text(store.messages(in: "acc-bob", before: nil, limit: 10).first { $0.id == "mine" }) == "old one")
+        #expect(await rig.server.requests().count == postsBefore)
+    }
+
     @Test func onChangeCalledAfterInbox() async throws {
         let rig = try await Rig.make()
         try await rig.anaChatsWithBob()

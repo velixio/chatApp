@@ -13,19 +13,19 @@ final class MessageActionsTests: XCTestCase {
 
     func testOthersText() {
         XCTAssertEqual(MessageActions.available(for: message(.text("hi")), isMine: false),
-                       [.reply, .react, .copy, .forward])
+                       [.reply, .react, .copy, .forward, .delete])
     }
 
     func testPhoto() {
         XCTAssertEqual(MessageActions.available(for: message(.photo(bytes: 10)), isMine: true), [.reply, .react, .edit, .delete], "Edit adds a caption")
-        XCTAssertEqual(MessageActions.available(for: message(.photo(bytes: 10)), isMine: false), [.reply, .react])
+        XCTAssertEqual(MessageActions.available(for: message(.photo(bytes: 10)), isMine: false), [.reply, .react, .delete])
     }
 
     func testOwnPhotoOrFileCanBeEditedAndCopyNeedsACaption() {
         var photo = message(.photo(bytes: 10))
         photo.caption = "hi"
         XCTAssertEqual(MessageActions.available(for: photo, isMine: true), [.reply, .react, .copy, .edit, .delete])
-        XCTAssertEqual(MessageActions.available(for: photo, isMine: false), [.reply, .react, .copy])
+        XCTAssertEqual(MessageActions.available(for: photo, isMine: false), [.reply, .react, .copy, .delete])
         var file = message(.file(name: "a.pdf", bytes: 10))
         file.caption = "hi"
         XCTAssertTrue(MessageActions.available(for: file, isMine: true).contains(.edit))

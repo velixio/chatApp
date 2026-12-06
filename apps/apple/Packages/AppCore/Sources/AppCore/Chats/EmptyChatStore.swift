@@ -30,6 +30,7 @@ public final class EmptyChatStore: ChatStore {
     public func react(_ emoji: String, to messageID: String, in chatID: String) {}
     public func edit(messageID: String, in chatID: String, text: String) {}
     public func delete(messageID: String, in chatID: String) {}
+    public func deleteForMe(messageID: String, in chatID: String) {}
     public func download(messageID: String, in chatID: String) {}
     public func recordCall(_ summary: CallSummary, contactID: String, outgoing: Bool, at date: Date) {}
     public func safetyNumber(for chatID: String) -> SafetyNumber? { nil }

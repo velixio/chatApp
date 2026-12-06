@@ -394,7 +394,7 @@ public final class Repository: @unchecked Sendable {
 
     /// The newest `limit` messages older than `before` (all when nil), returned oldest first.
     public func messages(chatID: String, before: MessageRecord?, limit: Int) throws -> [MessageRecord] {
-        var sql = "SELECT \(msgCols) FROM messages WHERE chat_id=? AND \(notExpired)"
+        var sql = "SELECT \(msgCols) FROM messages WHERE chat_id=? AND hidden=0 AND \(notExpired)"
         var args: [SQLValue] = [.text(chatID)]
         if let before {
             sql += " AND (sent_at < ? OR (sent_at = ? AND id < ?))"
@@ -451,8 +451,41 @@ public final class Repository: @unchecked Sendable {
     /// Marks the message deleted and drops its content (envelope and search text), only when `sender` matches.
     @discardableResult
     public func markDeleted(id: String, sender: String) throws -> Bool {
-        try db.run("UPDATE messages SET deleted=1, envelope=x'', folded='' WHERE id=? AND sender_account=?",
-                   [.text(id), .text(sender)]) > 0
+        try deleteForEveryone(id: id, sender: sender) != nil
+    }
+
+    /// Like `markDeleted`, and also drops the message's reactions and attachment rows. Returns the local media file
+    /// paths the rows named (the caller deletes the files), or `nil` when no message of `sender` has this ID.
+    public func deleteForEveryone(id: String, sender: String) throws -> [String]? {
+        try db.transaction { d in
+            guard try d.run("UPDATE messages SET deleted=1, envelope=x'', folded='' WHERE id=? AND sender_account=?",
+                            [.text(id), .text(sender)]) > 0 else { return nil }
+            return try eraseSideData(id, d)
+        }
+    }
+
+    private func eraseSideData(_ id: String, _ d: Database) throws -> [String] {
+        let paths = try d.query("SELECT local_path FROM attachments WHERE message_id=? AND local_path IS NOT NULL", [.text(id)]) { $0.text(0) }
+        try d.execute("DELETE FROM attachments WHERE message_id=?", [.text(id)])
+        try d.execute("DELETE FROM reactions WHERE message_id=?", [.text(id)])
+        return paths
+    }
+
+    /// Delete for Me: keeps a tombstone (`hidden = 1`, `deleted = 1`, content gone) so a repeat delivery, an edit or a
+    /// reaction changes nothing, and the chat, search, gallery and unread counts no longer see the message. Also drops
+    /// reactions and attachment rows (a message of mine already queued still goes out). Returns the local media paths, or `nil` when there is no such
+    /// message in `chatID` or it is hidden already. `me` is this account (an unread message of someone else lowers the count).
+    public func hideMessage(id: String, chatID: String, me: String) throws -> [String]? {
+        try db.transaction { d in
+            guard let m = try message(id: id), m.chatID == chatID else { return nil }
+            let wasHidden = try d.query("SELECT hidden FROM messages WHERE id=?", [.text(id)]) { $0.int(0) }.first ?? 0
+            guard wasHidden == 0 else { return nil }
+            if !m.deleted, m.senderAccount != me, m.senderAccount != "system", m.status != "read", !m.undecryptable {
+                try d.execute("UPDATE chats SET unread = MAX(0, unread - 1) WHERE id=?", [.text(chatID)])
+            }
+            try d.execute("UPDATE messages SET hidden=1, deleted=1, envelope=x'', folded='' WHERE id=?", [.text(id)])
+            return try eraseSideData(id, d)
+        }
     }
 
     /// One reaction per account per message; an empty emoji removes it.
