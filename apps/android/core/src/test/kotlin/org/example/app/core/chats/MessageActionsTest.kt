@@ -22,14 +22,14 @@ class MessageActionsTest {
     @Test fun aCaptionedPhotoCanBeCopiedAndItsSenderCanEditIt() {
         val captioned = MessageContent.Photo(1000, "words")
         assertEquals(listOf(Reply, React, Copy, Edit, Delete), MessageActions.available(m(captioned), isMine = true))
-        assertEquals(listOf(Reply, React, Copy), MessageActions.available(m(captioned), isMine = false))
+        assertEquals(listOf(Reply, React, Copy, Delete), MessageActions.available(m(captioned), isMine = false))
         val file = MessageContent.File("a.pdf", 5, "application/pdf", "words")
         assertEquals(listOf(Reply, React, Copy, Edit, Delete), MessageActions.available(m(file), isMine = true))
     }
 
     @Test fun r1APhotoWithoutACaptionOffersEditToItsSenderToAddOneButNoCopy() {
         assertEquals(listOf(Reply, React, Edit, Delete), MessageActions.available(m(photo), isMine = true))
-        assertEquals(listOf(Reply, React), MessageActions.available(m(photo), isMine = false))
+        assertEquals(listOf(Reply, React, Delete), MessageActions.available(m(photo), isMine = false))
         val file = MessageContent.File("a.pdf", 5, "application/pdf")
         assertEquals(listOf(Reply, React, Edit, Delete), MessageActions.available(m(file), isMine = true))
     }
@@ -37,7 +37,7 @@ class MessageActionsTest {
     @Test fun r1AnEmptyCaptionIsNoCaption() {
         val empty = MessageContent.Photo(1000, "")
         assertEquals(listOf(Reply, React, Edit, Delete), MessageActions.available(m(empty), isMine = true))
-        assertEquals(listOf(Reply, React), MessageActions.available(m(empty), isMine = false))
+        assertEquals(listOf(Reply, React, Delete), MessageActions.available(m(empty), isMine = false))
     }
 
     @Test fun aVoiceMessageIsNeverEditable() =
@@ -46,11 +46,11 @@ class MessageActionsTest {
     @Test fun ownTextHasEverything() =
         assertEquals(listOf(Reply, React, Copy, Forward, Edit, Delete), MessageActions.available(m(text), isMine = true))
 
-    @Test fun othersTextCannotBeEditedOrDeleted() =
-        assertEquals(listOf(Reply, React, Copy, Forward), MessageActions.available(m(text), isMine = false))
+    @Test fun othersTextCannotBeEditedButCanBeDeletedForMe() =
+        assertEquals(listOf(Reply, React, Copy, Forward, Delete), MessageActions.available(m(text), isMine = false))
 
 
-    @Test fun othersPhoto() = assertEquals(listOf(Reply, React), MessageActions.available(m(photo), isMine = false))
+    @Test fun othersPhoto() = assertEquals(listOf(Reply, React, Delete), MessageActions.available(m(photo), isMine = false))
 
     @Test fun nothingForDeletedSystemCallAndUnsupported() {
         val none = listOf(

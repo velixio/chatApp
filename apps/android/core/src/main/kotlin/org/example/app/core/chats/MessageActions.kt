@@ -39,7 +39,8 @@ object MessageActions {
                 if (caption) add(MessageAction.Copy)
                 if (isMine) add(MessageAction.Edit)
             }
-            if (isMine) add(MessageAction.Delete)
+            // Delete for me is offered on every message; delete for everyone only on my own ([DeleteRules]).
+            add(MessageAction.Delete)
         }
     }
 
@@ -49,4 +50,24 @@ object MessageActions {
      */
     fun stillApplies(action: MessageAction, current: Message?, isMine: Boolean): Boolean =
         current != null && action in available(current, isMine)
+}
+
+/** Who may be asked to forget a message, and when (spec 2026-12-06 R1). */
+object DeleteRules {
+    /** How long after sending the sender may still delete for everyone: 2 days, in seconds. */
+    const val everyoneWindow: Long = 172_800L
+
+    /**
+     * True when "Delete for everyone" is offered: my own, already sent (not failed, not still uploading) and sent no more
+     * than [everyoneWindow] ago. Delete for me is offered whenever [MessageActions.available] has Delete.
+     */
+    fun canDeleteForEveryone(message: Message, isMine: Boolean, now: java.time.Instant): Boolean {
+        if (!isMine) return false
+        if (MessageAction.Delete !in MessageActions.available(message, true)) return false
+        when (message.status) {
+            DeliveryStatus.Sent, DeliveryStatus.Delivered, DeliveryStatus.Read -> {}
+            DeliveryStatus.Sending, DeliveryStatus.Failed -> return false
+        }
+        return java.time.Duration.between(message.sentAt, now).seconds <= everyoneWindow
+    }
 }
