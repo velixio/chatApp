@@ -28,7 +28,49 @@ struct MacRootView: View {
     /// The list column's width, dragged by its trailing edge (300–380) and kept between launches.
     @AppStorage("mac.listColumnWidth") private var listWidth: Double = MacColumnDivider.defaultWidth
 
+    // The body is built in four steps (`shell`, `requests`, `lifecycle`, then the sheets here). As one chain of
+    // modifiers the Swift compiler gave up: "unable to type-check this expression in reasonable time".
     var body: some View {
+        lifecycle
+        .sheet(isPresented: $showingNewCall) { NewCallView(model: model) }
+        .sheet(isPresented: $showingNewGroup) {
+            NewGroupView(model: model) { chatID in
+                showingNewGroup = false
+                section = .chats
+                open(.chat(id: model.openChat(with: chatID)))
+            }
+        }
+        .confirmationDialog("Delete this chat?", isPresented: Binding(get: { chatToDelete != nil }, set: { if !$0 { chatToDelete = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete chat", role: .destructive) {
+                if let id = chatToDelete, id == selectedChatID {
+                    model.deleteChat(chatID: id)
+                    model.closeChatRequests += 1
+                }
+                chatToDelete = nil
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Removed from this device only.")
+        }
+        .sheet(isPresented: $showingAddContact, onDismiss: {
+            if let url = linkFromAddContact { linkFromAddContact = nil; model.handle(url: url) }
+        }) {
+            AddContactView(model: model, onLink: { linkFromAddContact = $0 })
+        }
+        .sheet(isPresented: $showingNewChat, onDismiss: {
+            if let url = linkFromNewChat { linkFromNewChat = nil; model.handle(url: url) }
+        }) {
+            NewChatView(model: model, onLink: { url in linkFromNewChat = url; showingNewChat = false }) { contactID in
+                showingNewChat = false
+                section = .chats
+                open(.chat(id: model.openChat(with: contactID)))
+            }
+        }
+    }
+
+    /// The three columns.
+    private var shell: some View {
         HStack(spacing: 0) {
             MacRail(model: model, section: $section)
             Divider()
@@ -44,6 +86,11 @@ struct MacRootView: View {
             .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle("")
+    }
+
+    /// The shell, acting on the model's requests (menu commands, opened chats, the key window's chat).
+    private var requests: some View {
+        shell
         .onChange(of: model.openChatID) { _, id in
             guard let id else { return }
             open(.chat(id: id))
@@ -93,6 +140,11 @@ struct MacRootView: View {
             selectedChatID = nil
             detailPath = []
         }
+    }
+
+    /// The requests layer, plus what runs when the window appears and goes, and the incoming-call banner.
+    private var lifecycle: some View {
+        requests
         .onDisappear { model.onScreenChatID = nil }
         .task {
             // AppKit gives the first text field the keyboard at launch; the Search field should not have it until asked.
@@ -127,41 +179,6 @@ struct MacRootView: View {
             }
         }
         .animation(.default, value: model.incomingCaller)
-        .sheet(isPresented: $showingNewCall) { NewCallView(model: model) }
-        .sheet(isPresented: $showingNewGroup) {
-            NewGroupView(model: model) { chatID in
-                showingNewGroup = false
-                section = .chats
-                open(.chat(id: model.openChat(with: chatID)))
-            }
-        }
-        .confirmationDialog("Delete this chat?", isPresented: Binding(get: { chatToDelete != nil }, set: { if !$0 { chatToDelete = nil } }),
-                            titleVisibility: .visible) {
-            Button("Delete chat", role: .destructive) {
-                if let id = chatToDelete, id == selectedChatID {
-                    model.deleteChat(chatID: id)
-                    model.closeChatRequests += 1
-                }
-                chatToDelete = nil
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Removed from this device only.")
-        }
-        .sheet(isPresented: $showingAddContact, onDismiss: {
-            if let url = linkFromAddContact { linkFromAddContact = nil; model.handle(url: url) }
-        }) {
-            AddContactView(model: model, onLink: { linkFromAddContact = $0 })
-        }
-        .sheet(isPresented: $showingNewChat, onDismiss: {
-            if let url = linkFromNewChat { linkFromNewChat = nil; model.handle(url: url) }
-        }) {
-            NewChatView(model: model, onLink: { url in linkFromNewChat = url; showingNewChat = false }) { contactID in
-                showingNewChat = false
-                section = .chats
-                open(.chat(id: model.openChat(with: contactID)))
-            }
-        }
     }
 
     // MARK: List column
