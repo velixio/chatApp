@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>[App] Mac main window mockup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--accent:#0A7F5A;--onAccent:#fff;--container:#D7F3E6;--onContainer:#064E38;--out:#D9F7E3;--in:#FFFFFF;--wall:#EFEBE4;--bg:#FFFFFF;--raised:#F5F7F6;--text:#111B17;--sec:#5F6B66;--line:#E6EAE8;--tick:#1E9BE0;--danger:#D93025;--page:#F4F5F4;--rail:#F5F7F6;--shadow:rgba(0,0,0,.22)}
+.dark{--accent:#2BC48A;--onAccent:#06231A;--container:#124C3A;--onContainer:#BDF0D9;--out:#135C45;--in:#1C2623;--wall:#0A100E;--bg:#0F1614;--raised:#1C2623;--text:#E7ECEA;--sec:#93A19B;--line:#24302C;--tick:#53BDEB;--danger:#F2706A;--page:#050807;--rail:#141D1A;--shadow:rgba(0,0,0,.6)}
+*{box-sizing:border-box}
+body{margin:0;font:13px/1.35 "SF Pro Text",-apple-system,system-ui,"Noto Sans","DejaVu Sans",sans-serif;background:var(--page);color:var(--text);padding:28px}
+h1{font-size:20px;margin:0 0 4px}
+p.note{color:var(--sec);margin:0 0 22px;max-width:1000px;font-size:14px}
+.toggle{position:fixed;top:16px;right:16px;border:0;border-radius:20px;padding:8px 14px;background:var(--accent);color:var(--onAccent);font-weight:600;cursor:pointer;z-index:9}
+.cap{font-size:13px;color:var(--sec);margin:10px 4px 30px;max-width:1100px}
+.cap b{color:var(--text)}
+.win{width:1100px;height:690px;border-radius:12px;border:1px solid var(--line);box-shadow:0 18px 50px var(--shadow);overflow:hidden;display:flex;background:var(--bg);position:relative}
+.lights{position:absolute;top:14px;left:14px;display:flex;gap:8px;z-index:2}
+.lights i{width:12px;height:12px;border-radius:50%;background:#FF5F57}.lights i+i{background:#FEBC2E}.lights i+i+i{background:#28C840}
+/* rail */
+.rail{width:60px;flex:none;background:var(--rail);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:48px 0 14px;gap:6px}
+.ri{width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--sec);position:relative}
+.ri svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ri.sel{background:var(--container);color:var(--onContainer)}
+.ri .dot{position:absolute;top:6px;right:5px;min-width:16px;height:16px;border-radius:8px;background:var(--accent);color:var(--onAccent);font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px}
+.rail .sp{flex:1}
+.me{width:32px;height:32px;border-radius:50%;background:#C9874A;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:13px}
+/* list column */
+.list{width:350px;flex:none;border-right:1px solid var(--line);display:flex;flex-direction:column;position:relative}
+.grip{position:absolute;right:-3px;top:0;bottom:0;width:6px;cursor:col-resize}
+.lh{display:flex;align-items:center;padding:44px 16px 10px}
+.lh h2{font-size:22px;margin:0;flex:1;font-weight:700}
+.rb{width:32px;height:32px;border-radius:50%;background:var(--raised);display:flex;align-items:center;justify-content:center;color:var(--text)}
+.rb svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round}
+.search{margin:0 16px;height:30px;border-radius:8px;background:var(--raised);display:flex;align-items:center;gap:6px;padding:0 10px;color:var(--sec)}
+.search svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2}
+.chips{display:flex;gap:6px;padding:10px 16px 6px}
+.chip{height:26px;border-radius:13px;padding:0 12px;display:flex;align-items:center;background:var(--raised);color:var(--sec);font-weight:500}
+.chip.sel{background:var(--container);color:var(--onContainer)}
+.req{display:flex;align-items:center;gap:12px;padding:8px 16px;color:var(--text)}
+.req .ic{width:48px;display:flex;justify-content:center;color:var(--accent)}
+.req .ic svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8}
+.req .n{margin-left:auto;color:var(--accent);font-weight:600}
+.row{display:flex;gap:12px;padding:0 10px 0 16px;height:72px;align-items:center;margin:0 6px;border-radius:10px}
+.row.sel{background:var(--container)}
+.av{width:48px;height:48px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:17px}
+.rt{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:center;border-bottom:1px solid var(--line)}
+.row.sel .rt,.row.nb .rt{border-bottom-color:transparent}
+.l1,.l2{display:flex;align-items:center;gap:6px}
+.nm{font-size:15px;font-weight:600;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tm{font-size:12px;color:var(--sec)}.tm.un{color:var(--accent);font-weight:600}
+.pv{font-size:13.5px;color:var(--sec);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:4px}
+.pv svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8;flex:none}
+.badge{min-width:20px;height:20px;border-radius:10px;background:var(--accent);color:var(--onAccent);font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 6px}
+.mini{width:14px;height:14px;stroke:var(--sec);fill:none;stroke-width:1.8;flex:none}
+.tk{color:var(--tick);font-size:12px;letter-spacing:-3px;margin-right:3px}
+.tk.g{color:var(--sec)}
+/* conversation */
+.conv{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--wall)}
+.ch{height:58px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--bg);border-bottom:1px solid var(--line);margin-top:0}
+.ch .av{width:36px;height:36px;font-size:14px}
+.ch .who{flex:1}.ch .who b{display:block;font-size:14.5px}.ch .who span{font-size:12px;color:var(--sec)}
+.tb{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--text)}
+.tb svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.msgs{flex:1;overflow:hidden;padding:14px 8% 10px;display:flex;flex-direction:column;justify-content:flex-end}
+.date{align-self:center;background:var(--bg);color:var(--sec);font-size:11.5px;padding:4px 10px;border-radius:8px;margin:6px 0 10px;box-shadow:0 1px 1px rgba(0,0,0,.06)}
+.unread{align-self:stretch;text-align:center;font-size:11.5px;color:var(--sec);background:rgba(255,255,255,.45);margin:8px -20% 10px;padding:4px}
+.dark .unread{background:rgba(255,255,255,.05)}
+.b{max-width:65%;padding:6px 9px 6px;border-radius:16px;font-size:14px;line-height:1.38;position:relative;margin-top:2px;box-shadow:0 1px 1px rgba(0,0,0,.07)}
+.b.first{margin-top:8px}
+.b.in{align-self:flex-start;background:var(--in)}
+.b.out{align-self:flex-end;background:var(--out)}
+.b.in.first{border-top-left-radius:4px}.b.out.first{border-top-right-radius:4px}
+.meta{float:right;margin:6px 0 -4px 10px;font-size:11px;color:var(--sec);white-space:nowrap}
+.quote{border-left:3px solid var(--accent);background:rgba(0,0,0,.05);border-radius:6px;padding:4px 8px;margin-bottom:4px;font-size:12.5px}
+.dark .quote{background:rgba(255,255,255,.06)}
+.quote b{color:var(--accent);display:block;font-size:12px}
+.photo{padding:3px;width:280px}
+.photo .img{height:170px;border-radius:13px;background:linear-gradient(135deg,#7FB3A0,#3E7A8C 55%,#2B4A6B);position:relative;overflow:hidden}
+.photo .img .meta{position:absolute;right:8px;bottom:6px;margin:0;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.photo .img:after{content:"";position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(transparent,rgba(0,0,0,.35))}
+.photo .img .meta{z-index:1}
+.voice{display:flex;align-items:center;gap:10px;width:260px}
+.play{width:34px;height:34px;border-radius:50%;background:var(--accent);color:var(--onAccent);display:flex;align-items:center;justify-content:center;font-size:12px;flex:none}
+.wave{flex:1;display:flex;align-items:center;gap:2px;height:26px}
+.wave i{display:block;width:3px;border-radius:2px;background:var(--sec);opacity:.55}
+.wave i.p{background:var(--accent);opacity:1}
+.vmeta{display:flex;justify-content:space-between;font-size:11px;color:var(--sec);margin-top:2px;padding-left:44px}
+.speed{font-size:11px;font-weight:700;background:rgba(0,0,0,.08);border-radius:9px;padding:2px 6px;color:var(--sec)}
+.react{position:absolute;bottom:-12px;left:10px;background:var(--bg);border:1px solid var(--line);border-radius:11px;font-size:12px;padding:1px 6px}
+.b.hasr{margin-bottom:12px}
+.comp{flex:none;display:flex;align-items:flex-end;gap:8px;padding:8px 14px 12px;background:var(--wall)}
+.field{flex:1;min-height:38px;border-radius:19px;background:var(--in);display:flex;align-items:center;gap:10px;padding:0 12px;color:var(--sec);box-shadow:0 1px 1px rgba(0,0,0,.06)}
+.field svg{width:20px;height:20px;stroke:var(--sec);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.field .ph{flex:1;font-size:14px}
+.send{width:38px;height:38px;border-radius:50%;background:var(--accent);display:flex;align-items:center;justify-content:center;flex:none}
+.send svg{width:19px;height:19px;stroke:var(--onAccent);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+/* empty */
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:var(--bg);color:var(--sec)}
+.empty svg{width:56px;height:56px;stroke:var(--sec);fill:none;stroke-width:1.3;opacity:.7}
+.empty b{color:var(--text);font-size:17px}
+.pbtn{margin-top:6px;background:var(--accent);color:var(--onAccent);border-radius:8px;padding:6px 14px;font-weight:600}
+.ann{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 26px;max-width:1100px;font-size:13px;color:var(--sec);margin:0 0 34px}
+.ann b{color:var(--text)}
+</style>
+</head>
+<body>
+<button class="toggle" onclick="document.body.classList.toggle('dark')">Light / dark</button>
+<h1>[App] on Mac: main window</h1>
+<p class="note">Mockup 13, for the owner's approval. Implements the Mac shell in the <i>Messenger UI overhaul</i> brief (2026-12-03): slim icon rail, list column, conversation. Tokens, type sizes and words come from that brief and the copy deck. Names and messages are sample data. Use the button at the top right to switch to dark mode.</p>
+
+<!-- ============ Frame 1: chat open ============ -->
+<div class="win">
+ <div class="lights"><i></i><i></i><i></i></div>
+ <nav class="rail">
+  <div class="ri sel" title="Chats"><svg viewBox="0 0 24 24"><path d="M4 5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M19 9h1a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1v3l-4-3h-3"/></svg><span class="dot">5</span></div>
+  <div class="ri" title="Calls"><svg viewBox="0 0 24 24"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2"/></svg></div>
+  <div class="ri" title="Contacts"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14.2A5.5 5.5 0 0 1 22 19.5"/></svg></div>
+  <div class="sp"></div>
+  <div class="ri" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></div>
+  <div class="me" title="Your profile">S</div>
+ </nav>
+
+ <section class="list">
+  <div class="grip" title="Drag to resize (300–380)"></div>
+  <div class="lh"><h2>Chats</h2><div class="rb" title="New chat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div></div>
+  <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search</div>
+  <div class="chips"><div class="chip sel">All</div><div class="chip">Unread</div><div class="chip">Groups</div><div class="chip">Family</div></div>
+  <div class="req"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/></svg></div>Message requests<span class="n">2</span></div>
+
+  <div class="row sel"><div class="av" style="background:#4C8BF5">MR</div><div class="rt">
+   <div class="l1"><span class="nm">Maya Rahman</span><svg class="mini" viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1 6 3 4H6l3-4z"/></svg><span class="tm">18:05</span></div>
+   <div class="l2"><span class="pv"><span class="tk">✓✓</span>On my way, 10 minutes</span></div></div></div>
+
+  <div class="row"><div class="av" style="background:#E0794C">WT</div><div class="rt">
+   <div class="l1"><span class="nm">Weekend trip</span><span class="tm un">17:48</span></div>
+   <div class="l2"><span class="pv">Arif: <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3.5"/></svg>Photo</span><span class="badge">3</span></div></div></div>
+
+  <div class="row"><div class="av" style="background:#8E6CD8">DK</div><div class="rt">
+   <div class="l1"><span class="nm">Daniel Kim</span><span class="tm un">16:20</span></div>
+   <div class="l2"><span class="pv"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>0:24</span><span class="badge">1</span></div></div></div>
+
+  <div class="row"><div class="av" style="background:#2E9C8F">FA</div><div class="rt">
+   <div class="l1"><span class="nm">Family</span><svg class="mini" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/></svg><span class="tm">Yesterday</span></div>
+   <div class="l2"><span class="pv">Mum: Sunday lunch at 1?</span><span class="badge" style="background:var(--sec)">1</span></div></div></div>
+
+  <div class="row"><div class="av" style="background:#C0577A">LP</div><div class="rt">
+   <div class="l1"><span class="nm">Lena Park</span><span class="tm">Yesterday</span></div>
+   <div class="l2"><span class="pv" style="color:var(--danger)"><svg viewBox="0 0 24 24"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2"/></svg>Missed voice call</span></div></div></div>
+
+  <div class="row nb"><div class="av" style="background:#6B8E23">OB</div><div class="rt">
+   <div class="l1"><span class="nm">Omar Baig</span><span class="tm">Mon</span></div>
+   <div class="l2"><span class="pv"><span class="tk g">✓✓</span><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>Invoice.pdf</span></div></div></div>
+ </section>
+
+ <section class="conv">
+  <div class="ch"><div class="av" style="background:#4C8BF5">MR</div><div class="who"><b>Maya Rahman</b><span>online</span></div>
+   <div class="tb" title="Video call"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/></svg></div>
+   <div class="tb" title="Voice call"><svg viewBox="0 0 24 24"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2"/></svg></div>
+   <div class="tb" title="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></div>
+  </div>
+  <div class="msgs">
+   <div class="date">Today</div>
+   <div class="b in first">Are you still coming to the market later?<span class="meta">17:40</span></div>
+   <div class="b in">They close at 7</div>
+   <div class="b out first">Yes! Just finishing work<span class="meta">17:42 <span class="tk">✓✓</span></span></div>
+   <div class="b out photo"><div class="img"><span class="meta">17:42 <span class="tk" style="color:#fff">✓✓</span></span></div></div>
+   <div class="unread">2 unread messages</div>
+   <div class="b in first hasr"><div class="voice"><div class="play">▶</div><div class="wave"><i class="p" style="height:8px"></i><i class="p" style="height:16px"></i><i class="p" style="height:22px"></i><i class="p" style="height:12px"></i><i style="height:18px"></i><i style="height:24px"></i><i style="height:10px"></i><i style="height:16px"></i><i style="height:20px"></i><i style="height:8px"></i><i style="height:14px"></i><i style="height:22px"></i><i style="height:12px"></i><i style="height:6px"></i><i style="height:16px"></i><i style="height:10px"></i><i style="height:18px"></i><i style="height:8px"></i><i style="height:12px"></i><i style="height:6px"></i></div><span class="speed">1×</span></div><div class="vmeta"><span>0:06 / 0:18</span><span>18:01</span></div><span class="react">👍</span></div>
+   <div class="b out first"><div class="quote"><b>Maya</b>Voice message (0:18)</div>On my way, 10 minutes<span class="meta">18:05 <span class="tk">✓✓</span></span></div>
+  </div>
+  <div class="comp">
+   <div class="field"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/></svg><span class="ph">Message</span><svg viewBox="0 0 24 24"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15.5 7"/></svg></div>
+   <div class="send" title="Record voice message"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
+  </div>
+ </section>
+</div>
+<div class="cap"><b>Chat open (1100 × 690).</b> Rail 60pt: Chats (with the unread count), Calls and Contacts at the top; Settings and your profile photo at the bottom; the selected item is on accentContainer; every icon has a tooltip and a VoiceOver label. List column 350pt by default; drag its edge to resize it between 300 and 380pt. Rows are 72pt high, and the selected row is on accentContainer. The conversation has no back button on Mac. The header holds video call, voice call and search; the chat info page opens from the name. Bubbles are at most 65% of the width. The composer shows the microphone when the field is empty and Send once there is text; Return sends and ⇧Return starts a new line.</div>
+
+<!-- ============ Frame 2: nothing selected, Calls ============ -->
+<div class="win" style="height:520px">
+ <div class="lights"><i></i><i></i><i></i></div>
+ <nav class="rail">
+  <div class="ri" title="Chats"><svg viewBox="0 0 24 24"><path d="M4 5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M19 9h1a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1v3l-4-3h-3"/></svg><span class="dot">5</span></div>
+  <div class="ri sel" title="Calls"><svg viewBox="0 0 24 24"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2"/></svg></div>
+  <div class="ri" title="Contacts"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14.2A5.5 5.5 0 0 1 22 19.5"/></svg></div>
+  <div class="sp"></div>
+  <div class="me" title="Your profile">S</div>
+ </nav>
+ <section class="list">
+  <div class="lh"><h2>Calls</h2><div class="rb" title="New call"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div></div>
+  <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search</div>
+  <div class="chips"><div class="chip sel">All</div><div class="chip">Missed</div></div>
+  <div class="row"><div class="av" style="background:#C0577A">LP</div><div class="rt">
+   <div class="l1"><span class="nm" style="color:var(--danger)">Lena Park</span><span class="tm">Yesterday</span></div>
+   <div class="l2"><span class="pv">↙ Missed voice call</span></div></div></div>
+  <div class="row"><div class="av" style="background:#4C8BF5">MR</div><div class="rt">
+   <div class="l1"><span class="nm">Maya Rahman</span><span class="tm">Mon</span></div>
+   <div class="l2"><span class="pv">↗ Video call, 12 min</span></div></div></div>
+  <div class="row nb"><div class="av" style="background:#2E9C8F">FA</div><div class="rt">
+   <div class="l1"><span class="nm">Family</span><span class="tm">Sun</span></div>
+   <div class="l2"><span class="pv">↙ Voice call, 4 min</span></div></div></div>
+ </section>
+ <section class="empty">
+  <svg viewBox="0 0 24 24"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2"/></svg>
+  <b>Pick a call</b><span>Or start a new one.</span><div class="pbtn">New call</div>
+ </section>
+</div>
+<div class="cap"><b>Calls, nothing selected.</b> Each section keeps its own list column. When nothing is selected, the conversation area shows one centred icon, a title, one line of text and one button; there is no text sidebar. A missed call shows the name in danger red.</div>
+
+<div class="ann">
+ <div><b>Window.</b> Minimum 900 × 600. Below about 1000 wide the list column stays at 300 and the conversation narrows. The standard menus and shortcuts keep working: ⌘N new chat, ⌘F search, ⌘1–3 switch sections, ⌘, Settings.</div>
+ <div><b>Mac conventions.</b> A right-click or Control-click opens the row's context menu: pin, mute, mark as read or unread, archive, delete. Message bubbles open the same message menu by right-click as by long-press on a phone. Rows highlight on hover.</div>
+ <div><b>Change from the current build.</b> The list column is fixed at 340pt in <code>MacRootView.swift</code>. This mockup makes it resizable between 300 and 380pt (default 350), as the brief asks. Other differences need the CI screenshot tour to see.</div>
+</div>
+</body>
+</html>
