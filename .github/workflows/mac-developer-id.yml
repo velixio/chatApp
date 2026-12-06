@@ -1,24 +1,55 @@
+# The signed and notarized Mac disk image, from main or a release tag pointing into main.
+# Started by hand it only keeps the image as a build artifact. Started by a tagged release (the
+# `release` workflow) it also attaches the image to that GitHub Release as App-<tag>-mac.dmg:
+# the file the server offers to the Mac app as an update. Like ios-testflight.yml it runs on
+# main, where the signing environment is allowed, and checks out the tagged commit itself.
+
 name: Mac Developer ID
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [release]
+    types: [requested]
 
 permissions:
   contents: read
 
 concurrency:
-  group: mac-developer-id
+  group: mac-developer-id-${{ github.event.workflow_run.head_branch || github.ref }}
   cancel-in-progress: false
 
 jobs:
   distribute:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        startsWith(github.event.workflow_run.head_branch, 'v')))
     runs-on: macos-26
     timeout-minutes: 90
+    # Holds the App Store Connect secrets; restrict it to `main` in repository settings.
     environment: app-store-connect
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Select the tagged release
+        if: github.event_name == 'workflow_run'
+        env:
+          TAG: ${{ github.event.workflow_run.head_branch }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)([-+][0-9A-Za-z.+-]+)?$ ]]
+          version="${BASH_REMATCH[1]}"
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$RELEASE_SHA"
+          git merge-base --is-ancestor "$RELEASE_SHA" origin/main
+          git checkout --detach "$RELEASE_SHA"
+          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Check signing configuration
         env:
@@ -59,11 +90,14 @@ jobs:
           unset ASC_KEY
           auth=(-allowProvisioningUpdates -authenticationKeyPath "$key"
                 -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          # A tagged release carries the tag's version: the app compares it with the version the server offers.
+          version_args=()
+          if [[ -n "${RELEASE_VERSION:-}" ]]; then version_args+=("MARKETING_VERSION=$RELEASE_VERSION"); fi
           xcodebuild -project apps/apple/App.xcodeproj -scheme AppMac -configuration Release \
             -destination 'generic/platform=macOS' -archivePath "$work/App.xcarchive" \
             "${auth[@]}" DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
             ENABLE_HARDENED_RUNTIME=YES DEFAULT_SERVER_HOST=chat.shimul.me \
-            PASSKEY_DOMAINS=chat.shimul.me archive
+            PASSKEY_DOMAINS=chat.shimul.me "${version_args[@]}" archive
 
           options="$work/ExportOptions.plist"
           plutil -create xml1 "$options"
@@ -77,6 +111,9 @@ jobs:
           codesign --verify --deep --strict "$app"
           codesign -dvv "$app" 2>&1 | grep '^Authority=Developer ID Application:'
           codesign -dvv "$app" 2>&1 | grep -Fx "TeamIdentifier=$TEAM_ID"
+          if [[ -n "${RELEASE_VERSION:-}" ]]; then
+            test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$RELEASE_VERSION"
+          fi
           mkdir "$work/image"
           ditto "$app" "$work/image/App.app"
           ln -s /Applications "$work/image/Applications"
@@ -97,3 +134,38 @@ jobs:
           name: ChatApp-Mac-Developer-ID
           path: ${{ runner.temp }}/ChatApp-Mac.dmg
           if-no-files-found: error
+
+  # Attaches the notarized image to the tagged GitHub Release. A separate job: it may write to the
+  # release but sees none of the signing secrets.
+  attach:
+    needs: distribute
+    if: github.event_name == 'workflow_run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ChatApp-Mac-Developer-ID
+          path: dist
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]
+          # The release workflow publishes the release when its own builds finish: wait for it (up to an hour).
+          for _ in $(seq 1 120); do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then break; fi
+            sleep 30
+          done
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
+          name="App-$TAG-mac.dmg"
+          mv dist/ChatApp-Mac.dmg "$name"
+          gh release upload "$TAG" "$name" --repo "$GITHUB_REPOSITORY" --clobber
+          # Keep the checksum list in step.
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --output SHA256SUMS.old
+          { grep -v -F "  $name" SHA256SUMS.old || true; sha256sum "$name"; } | sort -k2 > SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
