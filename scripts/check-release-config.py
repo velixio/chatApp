@@ -171,6 +171,10 @@ def truthy(v):
     return v is True or str(v).strip().upper() in ("YES", "TRUE")
 
 
+def explicitly_false(v):
+    return str(v).strip().upper() in ("NO", "FALSE")
+
+
 def as_list(v):
     return v if isinstance(v, list) else []
 
@@ -273,8 +277,8 @@ def main(argv=None):
             modes = modes if isinstance(modes, list) else []
             for m in ("voip", "remote-notification", "audio"):
                 rep.check(m in modes, scope, "UIBackgroundModes contains %s" % m)
-            rep.check(truthy(info_value(app, "ITSAppUsesNonExemptEncryption")), scope,
-                      "ITSAppUsesNonExemptEncryption = YES")
+            rep.check(explicitly_false(info_value(app, "ITSAppUsesNonExemptEncryption")), scope,
+                      "ITSAppUsesNonExemptEncryption = NO")
             rep.check(nonempty(info_value(app, "NSMicrophoneUsageDescription")), scope,
                       "NSMicrophoneUsageDescription is not empty")
             rep.check(nonempty(info_value(app, "NSCameraUsageDescription")), scope,
@@ -309,6 +313,8 @@ def main(argv=None):
         rep.check(ok_file and bool(kgroups) and kgroups == as_list(app.get("keychain-access-groups")),
                   scope, "keychain group matches the app's")
         if platform == "iOS":
+            rep.check(explicitly_false(info_value(nse, "ITSAppUsesNonExemptEncryption")), scope,
+                      "ITSAppUsesNonExemptEncryption = NO")
             text = FILTERING_KEY
             if args.filtering_pending:
                 rep.add("PENDING-OWNER", scope, "%s (Apple has not granted it yet)" % text)

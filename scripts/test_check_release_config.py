@@ -58,7 +58,7 @@ def nse_ent(extra=None):
 def project(bundle_prefix="com.realbrand.chat", modes=("voip", "audio", "remote-notification")):
     def ids(suffix):
         return bundle_prefix + suffix
-    ios_props = {"ITSAppUsesNonExemptEncryption": True}
+    ios_props = {"ITSAppUsesNonExemptEncryption": False}
     if modes is not None:
         ios_props["UIBackgroundModes"] = list(modes)
     return {
@@ -94,6 +94,7 @@ def project(bundle_prefix="com.realbrand.chat", modes=("voip", "audio", "remote-
                 "sources": [{"path": "NotificationService"}],
                 "settings": {"base": {
                     "PRODUCT_BUNDLE_IDENTIFIER": ids(".nse"),
+                    "INFOPLIST_KEY_ITSAppUsesNonExemptEncryption": "NO",
                     "CODE_SIGN_ENTITLEMENTS":
                         "NotificationService/NSE-iOS$(NSE_FILTERING_$(NSE_FILTERING)_SUFFIX).entitlements",
                 }},

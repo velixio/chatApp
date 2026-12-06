@@ -61,6 +61,7 @@ targets:
     info:
       path: Generated/AppiOS-Info.plist
       properties:
+        ITSAppUsesNonExemptEncryption: false
         DefaultServerHost: $(DEFAULT_SERVER_HOST)
         PasskeyDomains: $(PASSKEY_DOMAINS)
         PushGatewayURL: $(PUSH_GATEWAY_URL)
@@ -76,7 +77,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: 'YES'
         CODE_SIGN_ENTITLEMENTS: App/AppiOS.entitlements
         TARGETED_DEVICE_FAMILY: '1,2'
         INFOPLIST_KEY_UILaunchScreen_Generation: 'YES'
@@ -161,6 +161,7 @@ targets:
     info:
       path: Generated/AppNSEiOS-Info.plist
       properties:
+        ITSAppUsesNonExemptEncryption: false
         CFBundleDisplayName: Notification Service
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
@@ -172,7 +173,6 @@ targets:
       base:
         PRODUCT_NAME: NotificationService
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID).nse
-        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: 'YES'
         CODE_SIGN_ENTITLEMENTS: NotificationService/NSE-iOS$(NSE_FILTERING_$(NSE_FILTERING)_SUFFIX).entitlements
         TARGETED_DEVICE_FAMILY: '1,2'
         SKIP_INSTALL: 'YES'

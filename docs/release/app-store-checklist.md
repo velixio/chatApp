@@ -27,7 +27,7 @@ It lists every requirement in the table below as `PASS`, `MISSING` or `PENDING-O
 | Mac NSE | the app group and the keychain group |
 | All | a real bundle ID (not `org.example.app`); a non-empty app icon set |
 
-- [ ] agent: `ITSAppUsesNonExemptEncryption = YES` is set in `project.yml` for both apps and both NSEs. Without it, every TestFlight upload stops at the export compliance question. See section 8.
+- [x] The iPhone app and notification extension declare exempt encryption for the approved distribution plan excluding France. See section 8.
 - [ ] 👤 Register the app group, the keychain sharing group, the push notification capability, associated domains and the VoIP background mode on the real App IDs in the developer portal.
 - [ ] 👤 Request the **notification-filtering entitlement** (`com.apple.developer.usernotifications.filtering`) from Apple, using this justification text:
 
@@ -92,6 +92,6 @@ Internal testing (up to 100 people on your App Store Connect team) comes first a
 
 See the [export compliance memo](../legal/export-compliance.md) (Task 9).
 
-- [ ] agent: `ITSAppUsesNonExemptEncryption = YES` in every app and extension target.
+- [x] The iOS app and extension use `ITSAppUsesNonExemptEncryption = NO`. Both Mac targets use `YES`. Reassess the iOS declaration before distributing in France.
 - [ ] 👤 Answer the export compliance questions in App Store Connect as the memo says.
 - [ ] 👤 Add the `ITSEncryptionExportComplianceCode` to `apps/apple/project.yml` once Apple issues it.
