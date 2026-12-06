@@ -177,6 +177,8 @@ final class AppModel {
     var incomingCaller: Contact?
     #if os(macOS)
     @ObservationIgnored private(set) var macRinger: MacRinger?
+    /// "Update available" on the Mac; asks this server only (see `MacUpdater`).
+    @ObservationIgnored let updater = MacUpdater()
     #endif
     let isUITesting: Bool
     /// The app lock (Face ID, Touch ID or the device passcode in front of the UI). Created in `init`; the root shows
@@ -300,6 +302,11 @@ final class AppModel {
         Task { await refreshDevices() }
         #if os(macOS)
         macRinger = MacRinger(handler: self, systemUI: !launch.isUITesting)
+        updater.enabled = !sampleData && !launch.isUITesting
+        updater.fetch = { [weak self] in
+            guard let client = self?.live?.client else { throw CancellationError() }
+            return try await client.updates()
+        }
         #endif
         NotificationActions.shared.attach(self)
         if mode.isLive {

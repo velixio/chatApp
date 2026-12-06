@@ -102,6 +102,14 @@ struct MacRootView: View {
                 window.makeFirstResponder(nil)
             }
         }
+        .task {
+            // The update check: once shortly after launch, then when a day has passed (it skips itself otherwise).
+            try? await Task.sleep(for: .seconds(15))
+            while !Task.isCancelled {
+                await model.updater.checkIfDue()
+                try? await Task.sleep(for: .seconds(3600))
+            }
+        }
         .onAppear {
             model.onScreenChatID = selectedChatID
             // A chat held while the app was locked is opened once, after unlock (the view did not exist before).
@@ -172,6 +180,7 @@ struct MacRootView: View {
             .padding(.bottom, 6)
             if section == .chats { searchField }
             content
+            UpdateBanner(updater: model.updater)
         }
         .frame(maxHeight: .infinity)
         .ignoresSafeArea(.container, edges: .top)
