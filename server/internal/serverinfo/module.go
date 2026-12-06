@@ -4,6 +4,7 @@
 package serverinfo
 
 import (
+	"context"
 	"encoding/base64"
 	"html/template"
 	"net/http"
@@ -23,14 +24,25 @@ type Module struct {
 	mu        sync.Mutex
 	escrowKey string // base64url public key, cached after the first good read
 	vapidKey  string // same for the VAPID public key
+
+	updates UpdateSource
+	checker *Checker
 }
 
 // New returns the serverinfo module.
-func New(d core.Deps) *Module { return &Module{d: d} }
+func New(d core.Deps) *Module {
+	c := NewChecker(d.Config, d.Log)
+	return &Module{d: d, checker: c, updates: c}
+}
+
+// Run looks for a newer release in the background until ctx is done. It does
+// nothing when APP_UPDATE_CHECK is off.
+func (m *Module) Run(ctx context.Context) { m.checker.Run(ctx) }
 
 // Routes registers the server info endpoints.
 func (m *Module) Routes(r *httpx.Router) {
 	r.Public("GET /v1/server", m.info)
+	r.Public("GET /v1/updates", m.updatesHandler)
 	r.Public("GET /invite/{code}", m.invite)
 	r.Public("GET /u/{username}", m.staticPage(profilePage))
 	r.Public("GET /c/{token}", m.staticPage(contactLinkPage))

@@ -26,6 +26,9 @@ type Config struct {
 	AdminHosts                                                                     []string // APP_ADMIN_HOSTS: extra Host names the admin listener accepts (lowercase)
 	AdminAllowHTTP                                                                 bool     // APP_ADMIN_ALLOW_HTTP: cookies for APP_ADMIN_HOSTS are not Secure (plain HTTP)
 	LabMode                                                                        bool     // APP_LAB_MODE=1: lab-only session command; never on a real server
+	UpdateCheck                                                                    bool     // APP_UPDATE_CHECK: look for a newer release on GitHub twice a day; default true
+	UpdateRepo                                                                     string   // APP_UPDATE_REPO: owner/name whose releases are checked; default drag0n-flyer/myApp
+	UpdateURL                                                                      string   // APP_UPDATE_URL: latest-release API URL; default derived from UpdateRepo
 }
 
 // AndroidApp is an Android app the operator trusts for passkeys: its package
@@ -158,6 +161,20 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	}
 
 	c.LabMode = getenv("APP_LAB_MODE") == "1"
+
+	c.UpdateCheck = true
+	if v := getenv("APP_UPDATE_CHECK"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return Config{}, Policy{}, fmt.Errorf("config: APP_UPDATE_CHECK must be true or false")
+		}
+		c.UpdateCheck = b
+	}
+	c.UpdateRepo = orDefault(getenv("APP_UPDATE_REPO"), "drag0n-flyer/myApp")
+	if parts := strings.Split(c.UpdateRepo, "/"); len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.ContainsAny(c.UpdateRepo, " ?#") {
+		return Config{}, Policy{}, fmt.Errorf("config: APP_UPDATE_REPO must look like owner/name")
+	}
+	c.UpdateURL = orDefault(getenv("APP_UPDATE_URL"), "https://api.github.com/repos/"+c.UpdateRepo+"/releases/latest")
 
 	p := DefaultPolicy()
 	if path := getenv("APP_POLICY_FILE"); path != "" {

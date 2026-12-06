@@ -128,6 +128,8 @@ The scripts `deploy/scripts/backup.sh` and `restore.sh` do the same, write a dat
 
 **Upgrade:** take a backup, then `git pull`, `docker compose build`, `docker compose run --rm appserver migrate`, `docker compose up -d`. The server also migrates when it starts. Running `migrate` first, as its own step, means a failed migration shows up on your screen while the old version is still serving, instead of as a restart loop. Migrations only add; they are applied in order and never edited.
 
+**Update notices:** about every 12 hours the server asks GitHub's public API (`api.github.com`) for the latest release of the project and remembers the version number, the release page and the Mac download with its checksum. Nothing identifies your server in that request (the User-Agent is `AppServer/<version>`). If a newer version exists, the dashboard overview shows a notice with a link to the release notes, and the apps ask your own server (`GET /v1/updates`), so no third party sees your users' addresses. The server never downloads or installs anything. To stop the server contacting GitHub, set `APP_UPDATE_CHECK=false` in `.env` and run `docker compose up -d`. `APP_UPDATE_REPO` (`owner/name`) points the check at a fork; downloads are only accepted from that repository's release files. `APP_UPDATE_URL` overrides the full API address and is meant for tests.
+
 **Rollback:** `git checkout` the previous version and `docker compose up -d --build`. If the new version ran a migration, the old binary still works with the added tables and columns; if anything is wrong, restore the backup taken before the upgrade.
 
 ## Monitoring

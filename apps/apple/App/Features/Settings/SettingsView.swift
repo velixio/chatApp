@@ -490,6 +490,9 @@ struct HelpView: View {
             Section("About") {
                 LabeledContent("Version", value: version)
                 LabeledContent("Server", value: model.server.host)
+                #if os(macOS)
+                UpdateSettingsRows(updater: model.updater)
+                #endif
             }
         }
         .formStyle(.grouped)

@@ -6,9 +6,40 @@ function card(label, value, off) {
   return el("div", { className: "card" }, el("div", { className: "label" }, label), el("div", { className: off ? "value off" : "value" }, value));
 }
 
+// safeLink makes a link only for a well-formed https address, else plain text.
+function safeLink(href, text) {
+  try {
+    if (new URL(href).protocol === "https:") {
+      return el("a", { href, rel: "noopener noreferrer", target: "_blank" }, text);
+    }
+  } catch (e) {
+    // fall through to plain text
+  }
+  return null;
+}
+
+// updateNotice only tells the admin that a newer version exists; nothing here
+// changes the server.
+function updateNotice(u) {
+  if (!u || !u.available) return null;
+  const links = [safeLink(u.url, "Release notes"), safeLink(u.upgradeUrl, "How to upgrade")].filter(Boolean);
+  const box = el(
+    "section",
+    { className: "panel", role: "status" },
+    el("h2", {}, "Update available"),
+    el("p", {}, "Version " + u.latest + " is available. This server runs " + u.current + "."),
+  );
+  if (links.length > 0) {
+    box.appendChild(el("p", {}, links.flatMap((l, i) => (i === 0 ? [l] : [" · ", l]))));
+  }
+  return box;
+}
+
 function render(o) {
   clear(root);
   root.removeAttribute("aria-busy");
+  const upd = updateNotice(o.update);
+  if (upd) root.appendChild(upd);
   const c = o.counts || {};
   const push = o.push || {};
   const calls = o.calls || {};
