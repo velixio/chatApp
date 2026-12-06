@@ -32,7 +32,7 @@ import org.example.app.calls.android.RouteDecision
  *    `stopBluetoothSco` for Bluetooth. A wired headset needs nothing: with the speaker off the phone sends call
  *    audio to a plugged-in headset by itself.
  *
- * No manifest permission is used. `BLUETOOTH_CONNECT` (API 31 and later) is what apps usually ask for to list and
+ * Uses only `MODIFY_AUDIO_SETTINGS` (a normal permission, declared in this module). `BLUETOOTH_CONNECT` (API 31 and later) is what apps usually ask for to list and
  * pick Bluetooth devices; the audio calls used here are not documented as needing it, but that is not confirmed on
  * a real phone.
  */
@@ -55,6 +55,8 @@ class PlainAudioRouter(context: Context) : PlannedAudioRouter() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             AudioManager.OnCommunicationDeviceChangedListener { device ->
                 // The system (or the user, from the system's sound output chooser) moved the sound: show it.
+                routeMovedOutside()
+                synchronized(this@PlainAudioRouter) { announcedSpeaker = null }
                 reportSpeaker(device?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
             }
         } else {

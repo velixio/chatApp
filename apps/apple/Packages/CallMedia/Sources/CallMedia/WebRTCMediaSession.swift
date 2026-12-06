@@ -150,8 +150,6 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
             throw MediaSessionError.notConfigured
         }
 
-        let aSource = factory.audioSource(with: Self.emptyConstraints)
-        let aTrack = factory.audioTrack(with: aSource, trackId: "audio0")
         // Why `add(_:streamIds:)` and not `addTransceiver`: in this app the callee makes the offer and the caller
         // answers. When a remote offer is applied, WebRTC reuses only transceivers that were created by `add(track)`
         // (JSEP 5.10); one made with `addTransceiver` is left alone and a new receive-only one is created for the

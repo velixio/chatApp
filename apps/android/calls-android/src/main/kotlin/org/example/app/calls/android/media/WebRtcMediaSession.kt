@@ -334,8 +334,8 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     override suspend fun setVideo(tier: VideoTier?, ceiling: DataMode) {
         val effective = VideoLadder.effectiveTier(tier, ceiling)
         // Video turned on in a call that started as audio: the call's service must carry the camera type before the camera
-        // opens (Android 14). Does nothing when no call service runs.
-        if (effective != null) CallService.cameraGranted(appContext)
+        // opens (Android 14). Only when the camera is about to start, not on each quality change. Does nothing when no call service runs.
+        if (effective != null && synchronized(lock) { capturing == null }) CallService.cameraGranted(appContext)
         synchronized(lock) {
             val track = videoTrack ?: return
             val sender = videoSender ?: return

@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- Call audio routing without Telecom (PlainAudioRouter): the system ignores the call audio mode, the speaker
+         switch and Bluetooth call audio without it. A normal permission: granted at install, no prompt. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- The ringing vibration when the ringer is set to vibrate. -->
     <uses-permission android:name="android.permission.VIBRATE" />

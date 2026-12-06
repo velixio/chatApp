@@ -58,6 +58,18 @@ abstract class PlannedAudioRouter : AudioRouter {
         report?.invoke(decision.isSpeakerOn)
     }
 
+    /** True when [route] is what plays now. A router that hears the real route from the system overrides this. */
+    protected open fun isApplied(route: AudioRoute): Boolean = applied == route
+
+    /**
+     * The system or the user moved the sound without this router: the last route applied no longer holds, so the
+     * next decision is applied again even when it is the same as the last one (a second tap on Speaker must work).
+     */
+    @Synchronized
+    protected fun routeMovedOutside() {
+        applied = null
+    }
+
     /** For a subclass that learns the real speaker state itself. */
     protected fun reportSpeaker(on: Boolean) {
         synchronized(this) { report?.invoke(on) }
@@ -98,7 +110,7 @@ abstract class PlannedAudioRouter : AudioRouter {
 
     private fun run() {
         val decision = plan?.decision() ?: return
-        val done = if (applied == decision.route) true else apply(decision.route)
+        val done = if (isApplied(decision.route)) true else apply(decision.route)
         if (done) applied = decision.route
         announce(decision, done)
     }

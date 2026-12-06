@@ -70,7 +70,7 @@ class AppConnection(private val context: Context, val call: CallInfo) : Connecti
         private set
     @Volatile var currentRoute: AudioRoute? = null
         private set
-    private var endpoints: List<CallEndpoint> = emptyList()
+    @Volatile private var endpoints: List<CallEndpoint> = emptyList()
 
     /** API 34 and later: the outputs Telecom offers changed (a headset or earbuds connected or disconnected). */
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)

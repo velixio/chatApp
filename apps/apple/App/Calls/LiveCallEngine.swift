@@ -65,10 +65,13 @@ final class LiveCallEngine {
         self.server = server; self.settings = settings; self.network = network
         self.clock = clock; self.makeMedia = makeMedia
         #if os(iOS)
-        audio.onExternalChange = { [weak self] connected in self?.applySpeaker(.externalChanged(connected: connected)) }
         showsIncoming = true    // CallKit rings on iPhone; the call screen shows under it
         #else
         showsIncoming = false   // Mac: the banner and notification ring; the call window opens on answer
+        #endif
+        #if os(iOS)
+        // After every stored property is set: the closure captures self.
+        audio.onExternalChange = { [weak self] connected in self?.applySpeaker(.externalChanged(connected: connected)) }
         #endif
         eventsTask = Task { [weak self] in
             guard let events = self?.signaling.events else { return }

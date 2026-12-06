@@ -55,6 +55,9 @@ internal class TelecomAudioRouter(private val callId: String) : PlannedAudioRout
 
     override fun readDevices(): AudioDevices = devices
 
+    /** Telecom reports the real route; a request it refused, or a route the user picked elsewhere, is not "applied". */
+    override fun isApplied(route: AudioRoute): Boolean = actual == route
+
     override fun apply(route: AudioRoute): Boolean {
         if (actual == route) return true
         return port?.requestRoute(route) == true

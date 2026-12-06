@@ -488,7 +488,8 @@ class LiveCallEngine(
         val router = synchronized(audioLock) {
             if (audio != null) return
             routedVideo = video
-            controller.audioRouter(id).also { audio = it }
+            // A controller that routes nothing: speaker taps then go straight to the call state.
+            controller.audioRouter(id).takeUnless { it === NoAudioRouter }?.also { audio = it } ?: return
         }
         try {
             router.start(video) { on -> submit(CallEvent.SetSpeaker(on)) }
