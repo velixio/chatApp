@@ -1269,13 +1269,46 @@
         }
       }
     },
-    "Delete this message for everyone?" : {
+    "Delete message?" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Delete this message for everyone?"
+            "value" : "Delete message?"
+          }
+        }
+      }
+    },
+    "Delete for Everyone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete for Everyone"
+          }
+        }
+      }
+    },
+    "Delete for Me" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete for Me"
+          }
+        }
+      }
+    },
+    "It's removed from this device only." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It's removed from this device only."
           }
         }
       }

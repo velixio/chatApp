@@ -261,11 +261,19 @@ struct ChatView: View {
 
     private func sheetsAndDialogs(_ view: some View) -> some View {
         view
-        .confirmationDialog("Delete this message for everyone?",
+        .confirmationDialog("Delete message?",
                             isPresented: deleteDialogShown,
-                            titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { confirmDelete() }
+                            titleVisibility: .visible,
+                            presenting: deleteTarget) { target in
+            if model.canDeleteForEveryone(target) {
+                Button("Delete for Everyone", role: .destructive) { confirmDelete(target, forEveryone: true) }
+                    .accessibilityIdentifier("chat.delete.everyone")
+            }
+            Button("Delete for Me", role: .destructive) { confirmDelete(target, forEveryone: false) }
+                .accessibilityIdentifier("chat.delete.me")
             Button("Cancel", role: .cancel) { deleteTarget = nil }
+        } message: { target in
+            if !model.canDeleteForEveryone(target) { Text("It's removed from this device only.") }
         }
         .sheet(item: $infoTarget) { message in
             MessageInfoView(model: model, chatID: chatID, messageID: message.id)
@@ -890,11 +898,11 @@ struct ChatView: View {
         return MessageActions.isStillApplicable(action, current: current, isMine: isMine(message))
     }
 
-    private func confirmDelete() {
-        guard let target = deleteTarget else { return }
+    private func confirmDelete(_ target: Message, forEveryone: Bool) {
         deleteTarget = nil
         needsOlderRefresh = true
-        model.delete(messageID: target.id, in: chatID, followedBy: nextLoadedID(after: target.id))
+        // If the window closed while the dialog was open, Delete for Everyone does nothing and the dialog is gone.
+        model.delete(messageID: target.id, in: chatID, forEveryone: forEveryone, followedBy: nextLoadedID(after: target.id))
     }
 
     private func send(_ chat: Chat) {
