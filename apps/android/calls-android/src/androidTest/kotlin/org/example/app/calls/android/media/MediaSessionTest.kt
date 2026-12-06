@@ -299,6 +299,39 @@ class MediaSessionTest {
         a.close()
     }
 
+    /** Offers from [offerVideo] and answers from [answerVideo] sessions: the answer must send and receive in every section. */
+    private fun answerSendsEverywhere(offerVideo: Boolean, answerVideo: Boolean) = runBlocking {
+        val a = session()
+        val b = session()
+        a.configure(emptyList(), IceTransportPolicy.All, video = offerVideo)
+        b.configure(emptyList(), IceTransportPolicy.All, video = answerVideo)
+        val p = AudioProfile.forMode(DataMode.Balanced)
+        val offer = a.makeOffer(p, iceRestart = false)
+        val answer = b.acceptOffer(offer, send = p, receive = p)
+        a.close()
+        b.close()
+        assertTrue("m=video" in offer, "every call offers a video line")
+        val sections = answer.split("\nm=").drop(1)
+        assertEquals(2, sections.size, "audio and video in the answer")
+        sections.forEach { assertTrue("a=sendrecv" in it, "m=$it") }
+        assertTrue("a=recvonly" !in answer, "the answering side must send too")
+    }
+
+    @Test
+    fun audioCallAnswerSendsInEverySection() = answerSendsEverywhere(offerVideo = false, answerVideo = false)
+
+    @Test
+    fun videoCallAnswerSendsInEverySection() = answerSendsEverywhere(offerVideo = true, answerVideo = true)
+
+    @Test
+    fun audioOfferContainsAVideoLine() = runBlocking {
+        val a = session()
+        a.configure(emptyList(), IceTransportPolicy.All, video = false)
+        val offer = a.makeOffer(AudioProfile.forMode(DataMode.Balanced), iceRestart = false)
+        a.close()
+        assertTrue("m=video" in offer)
+    }
+
     @Test
     fun rollbackRefusesTheAbandonedAnswer() = runBlocking {
         val a = session()
