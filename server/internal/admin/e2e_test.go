@@ -220,6 +220,9 @@ func TestCommonJSSendsWhatTheServerNeeds(t *testing.T) {
 	if !strings.Contains(read("overview.js"), "background") {
 		t.Error("overview.js does not mark its refreshes as background")
 	}
+	if ov := read("overview.js"); !strings.Contains(ov, "o.update") || !strings.Contains(ov, "is available. This server runs") {
+		t.Error("overview.js does not show the update notice")
+	}
 	if !regexp.MustCompile(`state[=:"].{0,40}(all|active)`).MatchString(read("invites.js")) {
 		t.Error("invites.js does not send the state parameter")
 	}

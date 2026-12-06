@@ -77,6 +77,7 @@ func New(d core.Deps) *App {
 		Identity: id,
 		Reports:  soc,
 		Info:     si,
+		Updates:  si,
 	})
 
 	a := &App{

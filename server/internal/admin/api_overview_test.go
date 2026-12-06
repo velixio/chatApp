@@ -11,6 +11,7 @@ import (
 
 	"github.com/drag0n-flyer/myApp/server/internal/core"
 	"github.com/drag0n-flyer/myApp/server/internal/push"
+	"github.com/drag0n-flyer/myApp/server/internal/serverinfo"
 	"github.com/drag0n-flyer/myApp/server/internal/testkit"
 	"github.com/drag0n-flyer/myApp/server/internal/turn"
 )
@@ -174,5 +175,33 @@ func TestOverviewDatabaseDown(t *testing.T) {
 	decodeBody(t, rec, &got)
 	if got.Database != "down" || got.Counts != nil || !strings.Contains(rec.Body.String(), `"counts":null`) {
 		t.Errorf("%s", rec.Body.String())
+	}
+}
+
+type fakeUpdates struct{ st serverinfo.UpdateStatus }
+
+func (f fakeUpdates) UpdateStatus() serverinfo.UpdateStatus { return f.st }
+
+func TestOverviewUpdateNotice(t *testing.T) {
+	d, _ := testkit.NewDeps(t)
+	st := serverinfo.UpdateStatus{Current: "0.1.0", Latest: "0.2.0", Available: true,
+		URL: "https://github.com/o/r/releases/tag/v0.2.0", UpgradeURL: "https://github.com/o/r/blob/main/docs/server/admin-guide.md"}
+	m := New(d, Sources{Started: d.Now(), Live: fakeLive(0), Push: fakePush{}, Relays: fakeRelays{}, Updates: fakeUpdates{st}})
+	var got struct {
+		Update struct {
+			Current, Latest, URL, UpgradeURL string
+			Available                        bool
+		}
+	}
+	decodeBody(t, call(t, m, "GET", "/admin/api/overview", nil), &got)
+	if !got.Update.Available || got.Update.Current != "0.1.0" || got.Update.Latest != "0.2.0" ||
+		got.Update.URL != st.URL || got.Update.UpgradeURL != st.UpgradeURL {
+		t.Errorf("%+v", got.Update)
+	}
+	// Without an update source the field is absent, not an error.
+	m = New(d, Sources{Started: d.Now(), Live: fakeLive(0), Push: fakePush{}, Relays: fakeRelays{}})
+	rec := call(t, m, "GET", "/admin/api/overview", nil)
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), `"update"`) {
+		t.Errorf("%d %s", rec.Code, rec.Body.String())
 	}
 }

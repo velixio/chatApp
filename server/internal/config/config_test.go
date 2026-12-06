@@ -97,6 +97,7 @@ func TestLoadOverridesAndOptional(t *testing.T) {
 		SMTPURL: "smtp://u:p@h:587", MailFrom: "hi@x.test", TURNSecret: "s3", Relays: []Relay{{Host: "turn1.x"}},
 		PushGatewayURL: "https://push.test", PushKeyFile: "/k.pem", PushServerID: "srv1",
 		EscrowKeyFile: "/e.pem", AppleAppIDs: []string{"T1.a.b", "T2.c.d"}, DocsDir: "/docs", TrustProxy: true,
+		UpdateCheck: true, UpdateRepo: "drag0n-flyer/myApp", UpdateURL: "https://api.github.com/repos/drag0n-flyer/myApp/releases/latest",
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("cfg = %+v\nwant %+v", cfg, want)
@@ -328,5 +329,26 @@ func TestAdminAllowHTTP(t *testing.T) {
 	env["APP_ADMIN_ALLOW_HTTP"] = "maybe"
 	if _, _, err = Load(mapEnv(env), noFiles); err == nil || !strings.Contains(err.Error(), "APP_ADMIN_ALLOW_HTTP") {
 		t.Errorf("non-bool: %v", err)
+	}
+}
+
+func TestUpdateConfig(t *testing.T) {
+	cfg, _, err := Load(mapEnv(baseEnv()), noFiles)
+	if err != nil || !cfg.UpdateCheck || cfg.UpdateURL != "https://api.github.com/repos/drag0n-flyer/myApp/releases/latest" {
+		t.Fatalf("defaults: %+v %v", cfg, err)
+	}
+	env := baseEnv()
+	env["APP_UPDATE_CHECK"] = "false"
+	env["APP_UPDATE_REPO"] = "me/fork"
+	cfg, _, err = Load(mapEnv(env), noFiles)
+	if err != nil || cfg.UpdateCheck || cfg.UpdateURL != "https://api.github.com/repos/me/fork/releases/latest" {
+		t.Fatalf("custom: %+v %v", cfg, err)
+	}
+	for k, v := range map[string]string{"APP_UPDATE_CHECK": "maybe", "APP_UPDATE_REPO": "nope"} {
+		env := baseEnv()
+		env[k] = v
+		if _, _, err := Load(mapEnv(env), noFiles); err == nil {
+			t.Errorf("%s=%q accepted", k, v)
+		}
 	}
 }

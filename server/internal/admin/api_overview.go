@@ -85,6 +85,13 @@ func (m *Module) overview(w http.ResponseWriter, r *http.Request, s Session) err
 			relays = append(relays, overviewRelay{rl.Host, rl.Region, rl.Healthy, rl.RTT.Milliseconds()})
 		}
 	}
+	if m.src.Updates != nil {
+		u := m.src.Updates.UpdateStatus()
+		out["update"] = map[string]any{
+			"current": u.Current, "latest": u.Latest, "available": u.Available,
+			"url": u.URL, "upgradeUrl": u.UpgradeURL,
+		}
+	}
 	out["calls"] = map[string]any{"enabled": m.d.Config.TURNSecret != "", "relays": relays}
 	httpx.JSON(w, http.StatusOK, out)
 	return nil
