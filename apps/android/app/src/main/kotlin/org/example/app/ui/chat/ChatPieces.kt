@@ -123,7 +123,7 @@ internal fun ForwardSheet(contacts: List<Contact>, onPick: (Contact) -> Unit, on
 internal fun DeleteDialog(everyone: Boolean, onForEveryone: () -> Unit, onForMe: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.chat_delete_title)) },
+        title = { Text(stringResource(R.string.message_delete_title)) },
         text = if (everyone) null else ({ Text(stringResource(R.string.chat_delete_local_only)) }),
         confirmButton = {
             if (everyone) {
