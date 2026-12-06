@@ -77,4 +77,22 @@ media files and thumbnails. Covers photo, video, voice and file.
 ## Follow-ups (not in this version)
 - F1. Sync Delete for Me to my own devices over a private own-device channel.
 - F2. Delete for Everyone in `server_readable` chats does not remove the server escrow copy.
-- F3. Multi-select delete.
+- F3. Multi-select delete: specified below (lead, 2026-12-06), built after v0.4.1.
+
+## F3. Multi-select delete (lead, 2026-12-06)
+- Entry: the message menu gets "Select" (Android "Select"), which enters selection mode with that message selected.
+  Mac also: ⌘-click a bubble toggles it.
+- Selection mode: tapping a bubble toggles it; a selected bubble shows a filled check circle on the leading
+  side (SF Symbol `checkmark.circle.fill` / Material check) and accentContainer tint. System, call, deleted and
+  unsupported rows can't be selected. The top bar shows "%d selected" (plural rule from the String Catalog /
+  `plurals`) and Cancel; the bottom bar shows one Delete button (trash icon, VoiceOver "Delete"), disabled at 0.
+  Back / Escape / Cancel leaves selection mode. Leaving the chat clears it.
+- Delete dialog, title "Delete %d messages?" (plural; "Delete message?" for 1):
+  - every selected message passes R1 for Delete for Everyone → buttons Delete for Everyone, Delete for Me, Cancel;
+  - otherwise only Delete for Me with the text "They're removed from this device only." (1: "It's removed from
+    this device only.").
+  Delete for Everyone sends one `delete` control per message; Delete for Me hides each (R4, R5 apply).
+  Rules are re-checked at confirm: a message whose window closed meanwhile gets Delete for Me.
+- New `DeleteRules.canDeleteForEveryone(all:)` style helper over the selection, unit-tested.
+- Tests: selection toggling and limits, dialog options for mixed selections, window closing during the dialog,
+  one UI test per platform.
