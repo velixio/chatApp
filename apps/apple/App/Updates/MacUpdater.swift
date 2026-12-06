@@ -82,10 +82,12 @@ final class MacUpdater {
             if userAsked { notice = .checkFailed }
             return
         }
+        // The person clicked while the check was in flight: the download owns the state now.
+        if case .downloading = state { return }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastCheckKey)
 
         guard let mac = info?.mac, let url = URL(string: mac.url),
-              UpdateRules.isAllowedDownload(url, releasesPath: AppBrand.releasesPath),
+              UpdateRules.isAllowedDownload(url, releasesPath: AppBrand.releasesPath, version: mac.version),
               UpdateRules.isNewer(mac.version, than: Self.currentVersion) else {
             offer = nil
             version = nil
@@ -115,7 +117,7 @@ final class MacUpdater {
             open(file)
         case .available, .failed:
             guard let offer, let url = URL(string: offer.url),
-                  UpdateRules.isAllowedDownload(url, releasesPath: AppBrand.releasesPath) else { return }
+                  UpdateRules.isAllowedDownload(url, releasesPath: AppBrand.releasesPath, version: offer.version) else { return }
             state = .downloading(0)
             notice = nil
             opened = false
@@ -159,7 +161,7 @@ final class MacUpdater {
     nonisolated private static func removeDownloads(keeping keep: URL?) async {
         await Task.detached {
             let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-            for item in items where item != keep { try? FileManager.default.removeItem(at: item) }
+            for item in items where item.lastPathComponent != keep?.lastPathComponent { try? FileManager.default.removeItem(at: item) }
         }.value
     }
 
@@ -195,7 +197,7 @@ final class MacUpdater {
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let destination = fileURL(for: version)
         try? fm.removeItem(at: destination)
-        try fm.moveItem(at: temp, to: destination)
+        do { try fm.moveItem(at: temp, to: destination) } catch { try? fm.removeItem(at: temp); throw error }
         return destination
     }
 

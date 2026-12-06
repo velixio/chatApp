@@ -27,14 +27,19 @@ public enum UpdateRules {
 
     /// The only download the app accepts: HTTPS, host exactly `github.com`, a path inside the project's releases
     /// (`releasesPath`, e.g. `/owner/repo/releases/download/`) ending in `-mac.dmg`. A server that offers anything
-    /// else is ignored.
-    public static func isAllowedDownload(_ url: URL, releasesPath: String) -> Bool {
+    /// else is ignored. The path must also sit in the folder of the release tagged `v<version>`: a server cannot
+    /// name a high version and hand out the file of an older release.
+    public static func isAllowedDownload(_ url: URL, releasesPath: String, version: String) -> Bool {
+        guard parse(version) != nil else { return false }
+        var number = Substring(version.trimmingCharacters(in: .whitespaces))
+        if number.first == "v" || number.first == "V" { number = number.dropFirst() }
         guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
               c.scheme?.lowercased() == "https",
-              c.host?.lowercased() == "github.com",
-              c.port == nil, c.user == nil, c.password == nil else { return false }
+              c.percentEncodedHost?.lowercased() == "github.com",
+              c.port == nil, c.user == nil, c.password == nil,
+              c.query == nil, c.fragment == nil else { return false }
         let path = c.percentEncodedPath
-        guard path.hasPrefix(releasesPath), path.hasSuffix("-mac.dmg"),
+        guard path.hasPrefix(releasesPath + "v" + number + "/"), path.hasSuffix("-mac.dmg"),
               !path.contains("%"),
               !path.split(separator: "/").contains("..") else { return false }
         return true

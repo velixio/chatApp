@@ -21,11 +21,19 @@ struct UpdateRow: View {
             .accessibilityIdentifier("update.available")
         case .ready where updater.opened:
             // The app is sandboxed and cannot replace itself, so the person finishes the install.
-            Text("The new version is open. Drag \(AppBrand.name) to Applications to finish.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("update.available")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("The new version is open. Drag \(AppBrand.name) to Applications to finish.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                // The disk image may have been closed: it can be opened again without a restart.
+                Button("Open again") { updater.install() }
+                    .buttonStyle(.link)
+                    .font(.subheadline)
+                    .accessibilityLabel("Open again")
+                    .accessibilityIdentifier("update.openagain")
+            }
+            .accessibilityIdentifier("update.available")
         case .available, .ready, .failed:
             Button { updater.install() } label: {
                 HStack(spacing: 8) {

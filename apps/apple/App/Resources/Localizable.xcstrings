@@ -5516,6 +5516,17 @@
         }
       }
     },
+    "Open again" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open again"
+          }
+        }
+      }
+    },
     "Update available" : {
       "extractionState" : "manual",
       "localizations" : {

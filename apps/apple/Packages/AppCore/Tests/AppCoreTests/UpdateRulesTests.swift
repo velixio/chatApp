@@ -3,7 +3,9 @@ import Testing
 @testable import AppCore
 
 private let releases = "/owner/repo/releases/download/"
-private func ok(_ s: String) -> Bool { UpdateRules.isAllowedDownload(URL(string: s)!, releasesPath: releases) }
+private func ok(_ s: String, version: String = "0.2.0") -> Bool {
+    UpdateRules.isAllowedDownload(URL(string: s)!, releasesPath: releases, version: version)
+}
 
 @Suite struct UpdateRulesTests {
     @Test func versionOrder() {
@@ -34,6 +36,20 @@ private func ok(_ s: String) -> Bool { UpdateRules.isAllowedDownload(URL(string:
         #expect(!ok("https://github.com/owner/repo/releases/download/v0.2.0/App.zip"))
         #expect(!ok("https://github.com/owner/repo/releases/download/../../x/App-mac.dmg"))
         #expect(!ok("https://github.com/owner/repo/releases/download/%2e%2e/App-mac.dmg"))
+        #expect(!ok("https://github%2Ecom/owner/repo/releases/download/v0.2.0/App-v0.2.0-mac.dmg"))
+        #expect(!ok("https://github.com/owner/repo/releases/download/v0.2.0/App-v0.2.0-mac.dmg?x=1"))
+        #expect(!ok("https://github.com/owner/repo/releases/download/v0.2.0/App-v0.2.0-mac.dmg#x"))
+    }
+
+    /// A server cannot name a high version and hand out an older release's file.
+    @Test func downloadMustBeInTheVersionsOwnRelease() {
+        let old = "https://github.com/owner/repo/releases/download/v0.1.0/App-v0.1.0-mac.dmg"
+        #expect(ok(old, version: "0.1.0"))
+        #expect(ok(old, version: "v0.1.0"))
+        #expect(!ok(old, version: "99.0"))
+        #expect(!ok(old, version: "0.1"))
+        #expect(!ok(old, version: "garbage"))
+        #expect(!ok("https://github.com/owner/repo/releases/download/v0.1.00/App-mac.dmg", version: "0.1.0"))
     }
 
     @Test func checksum() {
