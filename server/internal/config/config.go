@@ -27,7 +27,7 @@ type Config struct {
 	AdminAllowHTTP                                                                 bool     // APP_ADMIN_ALLOW_HTTP: cookies for APP_ADMIN_HOSTS are not Secure (plain HTTP)
 	LabMode                                                                        bool     // APP_LAB_MODE=1: lab-only session command; never on a real server
 	UpdateCheck                                                                    bool     // APP_UPDATE_CHECK: look for a newer release on GitHub twice a day; default true
-	UpdateRepo                                                                     string   // APP_UPDATE_REPO: owner/name whose releases are checked; default drag0n-flyer/myApp
+	UpdateRepo                                                                     string   // APP_UPDATE_REPO: owner/name whose releases are checked; default velixio/chatApp
 	UpdateURL                                                                      string   // APP_UPDATE_URL: latest-release API URL; default derived from UpdateRepo
 }
 
@@ -170,7 +170,7 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		}
 		c.UpdateCheck = b
 	}
-	c.UpdateRepo = orDefault(getenv("APP_UPDATE_REPO"), "drag0n-flyer/myApp")
+	c.UpdateRepo = orDefault(getenv("APP_UPDATE_REPO"), "velixio/chatApp")
 	if parts := strings.Split(c.UpdateRepo, "/"); len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.ContainsAny(c.UpdateRepo, " ?#") {
 		return Config{}, Policy{}, fmt.Errorf("config: APP_UPDATE_REPO must look like owner/name")
 	}
