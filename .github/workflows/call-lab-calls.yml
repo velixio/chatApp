@@ -1,5 +1,9 @@
-name: call-lab-calls
+name: call-lab
 
+# The call lab (tools/call-lab): the internal measurement app, not the shipped app. Two things in one workflow:
+# the weekly test calls (job `calls`, below), and a build-only check started by hand with `-f matrix=build`
+# (jobs `kit` and `build`: the lab kit's tests, then the iPhone and Mac lab apps).
+#
 # Call lab Task L10a: automated test calls between two simulated clients on one macOS runner.
 # Results are labelled "CI, simulated". They are not device results: they never go into the L10
 # tables, GOAL.md's mode table or DataMode.estimatedMBPer10Minutes without the owner's approval.
@@ -15,9 +19,9 @@ on:
   workflow_dispatch:
     inputs:
       matrix:
-        description: 'weekly (7 calls, L10a) or estimates (12 calls, L11)'
+        description: 'weekly (7 calls, L10a), estimates (12 calls, L11), or build (no calls: kit tests and both lab apps)'
         type: choice
-        options: [weekly, estimates]
+        options: [weekly, estimates, build]
         default: weekly
 
 permissions:
@@ -29,6 +33,8 @@ concurrency:
 
 jobs:
   calls:
+    # The schedule has no inputs, so it runs the weekly calls.
+    if: inputs.matrix != 'build'
     runs-on: macos-26
     # estimates: 12 calls of LAB_SECONDS (~5.2 minutes each with connect and teardown, ~63 minutes)
     # plus ~10 minutes of build and setup do not fit 60; the call length is kept, the timeout raised.
@@ -122,3 +128,45 @@ jobs:
             ${{ runner.temp }}/summary/summary.csv
           if-no-files-found: warn
           retention-days: 90
+
+  # Build only, by hand (`-f matrix=build`). Mac runners are scarce, so it never runs on its own.
+  kit:
+    if: inputs.matrix == 'build'
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test
+        working-directory: tools/call-lab/Packages/CallLabKit
+        run: swift test
+
+  build:
+    if: inputs.matrix == 'build'
+    runs-on: macos-26
+    needs: kit
+    steps:
+      - uses: actions/checkout@v4
+      # rnnoise_data.c (78 MB) is not committed. Same pinned, checksummed fetch as apple.yml uses for
+      # CallMedia; RNNoiseLab vendors the same model (see Packages/RNNoiseLab/VENDOR.md).
+      - name: Fetch the pinned RNNoise model
+        run: |
+          apps/apple/Packages/CallMedia/scripts/fetch-rnnoise-model.sh
+          cp apps/apple/Packages/CallMedia/Sources/RNNoise/rnnoise_data.c \
+            tools/call-lab/Packages/RNNoiseLab/Sources/CRNNoise/rnnoise_data.c
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        working-directory: tools/call-lab
+        run: xcodegen generate
+      - name: Build CallLabiOS
+        working-directory: tools/call-lab
+        run: |
+          xcodebuild build -project CallLab.xcodeproj -scheme CallLabiOS \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+      - name: Build CallLabMac
+        working-directory: tools/call-lab
+        run: |
+          xcodebuild build -project CallLab.xcodeproj -scheme CallLabMac \
+            -destination 'generic/platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""

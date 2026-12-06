@@ -12,6 +12,10 @@ on:
       - 'scripts/check-threat-model.py'
       - 'scripts/check-beta-gate.py'
       - 'scripts/test_check_beta_gate.py'
+      - 'docs/protocol/test-vectors/**'
+      - 'apps/apple/Packages/Messaging/Tests/MessagingTests/Resources/**'
+      - 'tools/vectors/**'
+      - 'scripts/check-vector-copies.sh'
       - '.github/workflows/docs.yml'
   pull_request:
     paths:
@@ -22,6 +26,10 @@ on:
       - 'scripts/check-threat-model.py'
       - 'scripts/check-beta-gate.py'
       - 'scripts/test_check_beta_gate.py'
+      - 'docs/protocol/test-vectors/**'
+      - 'apps/apple/Packages/Messaging/Tests/MessagingTests/Resources/**'
+      - 'tools/vectors/**'
+      - 'scripts/check-vector-copies.sh'
       - '.github/workflows/docs.yml'
   schedule:
     - cron: '0 6 * * 1'
@@ -62,3 +70,10 @@ jobs:
         env:
           ONLINE: '1'
         run: scripts/check-docs.sh docs GOAL.md AGENTS.md SECURITY.md
+
+  # The protocol test vectors are kept in more than one place: the copies must match.
+  vector-copies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check-vector-copies.sh
