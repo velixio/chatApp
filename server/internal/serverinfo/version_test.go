@@ -3,7 +3,8 @@ package serverinfo
 import "testing"
 
 func TestVersionParses(t *testing.T) {
-	if _, ok := parseVersion(Version()); !ok || Version() != "0.1.0" {
+	// Not pinned to a number: the VERSION file is bumped with each release.
+	if _, ok := parseVersion(Version()); !ok {
 		t.Fatalf("Version() = %q", Version())
 	}
 }
