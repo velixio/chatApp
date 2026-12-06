@@ -85,6 +85,9 @@ struct ChatView: View {
     @State private var editing: Message?
     @State private var previews = LinkPreviewComposerModel()
     @State private var deleteTarget: Message?
+    /// Selection mode (multi-select delete) and the dialog that confirms it.
+    @State private var selection = MessageSelection()
+    @State private var bulkDeleteShown = false
     @State private var forwardItem: ForwardItem?
     /// The message of mine whose Message info is open (group chats).
     @State private var infoTarget: Message?
@@ -122,7 +125,9 @@ struct ChatView: View {
                         if searching { searchBar }
                     }
                     .safeAreaInset(edge: .bottom) {
-                        if chat.isRequest {
+                        if selection.isActive {
+                            selectionBar
+                        } else if chat.isRequest {
                             RequestActionsBar(chat: chat, model: model)
                         } else if chat.myGroupState.isReadOnly {
                             GroupReadOnlyBar()
@@ -151,12 +156,24 @@ struct ChatView: View {
         }
         .chatDropTarget(enabled: dropEnabled, batch: $dropped)
         .toolbar {
+            if selection.isActive {
+                ToolbarItem(placement: .principal) {
+                    Text("\(selection.count) selected")
+                        .font(.headline)
+                        .accessibilityIdentifier("chat.select.count")
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { selection.clear() }
+                        .accessibilityIdentifier("chat.select.cancel")
+                }
+            } else {
             ToolbarItem(placement: .principal) {
                 ChatHeaderView(name: chat.map { model.chatName($0) } ?? "", colorKey: contact?.id ?? (ChatID.isGroup(chatID) ? chatID : nil), status: headerSubtitle) {
                     open(.info(chatID: chatID))
                 }
             }
-            if chat?.isRequest == false {
+            }
+            if chat?.isRequest == false, !selection.isActive {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if let contactID = chat?.contactID {
                         Button { model.startCall(contactID: contactID, video: true) } label: { Image(systemName: "video") }
@@ -187,6 +204,7 @@ struct ChatView: View {
         }
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(selection.isActive)   // Cancel takes its place
         .toolbar(.hidden, for: .tabBar)
         .toolbarBackground(.bar, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
@@ -223,7 +241,10 @@ struct ChatView: View {
             voice.callStateChanged(inCall: model.activeCall?.isEnded == false)
         }
         .onChange(of: model.activeCall?.isEnded == false) { _, inCall in voice.callStateChanged(inCall: inCall) }
-        .onDisappear { voice.stop(); preview.close(); model.flushDrafts(); model.chatDisappeared(chatID) }
+        .onDisappear { voice.stop(); preview.close(); model.flushDrafts(); model.chatDisappeared(chatID); selection.clear() }
+        #if os(macOS)
+        .onExitCommand { if selection.isActive { selection.clear() } }
+        #endif
         .onChange(of: scenePhase) { _, phase in if phase != .active { voice.stop(); model.flushDrafts() } }
         // Nothing is fetched while the app is not in front (so never behind the lock cover).
         .onChange(of: scenePhase) { _, phase in if phase != .active { previews.reset() } }
@@ -282,6 +303,21 @@ struct ChatView: View {
             Button("Cancel", role: .cancel) { deleteTarget = nil }
         } message: { target in
             if !model.canDeleteForEveryone(target) { Text("It's removed from this device only.") }
+        }
+        .confirmationDialog("Delete \(selectedMessages.count) messages?",
+                            isPresented: $bulkDeleteShown,
+                            titleVisibility: .visible) {
+            if model.canDeleteForEveryone(selectedMessages) {
+                Button("Delete for Everyone", role: .destructive) { confirmBulkDelete(forEveryone: true) }
+                    .accessibilityIdentifier("chat.select.delete.everyone")
+            }
+            Button("Delete for Me", role: .destructive) { confirmBulkDelete(forEveryone: false) }
+                .accessibilityIdentifier("chat.select.delete.me")
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if !model.canDeleteForEveryone(selectedMessages) {
+                Text(selectedMessages.count == 1 ? "It's removed from this device only." : "They're removed from this device only.")
+            }
         }
         .sheet(item: $infoTarget) { message in
             MessageInfoView(model: model, chatID: chatID, messageID: message.id)
@@ -659,8 +695,12 @@ struct ChatView: View {
                 groupAvatarName: ChatID.isGroup(chatID) && !mine ? model.memberName(message.senderID) : nil,
                 showInfo: ChatID.isGroup(chatID) && mine && message.status != .sending && message.status != .failed
                     ? { infoTarget = message } : nil,
-                run: BubbleRun.at(indexByID[message.id] ?? -1, in: all)
+                run: BubbleRun.at(indexByID[message.id] ?? -1, in: all),
+                select: selection.isActive || !MessageSelection.canSelect(message) ? nil : { selection.begin(with: message.id) },
+                commandClick: { toggleOrBeginSelection(message) }
             )
+            .modifier(SelectableRowModifier(id: message.id, selecting: selection.isActive, selectable: MessageSelection.canSelect(message),
+                                            isSelected: selection.contains(message.id)) { toggleSelection(message) })
             // A new run (another sender, or a pause) gets a little air; joined bubbles stay close.
             .padding(.top, BubbleRun.at(indexByID[message.id] ?? -1, in: all).joinsAbove ? 0 : 6)
             // With a plain stack every row appears at once, so appearing says nothing: the edge watchers decide.
@@ -904,6 +944,41 @@ struct ChatView: View {
     private func stillApplicable(_ action: MessageAction, _ message: Message) -> Bool {
         let current = model.currentMessage(id: message.id, in: chatID, followedBy: nextLoadedID(after: message.id))
         return MessageActions.isStillApplicable(action, current: current, isMine: isMine(message))
+    }
+
+    // MARK: - Selection (multi-select delete)
+
+    private var selectedMessages: [Message] { model.messages(ids: selection.ids, in: chatID) }
+
+    private var selectionBar: some View {
+        HStack {
+            Spacer()
+            Button { bulkDeleteShown = true } label: { Image(systemName: "trash").font(.title3) }
+                .disabled(!selection.canDelete)
+                .accessibilityLabel("Delete")
+                .accessibilityIdentifier("chat.select.delete")
+            Spacer()
+        }
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    /// Mac: ⌘-click on a bubble starts selection mode with it, or toggles it when already selecting.
+    private func toggleOrBeginSelection(_ message: Message) {
+        guard MessageSelection.canSelect(message) else { return }
+        if selection.isActive { toggleSelection(message) } else { selection.begin(with: message.id) }
+    }
+
+    private func confirmBulkDelete(forEveryone: Bool) {
+        let ids = selection.ids
+        selection.clear()
+        needsOlderRefresh = true
+        // Rules are checked again for each message here: one whose window closed meanwhile is deleted for me only.
+        model.deleteSelected(ids: ids, in: chatID, forEveryone: forEveryone)
+    }
+
+    private func toggleSelection(_ message: Message) {
+        selection.toggle(message.id, allowed: MessageSelection.canSelect(message))
     }
 
     private func confirmDelete(_ target: Message, forEveryone: Bool) {

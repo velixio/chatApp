@@ -141,6 +141,25 @@ extension AppModel {
         return true
     }
 
+    /// The selected messages as they are now (gone or loaded-out ones are skipped).
+    func messages(ids: Set<String>, in chatID: String) -> [Message] {
+        ids.compactMap { currentMessage(id: $0, in: chatID) }
+    }
+
+    /// Whether the multi-select dialog offers "Delete for Everyone": every selected message passes R1 now.
+    func canDeleteForEveryone(_ messages: [Message]) -> Bool {
+        DeleteRules.canDeleteForEveryone(all: messages, isMine: { self.isMine($0) }, now: Date())
+    }
+
+    /// Deletes the selected messages. Rules are re-checked per message: one whose window closed meanwhile is deleted
+    /// for me only. One `delete` control per message for everyone.
+    func deleteSelected(ids: Set<String>, in chatID: String, forEveryone: Bool) {
+        for message in messages(ids: ids, in: chatID) {
+            let everyone = forEveryone && DeleteRules.canDeleteForEveryone(message, isMine: isMine(message), now: Date())
+            delete(messageID: message.id, in: chatID, forEveryone: everyone)
+        }
+    }
+
     /// Whether the delete dialog offers "Delete for Everyone" for this message now.
     func canDeleteForEveryone(_ message: Message) -> Bool {
         DeleteRules.canDeleteForEveryone(message, isMine: isMine(message), now: Date())

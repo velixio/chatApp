@@ -67,6 +67,43 @@ public enum DeleteRules {
     }
 }
 
+extension DeleteRules {
+    /// Whether the multi-select delete dialog offers "Delete for Everyone": every selected message passes the
+    /// single-message rule. An empty selection offers nothing.
+    public static func canDeleteForEveryone(all messages: [Message], isMine: (Message) -> Bool, now: Date) -> Bool {
+        !messages.isEmpty && messages.allSatisfy { canDeleteForEveryone($0, isMine: isMine($0), now: now) }
+    }
+}
+
+/// The messages picked in selection mode (spec 2026-12-06, F3). `isActive` stays true at zero picked, so the person
+/// can pick again; Cancel, Back or Escape clears it.
+public struct MessageSelection: Equatable, Sendable {
+    public private(set) var isActive = false
+    public private(set) var ids: Set<String> = []
+
+    public init() {}
+
+    public var count: Int { ids.count }
+    /// The Delete button is disabled at zero.
+    public var canDelete: Bool { isActive && !ids.isEmpty }
+    public func contains(_ id: String) -> Bool { ids.contains(id) }
+
+    /// System, call, deleted and unsupported rows can't be selected.
+    public static func canSelect(_ message: Message) -> Bool {
+        !MessageActions.available(for: message, isMine: false).isEmpty
+    }
+
+    public mutating func begin(with id: String) { isActive = true; ids = [id] }
+
+    /// Removing always works; adding only when `allowed` (the row can be selected).
+    public mutating func toggle(_ id: String, allowed: Bool = true) {
+        guard isActive else { return }
+        if ids.contains(id) { ids.remove(id) } else if allowed { ids.insert(id) }
+    }
+
+    public mutating func clear() { isActive = false; ids = [] }
+}
+
 /// Drops a repeat of the same reaction on the same message within a short window, so a double tap
 /// does not add and then remove it.
 public struct ReactionGate: Sendable {

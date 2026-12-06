@@ -108,6 +108,10 @@ struct MessageBubbleView: View {
     var showInfo: (() -> Void)?
     /// Where this bubble sits in a run from one sender: joined bubbles sit closer and only the first keeps the tail.
     var run = BubbleRun(joinsAbove: false, joinsBelow: false)
+    /// "Select" in the menu (nil: not offered). Starts selection mode with this message.
+    var select: (() -> Void)?
+    /// Mac: ⌘-click on the bubble.
+    var commandClick: () -> Void = {}
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var layoutDirection
     /// A blocked member's message is collapsed until the person shows it (this device, this screen only).
@@ -284,6 +288,7 @@ struct MessageBubbleView: View {
         .overlay(alignment: onRight ? .topLeading : .topTrailing) { hoverMenu }
         .onHover { hovered = $0 }
         .motion(Motion.quick, value: hovered)
+        .simultaneousGesture(TapGesture().modifiers(.command).onEnded { commandClick() })
         #endif
         .contextMenu { menu }
         .swipeToReply(enabled: actions.contains(.reply)) { perform(.reply) }
@@ -376,6 +381,10 @@ struct MessageBubbleView: View {
         }
         if let showInfo {
             Button("Message info", systemImage: "info.circle", action: showInfo)
+        }
+        if let select {
+            Button("Select", systemImage: "checkmark.circle", action: select)
+                .accessibilityIdentifier("chat.menu.select")
         }
         if actions.contains(.delete) {
             Button("Delete", systemImage: "trash", role: .destructive) { perform(.delete) }

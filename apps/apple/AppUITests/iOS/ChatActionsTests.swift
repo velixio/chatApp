@@ -46,6 +46,30 @@ final class ChatActionsTests: XCTestCase {
         app.buttons["Cancel"].tap()
     }
 
+    func testMultiSelectDeleteOffersDeleteForMeForAMixedSelection() {
+        let app = openRiya()
+        let theirs = app.staticTexts["See you at 6, call me when you leave"]
+        XCTAssertTrue(theirs.waitToExist())
+        theirs.waitUntilStill()
+        theirs.press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["Select"].waitToExist())
+        app.buttons["Select"].tap()
+        XCTAssertTrue(app.element("chat.select.count").waitToExist())
+        XCTAssertEqual(app.element("chat.select.count").label, "1 selected")
+        XCTAssertTrue(app.element("chat.select.delete").isEnabled)
+        // Tapping another bubble adds it.
+        app.staticTexts["Yes! Around 6 🙂"].tap()
+        XCTAssertEqual(app.element("chat.select.count").label, "2 selected")
+        app.element("chat.select.delete").tap()
+        // Someone else's message in the selection: only Delete for Me.
+        XCTAssertTrue(app.buttons["Delete for Me"].waitToExist())
+        XCTAssertFalse(app.buttons["Delete for Everyone"].exists)
+        app.buttons["Cancel"].tap()
+        app.element("chat.select.cancel").tap()
+        XCTAssertFalse(app.element("chat.select.count").exists)
+        XCTAssertTrue(app.element("chat.composer.field").waitToExist())
+    }
+
     func testReplyShowsBarAndSendsQuote() {
         let app = openRiya()
         let original = "See you at 6, call me when you leave"
