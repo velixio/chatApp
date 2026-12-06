@@ -1,16 +1,11 @@
 name: call-lab
 
 # Call Lab (tools/call-lab): internal measurement app, not the shipped app.
-# Mac runners are scarce: this runs only by hand and on pushes to its own branch.
+# Mac runners are scarce: this runs only by hand.
 # The `build` job needs the released WebRTC.xcframework (WebRTCBinary placeholders until webrtc Task 6).
 
 on:
   workflow_dispatch:
-  push:
-    branches: [feat/call-lab-l3]
-    paths:
-      - "tools/call-lab/**"
-      - ".github/workflows/call-lab.yml"
 
 permissions:
   contents: read
