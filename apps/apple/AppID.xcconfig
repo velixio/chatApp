@@ -3,4 +3,4 @@
 // *.entitlements files and tools/call-lab/project.yml is built from APP_ID.
 // The owner chooses the real value; it cannot change after the first App Store release.
 // scripts/check-app-id.sh fails CI if the ID is written anywhere else in apps/apple.
-APP_ID = org.example.app
+APP_ID = me.shimul.chatapp
