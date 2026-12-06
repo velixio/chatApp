@@ -101,6 +101,17 @@ func TestStaticFilesAreClean(t *testing.T) {
 			if strings.Contains(body, "@import") || strings.Contains(body, "url(http") {
 				t.Errorf("%s: external CSS reference", name)
 			}
+		case ".svg":
+			// An icon only: no script, no event attribute, no link, nothing loaded from elsewhere.
+			lower := strings.ToLower(strings.ReplaceAll(body, `xmlns="http://www.w3.org/2000/svg"`, ""))
+			for _, bad := range []string{"<script", "javascript:", "href", "<foreignobject", "http://", "https://", "url(http"} {
+				if strings.Contains(lower, bad) {
+					t.Errorf("%s: contains %q", name, bad)
+				}
+			}
+			if m := reOnAttr.FindStringSubmatch(body); m != nil {
+				t.Errorf("%s: event attribute %q", name, m[1])
+			}
 		default:
 			t.Errorf("%s: unexpected file type", name)
 		}
@@ -166,6 +177,7 @@ func TestStaticServing(t *testing.T) {
 		".html": "text/html; charset=utf-8",
 		".css":  "text/css; charset=utf-8",
 		".js":   "text/javascript; charset=utf-8",
+		".svg":  "image/svg+xml",
 	}
 	for name := range embeddedFiles(t) {
 		url := "/admin/" + name
@@ -221,6 +233,9 @@ func TestPagesAccessible(t *testing.T) {
 		}
 		if !strings.Contains(body, `name="color-scheme" content="light dark"`) {
 			t.Errorf("%s: no color-scheme meta", name)
+		}
+		if !strings.Contains(body, `<link rel="icon" href="static/favicon.svg" type="image/svg+xml">`) {
+			t.Errorf("%s: no favicon link", name)
 		}
 		if !strings.Contains(body, `href="static/admin.css"`) || !strings.Contains(body, "<noscript>This page needs JavaScript.</noscript>") {
 			t.Errorf("%s: missing stylesheet or noscript line", name)
