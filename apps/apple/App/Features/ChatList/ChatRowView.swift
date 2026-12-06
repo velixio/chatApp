@@ -13,7 +13,7 @@ struct ChatRowView: View {
     /// My own account ID: a status tick shows in front of the preview when the last message is mine.
     var myID: String?
     #if os(macOS)
-    private static let avatarSize: CGFloat = 44
+    private static let avatarSize: CGFloat = 48
     #else
     private static let avatarSize: CGFloat = 52
     #endif

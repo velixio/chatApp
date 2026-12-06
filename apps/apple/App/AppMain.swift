@@ -59,12 +59,12 @@ struct AppMain: App {
                 .onOpenURL { model.handle(url: $0) }
                 .onAppear { AppDelegate.model = model }
                 #if os(macOS)
-                // Fits a 1024x768 screen with the Dock: the window is about 610 tall with its title bar, so its bottom edge stays above y=690.
-                .frame(minWidth: 900, minHeight: 560)
+                // Mockup 13: the window is never smaller than 900x600.
+                .frame(minWidth: 900, minHeight: 600)
                 #endif
         }
         #if os(macOS)
-        .defaultSize(width: 980, height: 560)
+        .defaultSize(width: 980, height: 600)
         #endif
         .onChange(of: scenePhase) { _, phase in model.scenePhaseChanged(phase) }
         #if os(macOS)

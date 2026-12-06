@@ -364,10 +364,12 @@ struct MacColumnDivider: View {
 private struct MacRail: View {
     let model: AppModel
     @Binding var section: MainSection
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(spacing: 6) {
-            railButton(.chats, symbol: "bubble.left.and.bubble.right", label: "Chats", id: "mac.sidebar.chats")
+            railButton(.chats, symbol: "bubble.left.and.bubble.right", label: "Chats", id: "mac.sidebar.chats",
+                       unread: model.chats(in: .all).filter { !$0.muted }.reduce(0) { $0 + $1.unreadCount })
             railButton(.calls, symbol: "phone", label: "Calls", id: "mac.sidebar.calls")
             railButton(.contacts, symbol: "person.2", label: "Contacts", id: "mac.sidebar.contacts")
             Spacer(minLength: 0)
@@ -404,13 +406,28 @@ private struct MacRail: View {
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    private func railButton(_ target: MainSection, symbol: String, label: LocalizedStringKey, id: String) -> some View {
+    private func railButton(_ target: MainSection, symbol: String, label: LocalizedStringKey, id: String, unread: Int = 0) -> some View {
         Button { section = target } label: {
             railIcon(symbol, selected: section == target)
+                .overlay(alignment: .topTrailing) {
+                    if unread > 0 {
+                        Text(unread > 99 ? "99+" : "\(unread)")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(colorScheme == .dark ? Color(hex: 0x06231A) : Color.white)
+                            .padding(.horizontal, 5)
+                            .frame(minWidth: 18, minHeight: 18)
+                            .background(Capsule().fill(AppColor.accent))
+                            .fixedSize()
+                            .offset(x: 2, y: -2)
+                            .accessibilityHidden(true)
+                            .accessibilityIdentifier("mac.rail.chats.badge")
+                    }
+                }
         }
         .buttonStyle(.plain)
         .help(label)
         .accessibilityLabel(label)
+        .accessibilityValue(unread > 0 ? Text("\(unread) unread") : Text(verbatim: ""))
         .accessibilityIdentifier(id)
         .accessibilityAddTraits(section == target ? .isSelected : [])
     }
