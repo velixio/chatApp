@@ -28,6 +28,13 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.Surface
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -148,7 +155,10 @@ fun ChatScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val peer by viewModel.peer.collectAsStateWithLifecycle()
-    androidx.compose.runtime.DisposableEffect(viewModel) { onDispose { viewModel.leftChat() } }
+    val selection by viewModel.selection.collectAsStateWithLifecycle()
+    var confirmSelectionDelete by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = selection.active) { viewModel.clearSelection() }
+    androidx.compose.runtime.DisposableEffect(viewModel) { onDispose { viewModel.leftChat(); viewModel.clearSelection() } }
     // On screen and in the foreground: messages that arrive now are read. Paused (another screen, the home button): they are not.
     androidx.lifecycle.compose.LifecycleResumeEffect(viewModel) {
         viewModel.setVisible(true)
@@ -378,6 +388,7 @@ fun ChatScreen(
     }
 
     // A bar or dialog tied to a message that vanished or can no longer take the action closes by itself.
+    LaunchedEffect(byId) { if (selection.active) viewModel.pruneSelection() }
     LaunchedEffect(byId, editing, replying, confirmDelete) {
         editing?.let { id ->
             val m = byId[id]
@@ -434,7 +445,13 @@ fun ChatScreen(
         containerColor = appColors().chatWallpaper,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            if (searching) {
+            if (selection.active) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    title = { Text(pluralStringResource(R.plurals.chat_selected_count, selection.ids.size, selection.ids.size)) },
+                    actions = { TextButton(onClick = viewModel::clearSelection) { Text(stringResource(R.string.cancel)) } },
+                )
+            } else if (searching) {
                 val hits = results
                 val status = when {
                     hits == null -> null
@@ -493,7 +510,15 @@ fun ChatScreen(
             }
         },
         bottomBar = {
-            if (searching) {
+            if (selection.active) {
+                Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
+                    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.Center) {
+                        IconButton(onClick = { confirmSelectionDelete = true }, enabled = selection.ids.isNotEmpty()) {
+                            Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.chat_action_delete))
+                        }
+                    }
+                }
+            } else if (searching) {
                 // The search field is the only input while searching.
             } else if (state.chat?.readOnly == true) {
                 GroupReadOnlyBar()
@@ -580,6 +605,13 @@ fun ChatScreen(
                                 if (autoKind != null && waiting) viewModel.requestAutoDownload(message.id, autoKind)
                             }
                             val arrives = remember(message.id) { arrivals.arrives(message.id, newest?.id) }
+                            val selectable = MessageActions.selectable(message, own)
+                            SelectableRow(
+                                selecting = selection.active,
+                                selectable = selectable,
+                                selected = message.id in selection.ids,
+                                onToggle = { viewModel.toggleSelected(message.id) },
+                            ) {
                             MessageBubble(
                                 modifier = Modifier
                                     .flashBand(highlighted == message.id)
@@ -595,7 +627,7 @@ fun ChatScreen(
                                 onShowCollapsed = { shownBlocked = shownBlocked + message.id },
                                 autoDownloads = viewModel::autoDownloads,
                                 onDownload = { viewModel.download(message.id) },
-                                onLongPress = if (actions.isEmpty()) null else ({ Haptics.menu(haptic); menuFor = message.id }),
+                                onLongPress = if (actions.isEmpty() || selection.active) null else ({ Haptics.menu(haptic); menuFor = message.id }),
                                 menu = {
                                     if (menuFor == message.id) {
                                         MessageMenu(
@@ -604,6 +636,7 @@ fun ChatScreen(
                                             onReact = { emoji -> menuFor = null; Haptics.reaction(haptic); viewModel.react(emoji, message.id) },
                                             onAction = { action -> menuFor = null; perform(action, message.id) },
                                             // Who got and read it: my own message in a group.
+                                            onSelect = if (MessageActions.selectable(message, own)) ({ menuFor = null; viewModel.startSelection(message.id) }) else null,
                                             onInfo = if (isGroup && own) ({ menuFor = null; infoFor = message.id }) else null,
                                             region = listBounds,
                                             alignEnd = own,
@@ -620,10 +653,11 @@ fun ChatScreen(
                                 avatarName = if (isGroup && !own && (runs[message.id]?.last ?: true)) nameOfMember(message.senderId) else null,
                                 // Ticks, edits and reactions change on the newest messages; older ones do not carry the animation machinery.
                                 liveChanges = rowIndex < LIVE_ROWS,
-                                onSwipeReply = if (MessageAction.Reply in actions) ({ perform(MessageAction.Reply, message.id) }) else null,
+                                onSwipeReply = if (MessageAction.Reply in actions && !selection.active) ({ perform(MessageAction.Reply, message.id) }) else null,
                                 onVote = { optionId -> viewModel.vote(message.id, optionId) },
                                 voterName = { id -> if (id == myId) youLabel else if (isGroup) nameOfMember(id) else state.contactName.ifEmpty { someone } },
                             )
+                            }
                         }
                     }
                 }
@@ -722,10 +756,23 @@ fun ChatScreen(
         confirmDelete?.let { id ->
             val target = byId[id]
             DeleteDialog(
+                count = 1,
                 everyone = target != null && viewModel.canDeleteForEveryone(target),
                 onForEveryone = { confirmDelete = null; viewModel.delete(id) },
                 onForMe = { confirmDelete = null; viewModel.deleteForMe(id) },
                 onDismiss = { confirmDelete = null },
+            )
+        }
+        if (confirmSelectionDelete) {
+            // Picked messages can vanish while the dialog is open; the options are read again on every composition.
+            val count = selection.ids.size
+            if (!selection.active || count == 0) confirmSelectionDelete = false
+            else DeleteDialog(
+                count = count,
+                everyone = viewModel.canDeleteSelectedForEveryone(),
+                onForEveryone = { confirmSelectionDelete = false; viewModel.deleteSelected(everyone = true) },
+                onForMe = { confirmSelectionDelete = false; viewModel.deleteSelected(everyone = false) },
+                onDismiss = { confirmSelectionDelete = false },
             )
         }
         forwardText?.let { forwarding ->
@@ -756,6 +803,8 @@ private fun MessageMenu(
     onAction: (MessageAction) -> Unit,
     /** "Message info" for my message in a group; null for no such item. */
     onInfo: (() -> Unit)? = null,
+    /** "Select": enters selection mode with this message; null where it cannot be picked. */
+    onSelect: (() -> Unit)? = null,
     /** The part of the window the message list fills; the menu stays inside it when it can. */
     region: androidx.compose.ui.unit.IntRect? = null,
     /** My message: the menu lines up with the bubble's end edge. */
@@ -796,6 +845,12 @@ private fun MessageMenu(
             MenuRow(onClick = { onAction(action) }) {
                 if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.padding(end = 16.dp))
                 Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        if (onSelect != null) {
+            MenuRow(onClick = onSelect) {
+                Icon(painterResource(R.drawable.ic_check_circle), contentDescription = null, modifier = Modifier.padding(end = 16.dp))
+                Text(stringResource(R.string.chat_action_select), style = MaterialTheme.typography.bodyLarge)
             }
         }
         if (onInfo != null) {
@@ -858,3 +913,26 @@ private val PickedListSaver = listSaver<List<Picked>, String>(
     save = { items -> items.flatMap { listOf(it.path, it.kind.name, it.bytes.toString()) } },
     restore = { flat -> flat.chunked(3).map { (path, kind, bytes) -> Picked(path, MediaKind.valueOf(kind), bytes.toLong()) } },
 )
+
+/**
+ * A row in selection mode (spec F3): a 40dp column at the start holds the check circle of a picked message, a picked row is
+ * tinted, and a tap anywhere on a row that can be picked toggles it. Outside selection mode the content is shown as is.
+ */
+@Composable
+private fun SelectableRow(selecting: Boolean, selectable: Boolean, selected: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+    if (!selecting) { content(); return }
+    val picked = stringResource(R.string.chat_selected_state)
+    val notPicked = stringResource(R.string.chat_not_selected_state)
+    val tint = if (selected) Modifier.background(MaterialTheme.colorScheme.primaryContainer) else Modifier
+    val toggle = if (!selectable) Modifier else Modifier.semantics { stateDescription = if (selected) picked else notPicked; this.selected = selected }
+    Box(Modifier.fillMaxWidth().then(tint).then(toggle)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) {
+                if (selected) Icon(painterResource(R.drawable.ic_check_circle), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
+            Box(Modifier.weight(1f)) { content() }
+        }
+        // Over the bubble, so a tap on a quote, a download or a poll answer picks the message instead.
+        if (selectable) Box(Modifier.matchParentSize().clickable(role = Role.Checkbox, onClick = onToggle))
+    }
+}

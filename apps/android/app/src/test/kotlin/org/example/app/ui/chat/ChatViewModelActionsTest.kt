@@ -18,6 +18,7 @@ import org.example.app.core.calls.NetworkType
 import org.example.app.core.chats.Chat
 import org.example.app.core.chats.ChatEncryption
 import org.example.app.core.chats.ChatStore
+import org.example.app.core.chats.DeleteRules
 import org.example.app.core.chats.DeliveryStatus
 import org.example.app.core.chats.HistoryPager
 import org.example.app.core.chats.Message
@@ -712,5 +713,98 @@ class ChatViewModelActionsTest {
         vm(accountA).setDraft("secret")
         assertEquals("secret", vm(accountA).draft())
         assertEquals("", vm(accountB).draft())
+    }
+
+    // F3: multi-select delete.
+    private fun selectionStore(vararg messages: Message) = PagedStore(sampleWith(messages.toList()), messages.toList())
+
+    @Test
+    fun selectionStartsWithOneMessageAndToggles() = runTest {
+        val vm = vm(selectionStore(message(1), message(2), message(3)))
+        vm.startSelection("m1")
+        assertEquals(ChatViewModel.Selection(true, setOf("m1")), vm.selection.value)
+        vm.toggleSelected("m2")
+        vm.toggleSelected("m1")
+        assertEquals(setOf("m2"), vm.selection.value.ids)
+        vm.toggleSelected("m2")
+        // At zero picked, selection mode stays open.
+        assertEquals(ChatViewModel.Selection(true, emptySet()), vm.selection.value)
+        vm.clearSelection()
+        assertFalse(vm.selection.value.active)
+    }
+
+    @Test
+    fun rowsThatCannotBeDeletedAreNeverSelected() = runTest {
+        val vm = vm(selectionStore(message(1), message(2, content = MessageContent.Deleted), message(3, content = MessageContent.System(org.example.app.core.chats.SystemEvent.AddedYou("Riya")))))
+        vm.startSelection("m2")
+        assertFalse(vm.selection.value.active)
+        vm.startSelection("m1")
+        vm.toggleSelected("m2")
+        vm.toggleSelected("m3")
+        vm.toggleSelected("nope")
+        assertEquals(setOf("m1"), vm.selection.value.ids)
+    }
+
+    @Test
+    fun togglingOutsideSelectionModeDoesNothing() = runTest {
+        val vm = vm(selectionStore(message(1)))
+        vm.toggleSelected("m1")
+        assertEquals(ChatViewModel.Selection(), vm.selection.value)
+    }
+
+    @Test
+    fun everyoneIsOfferedOnlyWhenEveryPickedMessageIsMineAndRecent() = runTest {
+        val vm = vm(selectionStore(message(1, "me", DeliveryStatus.Sent), message(2, "me", DeliveryStatus.Read), message(3), message(4, "me", DeliveryStatus.Failed)))
+        vm.startSelection("m1")
+        vm.toggleSelected("m2")
+        assertTrue(vm.canDeleteSelectedForEveryone())
+        vm.toggleSelected("m3")
+        assertFalse(vm.canDeleteSelectedForEveryone())
+        vm.toggleSelected("m3")
+        vm.toggleSelected("m4")
+        assertFalse(vm.canDeleteSelectedForEveryone())
+    }
+
+    @Test
+    fun deleteSelectedForMeHidesEachAndLeavesSelectionMode() = runTest {
+        val store = selectionStore(message(1), message(2, "me", DeliveryStatus.Sent), message(3))
+        val vm = vm(store)
+        vm.startSelection("m1")
+        vm.toggleSelected("m2")
+        vm.deleteSelected(everyone = false)
+        assertEquals(listOf("deleteForMe:m1", "deleteForMe:m2"), store.actions)
+        assertFalse(vm.selection.value.active)
+    }
+
+    @Test
+    fun deleteSelectedForEveryoneSendsOneDeletePerMessage() = runTest {
+        val store = selectionStore(message(1, "me", DeliveryStatus.Sent), message(2, "me", DeliveryStatus.Read))
+        val vm = vm(store)
+        vm.startSelection("m1")
+        vm.toggleSelected("m2")
+        vm.deleteSelected(everyone = true)
+        assertEquals(listOf("delete:m1", "delete:m2"), store.actions)
+    }
+
+    @Test
+    fun aMessageWhoseWindowClosedDuringTheDialogGetsDeleteForMe() = runTest {
+        val old = message(1, "me", DeliveryStatus.Sent).copy(sentAt = Instant.now().minusSeconds(DeleteRules.everyoneWindow + 60))
+        val store = selectionStore(old, message(2, "me", DeliveryStatus.Sent))
+        val vm = vm(store)
+        vm.startSelection("m1")
+        vm.toggleSelected("m2")
+        vm.deleteSelected(everyone = true)
+        assertEquals(listOf("deleteForMe:m1", "delete:m2"), store.actions)
+    }
+
+    @Test
+    fun pruneDropsPickedMessagesThatWereDeleted() = runTest {
+        val store = selectionStore(message(1), message(2))
+        val vm = vm(store)
+        vm.startSelection("m1")
+        vm.toggleSelected("m2")
+        store.inner.delete("m1", "chat-riya")
+        vm.pruneSelection()
+        assertEquals(setOf("m2"), vm.selection.value.ids)
     }
 }

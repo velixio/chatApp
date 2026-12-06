@@ -3,6 +3,8 @@ package org.example.app.ui.chat
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -544,5 +546,85 @@ class ChatScreenActionsTest {
         rule.onNodeWithText("Server problem. Try again later.").assertIsDisplayed()
         assertEquals(0, blocks)
         rule.onNodeWithText("Accept").assertIsDisplayed()
+    }
+
+    // F3: multi-select delete.
+    private fun select(text: String) {
+        longPress(text)
+        rule.onNodeWithText("Select").performClick()
+    }
+
+    @Test
+    fun selectEntersSelectionModeWithThatMessagePicked() {
+        launch(sampleWith(listOf(m(1, text = "first one"), m(2, text = "second one"))))
+        select("first one")
+        rule.onNodeWithText("1 selected").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Delete").assertIsEnabled()
+        rule.onNodeWithText("second one").performClick()
+        rule.onNodeWithText("2 selected").assertIsDisplayed()
+        rule.onNodeWithText("first one").performClick()
+        rule.onNodeWithText("second one").performClick()
+        rule.onNodeWithText("0 selected").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Delete").assertIsNotEnabled()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("0 selected").assertDoesNotExist()
+    }
+
+    @Test
+    fun noSelectOnADeletedMessage() {
+        launch(sampleWith(listOf(m(1, content = MessageContent.Deleted))))
+        rule.onNodeWithText("This message was deleted").performTouchInput { longClick() }
+        rule.onNodeWithText("Select").assertDoesNotExist()
+    }
+
+    @Test
+    fun deletingTwoOthersMessagesOffersOnlyForMeAndHidesBoth() {
+        val store = sampleWith(listOf(m(1, text = "one"), m(2, text = "two"), m(3, text = "three")))
+        launch(store)
+        select("one")
+        rule.onNodeWithText("two").performClick()
+        rule.onNodeWithContentDescription("Delete").performClick()
+        rule.onNodeWithText("Delete 2 messages?").assertIsDisplayed()
+        rule.onNodeWithText("They're removed from this device only.").assertIsDisplayed()
+        rule.onNodeWithText("Delete for everyone").assertDoesNotExist()
+        rule.onNodeWithText("Delete for me").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("m3"), store.chat("chat-riya")!!.messages.map { it.id })
+        rule.onNodeWithText("0 selected").assertDoesNotExist()
+    }
+
+    @Test
+    fun aSelectionOfRecentOwnMessagesOffersEveryone() {
+        val recent = Instant.now().minusSeconds(60)
+        val store = sampleWith(listOf(m(1, "me", "mine a", DeliveryStatus.Sent, at = recent), m(2, "me", "mine b", DeliveryStatus.Sent, at = recent.plusSeconds(1))))
+        launch(store)
+        select("mine a")
+        rule.onNodeWithText("mine b").performClick()
+        rule.onNodeWithContentDescription("Delete").performClick()
+        rule.onNodeWithText("Delete 2 messages?").assertIsDisplayed()
+        rule.onNodeWithText("Delete for everyone").performClick()
+        rule.waitForIdle()
+        assertTrue(store.chat("chat-riya")!!.messages.all { it.content == MessageContent.Deleted })
+    }
+
+    @Test
+    fun oneMixedWithSomeoneElsesOffersOnlyForMe() {
+        val recent = Instant.now().minusSeconds(60)
+        launch(sampleWith(listOf(m(1, "me", "mine", DeliveryStatus.Sent, at = recent), m(2, text = "theirs"))))
+        select("mine")
+        rule.onNodeWithText("theirs").performClick()
+        rule.onNodeWithContentDescription("Delete").performClick()
+        rule.onNodeWithText("Delete for everyone").assertDoesNotExist()
+        rule.onNodeWithText("Delete for me").assertIsDisplayed()
+    }
+
+    @Test
+    fun aSingleSelectedMessageUsesTheSingularDialog() {
+        launch(sampleWith(listOf(m(1, text = "solo"))))
+        select("solo")
+        rule.onNodeWithContentDescription("Delete").performClick()
+        rule.onNodeWithText("Delete message?").assertIsDisplayed()
+        rule.onNodeWithText("It's removed from this device only.").assertIsDisplayed()
     }
 }

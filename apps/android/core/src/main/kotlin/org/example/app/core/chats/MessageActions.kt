@@ -44,6 +44,9 @@ object MessageActions {
         }
     }
 
+    /** True when [message] can be picked in selection mode: system, call, deleted and unsupported rows cannot (spec F3). */
+    fun selectable(message: Message, isMine: Boolean): Boolean = MessageAction.Delete in available(message, isMine)
+
     /**
      * True when [action] may still run on [current], the message as it is now (null when it is gone). A menu is built from
      * an earlier copy of the message; this decides whether the choice is still valid when it is made.
@@ -70,4 +73,8 @@ object DeleteRules {
         }
         return java.time.Duration.between(message.sentAt, now).seconds <= everyoneWindow
     }
+
+    /** Selection form (spec F3): "Delete for everyone" is offered only when every selected message passes R1; none selected offers nothing. */
+    fun canDeleteForEveryone(all: List<Pair<Message, Boolean>>, now: java.time.Instant): Boolean =
+        all.isNotEmpty() && all.all { (m, mine) -> canDeleteForEveryone(m, mine, now) }
 }

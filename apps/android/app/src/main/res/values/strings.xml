@@ -550,8 +550,21 @@
     <string name="emoji_objects">Objects</string>
     <string name="emoji_symbols">Symbols</string>
     <string name="emoji_flags">Flags</string>
-    <string name="message_delete_title">Delete message?</string>
-    <string name="chat_delete_local_only">It\'s removed from this device only.</string>
+    <plurals name="message_delete_title_count">
+        <item quantity="one">Delete message?</item>
+        <item quantity="other">Delete %d messages?</item>
+    </plurals>
+    <plurals name="chat_delete_local_only_count">
+        <item quantity="one">It\'s removed from this device only.</item>
+        <item quantity="other">They\'re removed from this device only.</item>
+    </plurals>
+    <plurals name="chat_selected_count">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <string name="chat_action_select">Select</string>
+    <string name="chat_selected_state">Selected</string>
+    <string name="chat_not_selected_state">Not selected</string>
     <string name="chat_delete_for_everyone">Delete for everyone</string>
     <string name="chat_delete_for_me">Delete for me</string>
     <string name="chat_not_sent">Not sent</string>

@@ -41,4 +41,29 @@ class DeleteRulesTest {
     }
 
     @Test fun aClockSetBackStillOffersEveryone() = assertTrue(everyone(m(), true, -60))
+
+    private fun all(vararg items: Pair<Message, Boolean>, afterSeconds: Long = 0) =
+        DeleteRules.canDeleteForEveryone(items.toList(), sent.plusSeconds(afterSeconds))
+
+    @Test fun aSelectionOffersEveryoneOnlyWhenEveryMessagePassesTheRule() {
+        assertTrue(all(m() to true, m(DeliveryStatus.Read) to true))
+        assertFalse(all(m() to true, m() to false))
+        assertFalse(all(m() to true, m(DeliveryStatus.Failed) to true))
+    }
+
+    @Test fun anEmptySelectionOffersNothing() = assertFalse(all())
+
+    @Test fun aSelectionWhoseWindowClosesFallsBackToForMe() {
+        val items = arrayOf(m() to true)
+        assertTrue(all(*items, afterSeconds = DeleteRules.everyoneWindow))
+        assertFalse(all(*items, afterSeconds = DeleteRules.everyoneWindow + 1))
+    }
+
+    @Test fun onlyDeletableRowsAreSelectable() {
+        assertTrue(MessageActions.selectable(m(), true))
+        assertTrue(MessageActions.selectable(m(), false))
+        assertTrue(MessageActions.selectable(m(DeliveryStatus.Failed), true))
+        for (c in listOf(MessageContent.Deleted, MessageContent.Unsupported, MessageContent.Call(CallSummary.MissedAudio)))
+            assertFalse(MessageActions.selectable(m(content = c), false), "$c")
+    }
 }

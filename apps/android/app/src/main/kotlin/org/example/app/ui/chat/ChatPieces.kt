@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -116,15 +117,15 @@ internal fun ForwardSheet(contacts: List<Contact>, onPick: (Contact) -> Unit, on
 }
 
 /**
- * "Delete message?" (spec 2026-12-06 R6). With [everyone] it offers stacked "Delete for everyone", "Delete for me" and Cancel;
+ * "Delete message?" or "Delete %d messages?" for [count] messages (spec 2026-12-06 R6, F3). With [everyone] it offers stacked "Delete for everyone", "Delete for me" and Cancel;
  * otherwise a body saying it is removed from this device only, and "Delete for me" and Cancel.
  */
 @Composable
-internal fun DeleteDialog(everyone: Boolean, onForEveryone: () -> Unit, onForMe: () -> Unit, onDismiss: () -> Unit) {
+internal fun DeleteDialog(count: Int, everyone: Boolean, onForEveryone: () -> Unit, onForMe: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.message_delete_title)) },
-        text = if (everyone) null else ({ Text(stringResource(R.string.chat_delete_local_only)) }),
+        title = { Text(pluralStringResource(R.plurals.message_delete_title_count, count, count)) },
+        text = if (everyone) null else ({ Text(pluralStringResource(R.plurals.chat_delete_local_only_count, count)) }),
         confirmButton = {
             if (everyone) {
                 Column(horizontalAlignment = Alignment.End) {

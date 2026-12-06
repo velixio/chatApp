@@ -356,6 +356,61 @@ class ChatViewModel(
         return true
     }
 
+    /** Selection mode (spec 2026-12-06 F3): [active] while the person is picking messages, [ids] the ones picked. */
+    data class Selection(val active: Boolean = false, val ids: Set<String> = emptySet())
+
+    private val selectionState = MutableStateFlow(Selection())
+    val selection: StateFlow<Selection> = selectionState
+
+    /** Enters selection mode with [messageId] picked. Nothing happens for a row that cannot be deleted. */
+    fun startSelection(messageId: String) {
+        val m = current(messageId) ?: return
+        if (!MessageActions.selectable(m, mine(m))) return
+        selectionState.value = Selection(true, linkedSetOf(messageId))
+    }
+
+    /** A tap in selection mode: picks or unpicks [messageId]. Rows that cannot be deleted are never picked. */
+    fun toggleSelected(messageId: String) {
+        selectionState.update { sel ->
+            if (!sel.active) sel
+            else if (messageId in sel.ids) sel.copy(ids = sel.ids - messageId)
+            else {
+                val m = current(messageId)
+                if (m != null && MessageActions.selectable(m, mine(m))) sel.copy(ids = sel.ids + messageId) else sel
+            }
+        }
+    }
+
+    fun clearSelection() { selectionState.value = Selection() }
+
+    /** Drops picked messages that were deleted or vanished meanwhile; selection mode stays open. */
+    fun pruneSelection() {
+        selectionState.update { sel ->
+            if (!sel.active) sel
+            else sel.copy(ids = sel.ids.filterTo(linkedSetOf()) { id -> current(id)?.let { MessageActions.selectable(it, mine(it)) } == true })
+        }
+    }
+
+    /** True when "Delete for everyone" is offered for the whole selection now (every picked message passes R1). */
+    fun canDeleteSelectedForEveryone(): Boolean {
+        val picked = selectionState.value.ids.mapNotNull { id -> current(id)?.let { it to mine(it) } }
+        return picked.size == selectionState.value.ids.size &&
+            DeleteRules.canDeleteForEveryone(picked, java.time.Instant.now())
+    }
+
+    /**
+     * Deletes the picked messages and leaves selection mode. With [everyone], rules are checked again per message:
+     * one whose window closed meanwhile is deleted for me only.
+     */
+    fun deleteSelected(everyone: Boolean) {
+        val ids = selectionState.value.ids.toList()
+        clearSelection()
+        for (id in ids) {
+            if (everyone && delete(id)) continue
+            deleteForMe(id)
+        }
+    }
+
     /** Delete for me: this device only, any message. */
     fun deleteForMe(messageId: String): Boolean {
         val m = current(messageId) ?: return false
