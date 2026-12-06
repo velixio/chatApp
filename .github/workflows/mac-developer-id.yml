@@ -1,0 +1,99 @@
+name: Mac Developer ID
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-developer-id
+  cancel-in-progress: false
+
+jobs:
+  distribute:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 90
+    environment: app-store-connect
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check signing configuration
+        env:
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for name in ASC_KEY ASC_KEY_ID ASC_ISSUER_ID TEAM_ID; do
+            test -n "${!name}" || { echo "::error::Missing signing setting $name"; exit 1; }
+          done
+
+      - name: Build the MLS engine
+        working-directory: apps/apple/Packages/SecureMessaging
+        run: scripts/build-mlsffi.sh
+
+      - name: Fetch the noise model
+        run: apps/apple/Packages/CallMedia/scripts/fetch-rnnoise-model.sh
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec apps/apple/project.yml
+
+      - name: Sign, notarize and verify
+        env:
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mac-distribution"
+          mkdir -m 700 "$work"
+          key="$work/key.p8"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$ASC_KEY" > "$key")
+          unset ASC_KEY
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$key"
+                -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -project apps/apple/App.xcodeproj -scheme AppMac -configuration Release \
+            -destination 'generic/platform=macOS' -archivePath "$work/App.xcarchive" \
+            "${auth[@]}" DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            ENABLE_HARDENED_RUNTIME=YES DEFAULT_SERVER_HOST=chat.shimul.me \
+            PASSKEY_DOMAINS=chat.shimul.me archive
+
+          options="$work/ExportOptions.plist"
+          plutil -create xml1 "$options"
+          plutil -insert method -string developer-id "$options"
+          plutil -insert teamID -string "$TEAM_ID" "$options"
+          plutil -insert signingStyle -string automatic "$options"
+          xcodebuild -exportArchive -archivePath "$work/App.xcarchive" \
+            -exportOptionsPlist "$options" -exportPath "$work/export" "${auth[@]}"
+
+          app="$work/export/App.app"
+          codesign --verify --deep --strict "$app"
+          codesign -dvv "$app" 2>&1 | grep '^Authority=Developer ID Application:'
+          codesign -dvv "$app" 2>&1 | grep -Fx "TeamIdentifier=$TEAM_ID"
+          mkdir "$work/image"
+          ditto "$app" "$work/image/App.app"
+          ln -s /Applications "$work/image/Applications"
+          dmg="$RUNNER_TEMP/ChatApp-Mac.dmg"
+          hdiutil create -volname ChatApp -srcfolder "$work/image" -format UDZO "$dmg"
+          xcrun notarytool submit "$dmg" --key "$key" --key-id "$ASC_KEY_ID" \
+            --issuer "$ASC_ISSUER_ID" --wait --output-format json > "$work/notary.json"
+          test "$(plutil -extract status raw "$work/notary.json")" = Accepted
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          hdiutil verify "$dmg"
+          hdiutil attach -readonly -nobrowse -mountpoint "$work/mounted" "$dmg"
+          spctl --assess --type execute --verbose "$work/mounted/App.app"
+          hdiutil detach "$work/mounted"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChatApp-Mac-Developer-ID
+          path: ${{ runner.temp }}/ChatApp-Mac.dmg
+          if-no-files-found: error

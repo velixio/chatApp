@@ -60,7 +60,10 @@ while IFS= read -r hit; do
   line="${rest#*:}"
   [ "$file" = "$xcconfig" ] && continue
   while IFS='|' read -r afile atext; do
-    [ "$afile" = "$file" ] && [ -n "$atext" ] && line="${line//"${atext//@ID@/$placeholder}"/}"
+    if [ "$afile" = "$file" ] && [ -n "$atext" ]; then
+      allowed_text=${atext//@ID@/$placeholder}
+      line=${line//"$allowed_text"/}
+    fi
   done <<< "$CHECK_APP_ID_ALLOWED"
   if printf '%s\n' "$line" | grep -qiE "$ids"; then
     echo "error: app ID hard-coded outside $xcconfig: $hit" >&2
