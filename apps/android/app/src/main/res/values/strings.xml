@@ -429,6 +429,8 @@
 
     <!-- Privacy -->
     <string name="privacy_ip_title">Hide my IP address in calls</string>
+    <string name="privacy_video_before_answer">Show video before answering</string>
+    <string name="privacy_video_before_answer_footer">When a contact video calls you, see them while it rings. They can tell you\'re online, and may see your IP address unless you hide it. Turning this off also stops your video showing before others answer.</string>
     <string name="privacy_find_title">Who can find me</string>
     <string name="privacy_find_email">By email</string>
     <string name="privacy_messages">Messages</string>

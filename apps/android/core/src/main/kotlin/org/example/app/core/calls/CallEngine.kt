@@ -46,6 +46,8 @@ data class CallState(
     val elapsed: Double = 0.0,
     val bytesUsed: Long = 0,
     val inCallPreference: ModePreference? = null,
+    /** Incoming video call: the caller's video is arriving before the answer (early video). */
+    val isPreviewing: Boolean = false,
 ) {
     val isEnded: Boolean get() = phase is CallPhase.Ended
 
@@ -67,4 +69,6 @@ interface CallEngine {
     fun setNetwork(type: NetworkType)
     /** Forgets a finished call. */
     fun reset()
+    /** The incoming-call screen is on screen (true) or gone (false): only then can a caller's video be shown before the answer. */
+    fun setPreviewVisible(visible: Boolean) {}
 }

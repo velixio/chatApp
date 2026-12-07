@@ -89,6 +89,9 @@ class CallViewModel(
 
     fun setMode(preference: ModePreference) = engine.setMode(preference)
 
+    /** The incoming-call screen is showing (true) or gone (false); only then is a caller's video shown before the answer. */
+    fun setPreviewVisible(visible: Boolean) = engine.setPreviewVisible(visible)
+
     /** One second of the sample clock. Does nothing with a real engine, which keeps its own time. */
     fun tick() {
         simulator?.advance(1.0)

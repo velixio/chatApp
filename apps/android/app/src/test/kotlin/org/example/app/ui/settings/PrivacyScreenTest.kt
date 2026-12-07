@@ -67,6 +67,16 @@ class PrivacyScreenTest {
     }
 
     @Test
+    fun showVideoBeforeAnsweringIsOnByDefaultAndCanBeTurnedOff() {
+        launch()
+        rule.onNodeWithText("Show video before answering").assertIsDisplayed().assertIsOn()
+        rule.onNodeWithText("Show video before answering").performClick()
+        rule.waitForIdle()
+        assertEquals(false, settings.settings.value.showVideoBeforeAnswering)
+        rule.onNodeWithText("Show video before answering").assertIsOff()
+    }
+
+    @Test
     fun findByEmailIsOffByDefaultAndThereIsNoUsernameSwitch() {
         launch()
         rule.onNodeWithText("By email").assertIsDisplayed().assertIsOff()

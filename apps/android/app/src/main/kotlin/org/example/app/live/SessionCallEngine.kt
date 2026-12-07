@@ -40,4 +40,5 @@ class SessionCallEngine(scope: CoroutineScope) : CallEngine {
     override fun setVideo(on: Boolean) { current?.setVideo(on) }
     override fun setNetwork(type: NetworkType) { current?.setNetwork(type) }
     override fun reset() { current?.reset() }
+    override fun setPreviewVisible(visible: Boolean) { current?.setPreviewVisible(visible) }
 }
