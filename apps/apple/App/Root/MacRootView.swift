@@ -169,13 +169,15 @@ struct MacRootView: View {
             open(.chat(id: id))
             model.openChatID = nil
         }
-        .overlay(alignment: .top) {
+        .overlay(alignment: .topTrailing) {
             if let caller = model.incomingCaller {
                 IncomingCallBanner(name: caller.displayName, colorKey: caller.id,
                                    accept: { model.macRinger?.answerFromBanner() },
                                    decline: { model.macRinger?.declineFromBanner() })
-                    .padding(.top, 10)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    // Below the window's top bar, so the card never covers the chat header or its buttons.
+                    .padding(.top, 64)
+                    .padding(.trailing, 20)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .animation(.default, value: model.incomingCaller)
@@ -479,23 +481,50 @@ private struct IncomingCallBanner: View {
     let decline: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            Avatar(name: name, colorKey: colorKey, size: 36)
-            VStack(alignment: .leading) {
-                Text(name).font(.headline)
-                Text("Incoming call").font(.caption).foregroundStyle(.secondary)
+        VStack(spacing: 16) {
+            Avatar(name: name, colorKey: colorKey, size: 72)
+            VStack(spacing: 2) {
+                Text(name).font(.title3.weight(.semibold)).lineLimit(1)
+                Text("Incoming call").font(.subheadline).foregroundStyle(.secondary)
             }
-            Spacer()
-            Button("Decline", role: .destructive, action: decline)
-                .accessibilityIdentifier("mac.incoming.decline")
-            Button("Accept", action: accept)
-                .buttonStyle(.borderedProminent)
-                .tint(.green)
-                .accessibilityIdentifier("mac.incoming.accept")
+            HStack(spacing: 40) {
+                IncomingCallButton(title: "Decline", symbol: "phone.down.fill", tint: .red,
+                                   identifier: "mac.incoming.decline", action: decline)
+                IncomingCallButton(title: "Accept", symbol: "phone.fill", tint: .green,
+                                   identifier: "mac.incoming.accept", action: accept)
+            }
         }
-        .padding(12)
-        .frame(width: 380)
-        .glassBackground(in: RoundedRectangle(cornerRadius: 18))
+        .padding(.horizontal, 28)
+        .padding(.vertical, 22)
+        .frame(width: 264)
+        .glassBackground(in: RoundedRectangle(cornerRadius: 24))
+        .shadow(color: .black.opacity(0.25), radius: 18, y: 6)
+    }
+}
+
+/// A round answer or decline button with its name underneath.
+private struct IncomingCallButton: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let tint: Color
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.title2)
+                    .foregroundStyle(.white)
+                    .frame(width: 52, height: 52)
+                    .background(tint, in: Circle())
+                Text(title).font(.caption).foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .accessibilityIdentifier(identifier)
     }
 }
 
