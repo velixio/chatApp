@@ -144,6 +144,9 @@ final class DeviceMetricsRecorder {
                     try await client.postDeviceDiagnostics(body: body)
                     self.queue.sent(batch)
                     self.queue.uploadSucceeded(at: Date())
+                } catch let error as ServerError where error.status == 400 || error.status == 413 {
+                    // The server rejected this batch for good; retrying would loop forever, so drop it.
+                    self.queue.sent(batch)
                 } catch {
                     self.queue.uploadFailed(at: Date())
                     break
