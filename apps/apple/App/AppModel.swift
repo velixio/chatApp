@@ -804,6 +804,11 @@ final class AppModel {
     /// iPhone: the socket runs only while the app is active. Mac: whenever the app runs.
     func scenePhaseChanged(_ phase: ScenePhase) {
         peopleScenePhase(phase)
+        switch phase {
+        case .active: metrics()?.enteredForeground()
+        case .background: metrics()?.enteredBackground()
+        default: break
+        }
         sceneActive = phase == .active
         pushPreviewAvailability()
         #if os(iOS)
@@ -825,6 +830,14 @@ final class AppModel {
         default: break
         }
         #endif
+    }
+
+    /// Device health metrics: sample and upload decisions are in AppCore `DeviceMetrics`. Off with sample data.
+    @ObservationIgnored private var deviceMetrics: DeviceMetricsRecorder?
+    private func metrics() -> DeviceMetricsRecorder? {
+        guard !isSampleData else { return nil }
+        if deviceMetrics == nil { deviceMetrics = DeviceMetricsRecorder(client: { [weak self] in self?.live?.client }) }
+        return deviceMetrics
     }
 
     /// The incoming call screen or banner appeared or went away.
@@ -967,6 +980,13 @@ final class AppModel {
         engine.onPreview = { [weak self] on in self?.incomingPreview = on }
         engine.onChange = { [weak self] state in self?.callStateChanged(state) }
         engine.onStats = { [weak self] stats in self?.callStats = stats }
+        engine.onMetrics = { [weak self] event, video in
+            switch event {
+            case .start: self?.metrics()?.call(.start, video: video)
+            case .end: self?.metrics()?.call(.end, video: video)
+            case .video: self?.metrics()?.callVideoChanged(video)
+            }
+        }
         engine.onHistory = { [weak self] in self?.revision += 1 }
         #if os(iOS)
         engine.callKit = callKit
