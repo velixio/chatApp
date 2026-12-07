@@ -14,6 +14,7 @@ import (
 type Module struct {
 	d           core.Deps
 	lookups     *ratelimit.Limiter // 60 per hour per account
+	profiles    *ratelimit.Limiter // 60 per hour per account
 	discovers   *ratelimit.Limiter // 20 per day per account
 	reportLimit *ratelimit.Limiter // 20 per day per account
 }
@@ -25,6 +26,7 @@ func New(d core.Deps) *Module {
 	return &Module{
 		d:           d,
 		lookups:     ratelimit.New(60, time.Hour, d.Now),
+		profiles:    ratelimit.New(60, time.Hour, d.Now),
 		discovers:   ratelimit.New(20, 24*time.Hour, d.Now),
 		reportLimit: ratelimit.New(20, 24*time.Hour, d.Now),
 	}

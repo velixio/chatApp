@@ -20,12 +20,43 @@ func accountKey(r *http.Request) string { return httpx.PrincipalFrom(r.Context()
 
 func (m *Module) lookupRoutes(r *httpx.Router) {
 	r.Authed("GET /v1/users/{username}", httpx.Limited(m.lookups, accountKey, m.lookupUser))
+	r.Authed("GET /v1/accounts/{accountID}/profile", httpx.Limited(m.profiles, accountKey, m.accountProfile))
 	r.Authed("POST /v1/discover/email", httpx.Limited(m.discovers, accountKey, m.discoverEmail))
 	r.Authed("PATCH /v1/me/settings", m.patchSettings)
 }
 
 func (m *Module) lookupUser(w http.ResponseWriter, r *http.Request) error {
 	return m.respond(w, r, "username = $1", r.PathValue("username"))
+}
+
+// accountProfile returns the profile of an account the caller already shares
+// a conversation with, or the caller's own. Every other case, including a
+// malformed ID and a block in either direction, is the same not_found as an
+// unknown account, so the endpoint cannot probe for accounts.
+func (m *Module) accountProfile(w http.ResponseWriter, r *http.Request) error {
+	id := r.PathValue("accountID")
+	if !validUUID(id) {
+		return httpx.Err("not_found", "no such user")
+	}
+	var u userInfo
+	err := m.d.DB.QueryRow(r.Context(),
+		`select a.id, a.username, a.display_name from accounts a
+		 where a.id = $2
+		   and (a.id = $1 or (
+		     exists (select 1 from conversation_accounts x
+		             join conversation_accounts y on y.conversation_id = x.conversation_id
+		             where x.account_id = $1 and y.account_id = $2)
+		     and not exists (select 1 from blocks b
+		             where (b.blocker = $1 and b.blocked = $2) or (b.blocker = $2 and b.blocked = $1))))`,
+		accountKey(r), id).Scan(&u.AccountID, &u.Username, &u.DisplayName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpx.Err("not_found", "no such user")
+	}
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, u)
+	return nil
 }
 
 func (m *Module) discoverEmail(w http.ResponseWriter, r *http.Request) error {
