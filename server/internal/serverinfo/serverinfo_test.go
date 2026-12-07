@@ -26,7 +26,9 @@ import (
 func serve(t *testing.T, opts ...func(*core.Deps)) *testkit.Client {
 	t.Helper()
 	d, _ := testkit.NewDeps(t, opts...)
-	return testkit.Serve(t, d, serverinfo.New(d))
+	m := serverinfo.New(d)
+	m.SetReleaseResolver(nil) // never reach the real GitHub API from tests
+	return testkit.Serve(t, d, m)
 }
 
 func decode(t *testing.T, s string) map[string]any {
