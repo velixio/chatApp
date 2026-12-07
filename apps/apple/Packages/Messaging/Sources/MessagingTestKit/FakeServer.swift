@@ -47,9 +47,12 @@ public actor FakeServer {
     private var requestLog: [String] = []
     /// Accounts whose profile endpoint answers 404, as the real server does when it is not allowed.
     private var profileHidden: Set<String> = []
+    /// The server-visible photo `PUT /v1/me/photo` stored for the account (nil when none).
+    public func accountPhoto(of account: String) -> Data? { accountPhotos[account] }
     public func hideProfile(_ id: String) { profileHidden.insert(id) }
     private var requestFailures: [(prefix: String, count: Int, status: Int)] = []
     private var attachments: [String: Data] = [:]
+    private var accountPhotos: [String: Data] = [:]
     private var receivedEvents: Set<String> = []               // "conv|seq|recipientAccount": one delivered item each
     private var clientIDs: [String: String] = [:]               // "conv|seq" -> the sender's clientMsgID
     private var messageSeqs: [String: Int64] = [:]              // "device|conv|clientMsgID" -> seq
@@ -254,6 +257,11 @@ public actor FakeServer {
         case "POST /inbox/ack": return ack(me, body)
         case "POST /inbox/received": return received(me, body)
         case "GET /users/{}": return user(id)
+        case "PUT /me/photo":
+            guard body.starts(with: [0xFF, 0xD8, 0xFF]), body.count <= 24_576 else { return failure(400, "bad_request") }
+            accountPhotos[accountID] = body
+            return noContent()
+        case "DELETE /me/photo": accountPhotos[accountID] = nil; return noContent()
         case "GET /me":
             guard let a = accounts[accountID] else { return failure(404, "not_found") }
             return json(200, MeOut(accountID: accountID, username: a.username, email: "", displayName: a.displayName, findByEmail: false))

@@ -103,6 +103,9 @@ struct ProfilePhotoSection: View {
                 .disabled(working)
                 .accessibilityIdentifier("profile.photo.remove")
             }
+            Text("Your profile photo is visible to the server operator.")
+                .font(.footnote).foregroundStyle(.secondary)
+                .accessibilityIdentifier("profile.photo.serverNote")
             if failed {
                 Text("Couldn't use that photo. Try another.")
                     .font(.footnote).foregroundStyle(.red)

@@ -25,4 +25,16 @@ extension ServerClient {
     public func deleteProfileAttachment() async throws(ServerError) {
         try await requestNoContent("DELETE", "/v1/attachments/profile", auth: .session)
     }
+
+    /// Uploads the account's small profile photo (the same JPEG the profile message carries) for the server operator to
+    /// see. Not encrypted. Replaces an earlier one.
+    public func uploadAccountPhoto(_ jpeg: Data) async throws(ServerError) {
+        _ = try await requestRaw("PUT", "/v1/me/photo", body: jpeg, contentType: "image/jpeg",
+                                 headers: ["Content-Length": String(jpeg.count)], auth: .session)
+    }
+
+    /// Removes the server-visible profile photo. Also succeeds when there was none.
+    public func deleteAccountPhoto() async throws(ServerError) {
+        try await requestNoContent("DELETE", "/v1/me/photo", auth: .session)
+    }
 }

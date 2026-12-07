@@ -11,6 +11,9 @@ enum OwnProfile {
     static let nameKey = "profile.name"
     static let photoKey = "profile.photo"
     static let publishedPhotoKey = "profile.photo.published"
+    /// The profile version whose small photo this device uploaded for the server operator (`PUT /v1/me/photo`);
+    /// "0" = the server copy was deleted; absent = never uploaded.
+    static let uploadedPhotoKey = "profile.photo.uploaded"
     static let sentPrefix = "profile.sent:"
     /// The full-size copy of the own photo (JSON `FullPhotoRef`; empty = none).
     static let fullKey = "profile.full"

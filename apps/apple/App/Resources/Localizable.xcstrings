@@ -4845,6 +4845,17 @@
         }
       }
     },
+    "Your profile photo is visible to the server operator." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your profile photo is visible to the server operator."
+          }
+        }
+      }
+    },
     "Your profile photo" : {
       "extractionState" : "manual",
       "localizations" : {
