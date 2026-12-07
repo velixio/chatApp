@@ -497,12 +497,6 @@ fun ChatScreen(
                 // The search field is the only input while searching.
             } else if (state.chat?.readOnly == true) {
                 GroupReadOnlyBar()
-            } else if (state.isRequest) {
-                RequestBar(
-                    onAccept = onAccept,
-                    onBlock = { viewModel.blockTarget()?.let(onBlock) ?: run { blockError = true } },
-                    onReport = onReport,
-                )
             } else {
                 Composer(
                     enabled = !state.sendingPaused,
@@ -549,8 +543,17 @@ fun ChatScreen(
             }
         },
     ) { padding ->
+        Column(Modifier.padding(padding)) {
+        // A first message from someone who is not a contact is an ordinary chat; this bar stays until it is accepted.
+        if (state.isRequest && state.chat?.readOnly != true) {
+            RequestBar(
+                onAccept = onAccept,
+                onBlock = { viewModel.blockTarget()?.let(onBlock) ?: run { blockError = true } },
+                onReport = onReport,
+            )
+        }
         Box(
-            Modifier.padding(padding).onGloballyPositioned { c ->
+            Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { c ->
                 val r = c.boundsInWindow()
                 listBounds = androidx.compose.ui.unit.IntRect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
             },
@@ -635,7 +638,8 @@ fun ChatScreen(
             val lastUnseen = remember { intArrayOf(0) }
             if (unseen > 0) lastUnseen[0] = unseen
             val label = if (unseen > 0) stringResource(R.string.chat_scroll_to_newest_count, unseen) else stringResource(R.string.chat_scroll_to_newest)
-            AnimatedVisibility(
+            // Inside the Column the bare name would pick ColumnScope.AnimatedVisibility, which this Box may not call.
+            androidx.compose.animation.AnimatedVisibility(
                 visible = !atBottom,
                 modifier = Modifier.align(Alignment.BottomEnd),
                 enter = Motion.popIn(reduce), exit = Motion.popOut(reduce),
@@ -649,7 +653,7 @@ fun ChatScreen(
                 ) {
                     BadgedBox(
                         badge = {
-                            AnimatedVisibility(visible = unseen > 0, enter = Motion.popIn(reduce), exit = Motion.popOut(reduce)) {
+                            androidx.compose.animation.AnimatedVisibility(visible = unseen > 0, enter = Motion.popIn(reduce), exit = Motion.popOut(reduce)) {
                                 Badge(containerColor = MaterialTheme.colorScheme.primary) {
                                     AnimatedContent(
                                         targetState = lastUnseen[0],
@@ -675,6 +679,7 @@ fun ChatScreen(
                 { index -> (rowsRef.getOrNull(index - (if (typingRow) 1 else 0)) as? org.example.app.core.chats.ChatRow.DateRow)?.day },
                 Modifier.align(Alignment.TopCenter),
             )
+        }
         }
         if (blockError) {
             androidx.compose.material3.AlertDialog(

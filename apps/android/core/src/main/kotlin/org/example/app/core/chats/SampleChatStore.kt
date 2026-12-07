@@ -250,7 +250,7 @@ class SampleChatStore(
         val message = Message(makeId(), from.id, clock(), content, DeliveryStatus.Delivered, null, emptyList())
         val chatId = chatIdCreatingRequestIfNeeded(from)
         append(message, chatId)
-        // Request chats keep their count too, so accepting shows the unseen messages; the lists leave requests out.
+        // Request chats keep their count too, so accepting shows the unseen messages; the chat list shows them like any chat.
         change(chatId) { it.copy(unreadCount = it.unreadCount + 1) }
     }
 
@@ -474,7 +474,7 @@ class SampleChatStore(
     }
 
     private fun publish() {
-        _chats.value = ChatListOrder.sorted(allChats.filterNot { it.isRequest })
+        _chats.value = ChatListOrder.sorted(allChats)
         _muted.value = allChats.filter { it.muted }.map { it.id }.toSet()
         _requests.value = allChats.filter { it.isRequest }
     }

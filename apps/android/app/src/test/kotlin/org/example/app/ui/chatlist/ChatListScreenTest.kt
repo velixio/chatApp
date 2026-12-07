@@ -41,7 +41,7 @@ class ChatListScreenTest {
     private fun launch(store: SampleChatStore, network: NetworkType = NetworkType.Wifi, status: org.example.app.core.account.ConnectionStatus = org.example.app.core.account.ConnectionStatus.Connected) {
         val vm = ChatListViewModel(store, server, kotlinx.coroutines.flow.MutableStateFlow(org.example.app.core.settings.UserSettings()), network, kotlinx.coroutines.flow.MutableStateFlow(status))
         rule.setContent {
-            AppTheme { ChatListScreen(vm, onOpenChat = { opened += it }, onOpenRequests = {}, onNewChat = {}, onSearch = {}) }
+            AppTheme { ChatListScreen(vm, onOpenChat = { opened += it }, onNewChat = {}, onSearch = {}) }
         }
     }
 
@@ -72,35 +72,26 @@ class ChatListScreenTest {
     }
 
     @Test
-    fun requestsRowSitsAtTopWithCount() {
-        launch(store())
-        val row = rule.onNodeWithText("Message requests · 1")
-        row.assertIsDisplayed()
-        val rowTop = row.getUnclippedBoundsInRoot().top
-        val firstChatTop = rule.onNodeWithText("Riya").getUnclippedBoundsInRoot().top
-        assertTrue(rowTop < firstChatTop, "requests row must be above the first chat")
+    fun aRequestChatIsAnOrdinaryRowAndThereIsNoRequestsRow() {
+        val s = store()
+        launch(s)
+        assertTrue(s.chat("chat-stranger1")!!.isRequest)
+        rule.onNodeWithText("Unknown Caller").assertIsDisplayed()
+        rule.onNodeWithText("Message requests", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Unknown Caller").performClick()
+        assertEquals(listOf("chat-stranger1"), opened)
     }
 
     @Test
-    fun requestsNeverCountAsUnread() {
+    fun aStrangersNewMessageCountsAsUnreadAndShowsInTheUnreadFolder() {
         val s = store()
         launch(s)
         s.receive(MessageContent.Text("hello"), Contact("new1", "New Person", "new1"))
         rule.waitForIdle()
-        rule.onNodeWithText("Message requests · 2").assertIsDisplayed()
-        // Only Riya has unread messages among chats; the request chats are not counted.
-        rule.onNodeWithText("Unread 1").assertIsDisplayed()
-        rule.onNodeWithText("New Person").assertDoesNotExist()
-    }
-
-    @Test
-    fun requestsRowHiddenWhenThereAreNone() {
-        val s = store()
-        launch(s)
-        s.accept("chat-stranger1")
-        rule.waitForIdle()
-        rule.onNodeWithText("Message requests · 1").assertDoesNotExist()
-        rule.onNodeWithText("Unknown Caller").assertIsDisplayed()
+        rule.onNodeWithText("New Person").assertIsDisplayed()
+        rule.onNodeWithText("Unread 2").performClick()
+        rule.onNodeWithText("New Person").assertIsDisplayed()
+        rule.onNodeWithText("Riya").assertIsDisplayed()
     }
 
     @Test

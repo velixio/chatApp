@@ -418,7 +418,7 @@ class LiveChatStore(
             chat.copy(draft = drafts[record.id], pinnedAt = pinnedAt, group = groupInfoOf(record))
         }
         // Pinned chats first (the newest pin on top); the rest keep their activity order.
-        val (pinnedChats, otherChats) = built.filter { !it.isRequest }.partition { it.pinnedAt != null }
+        val (pinnedChats, otherChats) = built.partition { it.pinnedAt != null }
         _chats.value = pinnedChats.sortedWith(compareByDescending<Chat> { it.pinnedAt }.thenBy { it.id }) + otherChats
         _muted.value = records.filter { it.muted }.map { it.id }.toSet()
         _requests.value = built.filter { it.isRequest }

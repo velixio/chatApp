@@ -6,19 +6,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,7 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -70,12 +70,24 @@ internal fun UnreadLine(modifier: Modifier = Modifier) {
 @Composable
 internal fun RequestBar(onAccept: () -> Unit, onBlock: () -> Unit, onReport: () -> Unit, modifier: Modifier = Modifier) {
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
-    Column(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.chat_request_explainer), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = onAccept, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.chat_request_accept)) }
-            OutlinedButton(onClick = { confirm = "block" }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.chat_request_block)) }
-            OutlinedButton(onClick = { confirm = "report" }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.chat_request_report)) }
+    val addLabel = stringResource(R.string.request_add_label)
+    val blockLabel = stringResource(R.string.request_block_label)
+    val reportLabel = stringResource(R.string.request_report_label)
+    Surface(modifier.fillMaxWidth().testTag("request.bar"), color = MaterialTheme.colorScheme.surfaceVariant) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.request_not_in_contacts), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onAccept, modifier = Modifier.testTag("request.add").semantics { contentDescription = addLabel }) {
+                Text(stringResource(R.string.chat_request_accept))
+            }
+            TextButton(onClick = { confirm = "block" }, modifier = Modifier.testTag("request.block").semantics { contentDescription = blockLabel }) {
+                Text(stringResource(R.string.chat_request_block))
+            }
+            TextButton(onClick = { confirm = "report" }, modifier = Modifier.testTag("request.report").semantics { contentDescription = reportLabel }) {
+                Text(stringResource(R.string.chat_request_report))
+            }
         }
     }
     when (confirm) {

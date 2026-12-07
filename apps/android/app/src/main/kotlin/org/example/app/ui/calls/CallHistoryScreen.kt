@@ -53,7 +53,7 @@ import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import org.example.app.R
 import org.example.app.core.chats.CallSummary
@@ -83,8 +83,8 @@ class CallHistoryViewModel(private val store: ChatStore) : ViewModel() {
 
     /** Calls recorded in chats and message requests, newest first. */
     val records: StateFlow<List<CallRecord>> =
-        combine(store.chats, store.requests) { chats, requests -> read(chats + requests) }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, read(store.chats.value + store.requests.value))
+        store.chats.map { read(it) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, read(store.chats.value))
 
     fun setMissedOnly(value: Boolean) { _missedOnly.value = value }
 

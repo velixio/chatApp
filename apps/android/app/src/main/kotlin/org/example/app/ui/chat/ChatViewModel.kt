@@ -173,9 +173,15 @@ class ChatViewModel(
         if (clean.isEmpty() || state.value.sendingPaused) return false
         // A reply to a message that is gone or deleted would show a dead quote; send it as a plain message.
         val target = replyTo?.takeIf { id -> current(id)?.let { MessageActions.stillApplies(MessageAction.Reply, it, mine(it)) } == true }
+        acceptIfRequest()
         store.send(MessageContent.Text(clean, preview?.let { LinkPreviewRule.cardFor(clean, it) }), chatId, target)
         signals?.messageSent(chatId)
         return true
+    }
+
+    /** Writing in a message request accepts it, the same as the Add button. */
+    private fun acceptIfRequest() {
+        if (store.chat(chatId)?.isRequest == true) store.accept(chatId)
     }
 
     fun setVisible(on: Boolean) { visible.value = on }
@@ -297,6 +303,7 @@ class ChatViewModel(
     fun sendPoll(question: String, optionTexts: List<String>, multi: Boolean): Boolean {
         val (q, options) = PollRules.build(question, optionTexts) ?: return false
         if (state.value.sendingPaused) return false
+        acceptIfRequest()
         store.sendPoll(q, options, multi, chatId)
         signals?.messageSent(chatId)
         return true
@@ -469,7 +476,7 @@ class ChatViewModel(
     fun download(messageId: String) = store.download(messageId, chatId)
 
     /** Sends a picked, photographed or recorded file; [path] is a file the sender can read, or a `content:` URI for a photo. */
-    fun sendAttachment(path: String, kind: MediaKind) = store.sendAttachment(path, kind, chatId)
+    fun sendAttachment(path: String, kind: MediaKind) { acceptIfRequest(); store.sendAttachment(path, kind, chatId) }
 
     /**
      * Send on the preview: the items in order with the trimmed caption as a text message after the first, or the refusal
@@ -477,7 +484,7 @@ class ChatViewModel(
      */
     fun sendPicked(items: List<Picked>, caption: String): SendPlan.Result {
         val result = SendPlan.plan(items, TextLimit.truncate(caption), store.attachmentLimitBytes)
-        if (result is SendPlan.Result.Ok && !state.value.sendingPaused) store.sendBatch(result.sends, chatId)
+        if (result is SendPlan.Result.Ok && !state.value.sendingPaused) { acceptIfRequest(); store.sendBatch(result.sends, chatId) }
         return result
     }
 

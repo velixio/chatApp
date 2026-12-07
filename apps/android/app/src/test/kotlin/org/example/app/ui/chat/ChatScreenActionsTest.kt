@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
@@ -470,13 +471,15 @@ class ChatScreenActionsTest {
     // Requests, links, drafts, forward
 
     @Test
-    fun aMessageRequestShowsAcceptBlockReportInPlaceOfTheComposer() {
+    fun aMessageRequestShowsAddBlockReportAboveTheMessagesAndKeepsTheComposer() {
         val store = sampleWith(listOf(m(1)), isRequest = true)
         launch(store)
-        rule.onNodeWithText("Message").assertDoesNotExist()
-        rule.onNodeWithText("Block").assertIsDisplayed()
-        rule.onNodeWithText("Report").assertIsDisplayed()
-        rule.onNodeWithText("Accept").performClick()
+        rule.onNodeWithText("Message").assertIsDisplayed()
+        rule.onNodeWithTag("request.bar").assertIsDisplayed()
+        rule.onNodeWithText("Not in your contacts").assertIsDisplayed()
+        rule.onNodeWithTag("request.block").assertIsDisplayed()
+        rule.onNodeWithTag("request.report").assertIsDisplayed()
+        rule.onNodeWithTag("request.add").performClick()
         assertEquals(1, accepts)
         assertEquals(0, blocks + reports)
     }
@@ -527,9 +530,9 @@ class ChatScreenActionsTest {
     }
 
     @Test
-    fun theRequestBarExplainsWhoThisIsAndWhatReportDoes() {
+    fun theRequestBarSaysWhoThisIsAndReportExplainsWhatItDoes() {
         launch(sampleWith(listOf(m(1)), isRequest = true))
-        rule.onNodeWithText("Not in your contacts. Calls won't ring until you accept.").assertIsDisplayed()
+        rule.onNodeWithText("Not in your contacts").assertIsDisplayed()
         rule.onNodeWithText("Report").performClick()
         rule.onNodeWithText("The last 10 messages go to the server admin.").assertIsDisplayed()
     }
@@ -543,6 +546,6 @@ class ChatScreenActionsTest {
         rule.onAllNodes(hasText("Block"))[1].performClick()
         rule.onNodeWithText("Server problem. Try again later.").assertIsDisplayed()
         assertEquals(0, blocks)
-        rule.onNodeWithText("Accept").assertIsDisplayed()
+        rule.onNodeWithTag("request.add").assertIsDisplayed()
     }
 }

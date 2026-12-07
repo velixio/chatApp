@@ -50,7 +50,7 @@ class ChatListActionsScreenTest {
     private fun launchList() {
         val vm = viewModel()
         rule.setContent {
-            AppTheme { ChatListScreen(vm, onOpenChat = {}, onOpenRequests = {}, onNewChat = {}, onSearch = {}, onOpenArchive = { archiveOpened += 1 }) }
+            AppTheme { ChatListScreen(vm, onOpenChat = {}, onNewChat = {}, onSearch = {}, onOpenArchive = { archiveOpened += 1 }) }
         }
     }
 
