@@ -59,6 +59,7 @@ struct NewGroupView: View {
                 }
             }
         }
+        .macSheetSize()
     }
 }
 
