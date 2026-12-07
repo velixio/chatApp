@@ -33,9 +33,11 @@ jobs:
         run: cargo test --locked
 
   apple:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
+      - name: Select Xcode 27.2 (iOS 27 SDK; App Store uploads need it from April 2027)
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

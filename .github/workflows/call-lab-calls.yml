@@ -35,13 +35,15 @@ jobs:
   calls:
     # The schedule has no inputs, so it runs the weekly calls.
     if: inputs.matrix != 'build'
-    runs-on: macos-26
+    runs-on: xcode-27
     # estimates: 12 calls of LAB_SECONDS (~5.2 minutes each with connect and teardown, ~63 minutes)
     # plus ~10 minutes of build and setup do not fit 60; the call length is kept, the timeout raised.
     timeout-minutes: ${{ inputs.matrix == 'estimates' && 90 || 60 }}
     env:
       LAB_SECONDS: '300'
     steps:
+      - name: Select Xcode 27.2 (iOS 27 SDK; App Store uploads need it from April 2027)
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - uses: actions/checkout@v4
 
       - name: Tests for the CI tools
@@ -142,9 +144,11 @@ jobs:
 
   build:
     if: inputs.matrix == 'build'
-    runs-on: macos-26
+    runs-on: xcode-27
     needs: kit
     steps:
+      - name: Select Xcode 27.2 (iOS 27 SDK; App Store uploads need it from April 2027)
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - uses: actions/checkout@v4
       # rnnoise_data.c (78 MB) is not committed. Same pinned, checksummed fetch as apple.yml uses for
       # CallMedia; RNNoiseLab vendors the same model (see Packages/RNNoiseLab/VENDOR.md).

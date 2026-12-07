@@ -32,11 +32,13 @@ jobs:
        (github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_repository.full_name == github.repository &&
         startsWith(github.event.workflow_run.head_branch, 'v')))
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 90
     # Holds the App Store Connect secrets; restrict it to `main` in repository settings.
     environment: app-store-connect
     steps:
+      - name: Select Xcode 27.2 (iOS 27 SDK; App Store uploads need it from April 2027)
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

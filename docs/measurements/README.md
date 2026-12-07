@@ -93,7 +93,7 @@ Capture note: the phone's single port is taken by the headset adapter, so the Ma
 
 ## CI, simulated
 
-Workflow `.github/workflows/call-lab-calls.yml` (job `calls`, one `macos-26` runner, weekly on Monday 03:00 UTC and by hand, never on push) places test calls between two simulated clients. Its results are labelled **CI, simulated**. They are not device results: they never go into the L10 tables, GOAL.md's mode table or `DataMode.estimatedMBPer10Minutes` unless the owner says so. L10 stays the release gate.
+Workflow `.github/workflows/call-lab-calls.yml` (job `calls`, one `xcode-27` runner, weekly on Monday 03:00 UTC and by hand, never on push) places test calls between two simulated clients. Its results are labelled **CI, simulated**. They are not device results: they never go into the L10 tables, GOAL.md's mode table or `DataMode.estimatedMBPer10Minutes` unless the owner says so. L10 stays the release gate.
 
 How a run works (`tools/call-lab/ci/run_calls.sh`):
 

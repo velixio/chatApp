@@ -153,9 +153,11 @@ jobs:
   packages-macos:
     needs: changes
     if: needs.changes.outputs.localstore == 'true' || needs.changes.outputs.messaging == 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
+      - name: Select Xcode 27.2 (iOS 27 SDK; App Store uploads need it from April 2027)
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -188,9 +190,11 @@ jobs:
   callmedia:
     needs: changes
     if: needs.changes.outputs.callmedia == 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
+      - name: Select Xcode 27.2 (iOS 27 SDK; App Store uploads need it from April 2027)
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -221,9 +225,11 @@ jobs:
   serverkit-ios:
     needs: changes
     if: needs.changes.outputs.serverkit == 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
+      - name: Select Xcode 27.2 (iOS 27 SDK; App Store uploads need it from April 2027)
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -252,9 +258,11 @@ jobs:
   e2e:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
+      - name: Select Xcode 27.2 (iOS 27 SDK; App Store uploads need it from April 2027)
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -287,13 +295,15 @@ jobs:
   ios:
     needs: changes
     if: needs.changes.outputs.app == 'true' && (github.ref == 'refs/heads/main' || github.event_name != 'push')
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
     steps:
+      - name: Select Xcode 27.2 (iOS 27 SDK; App Store uploads need it from April 2027)
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -321,9 +331,11 @@ jobs:
   macos:
     needs: changes
     if: needs.changes.outputs.app == 'true' && (github.ref == 'refs/heads/main' || github.event_name != 'push')
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
+      - name: Select Xcode 27.2 (iOS 27 SDK; App Store uploads need it from April 2027)
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

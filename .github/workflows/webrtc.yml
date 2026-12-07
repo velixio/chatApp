@@ -71,7 +71,7 @@ jobs:
   build:
     needs: probe
     if: needs.probe.outputs.slices != '[]'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 350
     strategy:
       fail-fast: false
@@ -80,6 +80,8 @@ jobs:
     env:
       WORK: /Users/runner/webrtc-work
     steps:
+      - name: Select Xcode 27.2 (iOS 27 SDK; App Store uploads need it from April 2027)
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - uses: actions/checkout@v4
       - name: Free disk space
         run: |
@@ -131,9 +133,11 @@ jobs:
   package:
     needs: [probe, build]
     if: ${{ !cancelled() && needs.probe.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.build.result) && needs.probe.outputs.full == 'true' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
+      - name: Select Xcode 27.2 (iOS 27 SDK; App Store uploads need it from April 2027)
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - uses: actions/checkout@v4
       - name: Download slices from earlier runs
         if: needs.probe.outputs.reuse != ''
@@ -173,9 +177,11 @@ jobs:
   smoke:
     needs: package
     if: ${{ !cancelled() && needs.package.result == 'success' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
+      - name: Select Xcode 27.2 (iOS 27 SDK; App Store uploads need it from April 2027)
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:

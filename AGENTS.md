@@ -15,7 +15,7 @@ Decisions in these documents were made by the project owner. Do not change them 
 - Use the exact names, signatures, strings, and values given in the plan and the design.
 - Code is written on Linux. `AppCore` tests run locally: `cd apps/apple/Packages/AppCore && swift test`.
 - Server (Go, in `server/`) tests run locally and need Postgres: `cd server && TEST_DATABASE_URL='postgres:///postgres?host=/var/run/postgresql' go test ./...`. CI runs them in `.github/workflows/server.yml`.
-- iPhone and Mac builds and UI tests run in GitHub Actions on `macos-26` runners. Push, then check with `gh run watch` and `gh run view --log-failed`. Never claim an app task passes without a green run.
+- iPhone and Mac builds and UI tests run in GitHub Actions on `xcode-27` runners (macOS 27, Xcode 27.2 selected in each job; the iOS 27 SDK is required for App Store uploads from April 2027). Push, then check with `gh run watch` and `gh run view --log-failed`. Never claim an app task passes without a green run.
 
 ## Rules
 - **Commits:** plain messages, no `Co-Authored-By` or other AI attribution trailers.
