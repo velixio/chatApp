@@ -43,7 +43,7 @@ class PeerProfileFillTest {
         assertEquals(1, social.asked)
         assertEquals("eve", st.contact("acc-eve")?.username)
         assertEquals("Eve Adams", st.contact("acc-eve")?.displayName)
-        assertEquals("Eve Adams", st.chat("acc-eve")?.let { st.contact(it.contactId)?.displayName })
+        assertEquals("Eve Adams", st.chat("acc-eve")?.contactId?.let { st.contact(it)?.displayName })
     }
 
     @Test fun aNotFoundAnswerLeavesTheRowAndIsNotAskedAgain() = runTest {
