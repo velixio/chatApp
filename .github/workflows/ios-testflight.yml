@@ -78,6 +78,11 @@ jobs:
           fi
 
       - name: Build the MLS engine
+        if: hashFiles('.github/actions/apple-mls-engine/action.yml') != ''
+        uses: ./.github/actions/apple-mls-engine
+
+      - name: Build the MLS engine for older tags
+        if: hashFiles('.github/actions/apple-mls-engine/action.yml') == ''
         working-directory: apps/apple/Packages/SecureMessaging
         run: scripts/build-mlsffi.sh
 
