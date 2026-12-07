@@ -283,12 +283,12 @@ public final class Repository: @unchecked Sendable {
         try db.query("SELECT \(convCols) FROM conversations WHERE group_id=?", [.blob(groupID)], row: convRow).first
     }
 
-    /// The active conversation created or joined most recently on this device (`created_at` is set locally and
-    /// never overwritten); ties go to the smallest server ID. After a contact's new device opens a new
+    /// The active conversation inserted most recently on this device (`rowid` is insertion order; the upsert is
+    /// `ON CONFLICT DO UPDATE`, so an update keeps it, and it does not depend on the wall clock). After a contact's new device opens a new
     /// conversation, the newest is the one that device is in.
     public func preferredConversation(chatID: String) throws -> ConversationRecord? {
         try db.query(
-            "SELECT \(convCols) FROM conversations WHERE chat_id=? AND active=1 ORDER BY created_at DESC, server_id LIMIT 1",
+            "SELECT \(convCols) FROM conversations WHERE chat_id=? AND active=1 ORDER BY rowid DESC LIMIT 1",
             [.text(chatID)], row: convRow).first
     }
 

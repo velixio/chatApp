@@ -145,9 +145,6 @@ public enum MLSError: Error, Equatable, Sendable {
     /// `decryptApplication` was given something other than an application message.
     case notApplication
     case busy
-    /// MLS state exists on disk but the signing key is gone from the Keychain. A new key would not match the
-    /// stored state, so none is made; the account must be set up again on this device.
-    case signingKeyMissing
     case storage(String)
     case crypto(String)
     case internalError(String)

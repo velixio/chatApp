@@ -397,6 +397,8 @@ public actor Outbox: ControlSender {
                     do {
                         try deps.repo.deactivateConversation(serverID: conversation.serverID)
                         conversation = try await conversations.preferredConversation(with: conversation.chatID)
+                        // The chat's safety number follows its preferred conversation, which just changed.
+                        _ = try? await Membership(deps: deps).update(conversation: conversation, db: deps.repo)
                     } catch { throw Self.isSuspended(error) ? OutboxError.suspended : OutboxError.retryable }
                 case "no_peer_device":
                     throw OutboxError.rejected(error.code)

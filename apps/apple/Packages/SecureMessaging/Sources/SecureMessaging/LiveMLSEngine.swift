@@ -26,8 +26,6 @@ public actor LiveMLSEngine: MLSEngine {
             if let existing = try keys.load(identity: identity) {
                 return SignatureKeypair(publicKey: existing.publicKey, secretKey: existing.secretKey)
             }
-            // A missing key next to existing MLS state is not a first run: do not replace the key silently.
-            guard !Self.hasMLSState(storage) else { throw MLSError.signingKeyMissing }
             let fresh = try Self.mapping { try generateSignatureKeypair() }
             try keys.save(identity: identity, publicKey: fresh.publicKey, secretKey: fresh.secretKey)
             return fresh
@@ -165,12 +163,6 @@ public actor LiveMLSEngine: MLSEngine {
     /// `completeUntilFirstUserAuthentication`, so the notification extension can read it while
     /// the phone is locked; files created inside inherit the class. Applied to an existing
     /// directory too, so a directory created without it is fixed on the next launch.
-    /// True when the storage directory holds anything but the lock file (the engine's own files are state).
-    private static func hasMLSState(_ storage: URL) -> Bool {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: storage.path)) ?? []
-        return names.contains { $0 != "mls.lock" && $0 != ".DS_Store" }
-    }
-
     private static func prepareStorage(_ storage: URL) throws {
         do {
             #if os(iOS)

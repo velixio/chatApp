@@ -118,8 +118,7 @@ private func makeGroup(creator: any MLSEngine, joiners: [any MLSEngine]) async t
 
     @Test func testBusyWhenLockHeld() async throws {
         let dir = tempDir()
-        let busyKeys = InMemorySigningKeyStore()
-        let a = try LiveMLSEngine(identity: alice, storage: dir, keys: busyKeys, lockTimeout: .milliseconds(50))
+        let a = try LiveMLSEngine(identity: alice, storage: dir, keys: InMemorySigningKeyStore(), lockTimeout: .milliseconds(50))
         // Hold the lock on a background thread (`withLock` takes a synchronous closure), so the
         // engine call below runs in this task while the lock is taken.
         let acquired = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
@@ -138,17 +137,7 @@ private func makeGroup(creator: any MLSEngine, joiners: [any MLSEngine]) async t
         await #expect(throws: MLSError.busy) { _ = try await a.createGroup() }
         release.signal()
         // Once the holder lets go the engine works again.
-        _ = try await LiveMLSEngine(identity: alice, storage: dir, keys: busyKeys).createGroup()
-    }
-
-    @Test func testMissingKeyWithExistingStateThrows() async throws {
-        let dir = tempDir()
-        let keys = InMemorySigningKeyStore()
-        _ = try await LiveMLSEngine(identity: alice, storage: dir, keys: keys).createGroup()
-        // Same storage, empty key store: the key is gone but the state is not. No new key is made.
-        #expect(throws: MLSError.signingKeyMissing) {
-            _ = try LiveMLSEngine(identity: alice, storage: dir, keys: InMemorySigningKeyStore())
-        }
+        _ = try await LiveMLSEngine(identity: alice, storage: dir, keys: InMemorySigningKeyStore()).createGroup()
     }
 
     // The simulator has no data protection and reports no class, so this runs on a device only

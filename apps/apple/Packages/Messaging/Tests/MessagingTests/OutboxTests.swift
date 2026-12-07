@@ -344,18 +344,20 @@ func makePair(serverMode: String, inner: String?, clock: TestClock = TestClock()
     @Test func noPeerDeviceRetiresTheConversationOnceThenFailsTheMessage() async throws {
         let p = try await makePair(serverMode: "e2ee", inner: "e2ee")
         let oldID = p.conversation.serverID
-        // A second, newer conversation for the same chat; every post is refused with no_peer_device.
+        // A second, newer conversation (its own group) for the same chat; every post is refused with no_peer_device.
+        let newerGroup = try await p.ana.deps.mls.createGroup()
         try p.repo.upsertConversation(ConversationRecord(
-            serverID: "zzz-newer", chatID: p.chatID, groupID: p.conversation.groupID, mode: "e2ee", innerMode: "e2ee",
+            serverID: "zzz-newer", chatID: p.chatID, groupID: newerGroup.raw, mode: "e2ee", innerMode: "e2ee",
             modeMismatch: false, epoch: 1, active: true, createdAt: p.clock.now.addingTimeInterval(10)))
         p.probe.reject(status: 409, code: "no_peer_device")
         let env = p.envelope("lost")
         try await p.outbox.enqueue(env, chatID: p.chatID)
         try await p.outbox.flush()
-        // The newest was tried first and retired; the old one was tried once and refused: failed, never sent.
+        // The newest was tried first and retired; the old one was then tried and refused (a second
+        // no_peer_device is final, nothing is retired): failed, never sent.
         #expect(try p.repo.message(id: env.id)?.status == "failed")
         #expect(try p.repo.conversation(serverID: "zzz-newer")?.active == false)
-        #expect(try p.repo.conversation(serverID: oldID)?.active == false)
+        #expect(try p.repo.conversation(serverID: oldID)?.active == true)
         #expect(p.messagePosts().count == 2)
     }
 
