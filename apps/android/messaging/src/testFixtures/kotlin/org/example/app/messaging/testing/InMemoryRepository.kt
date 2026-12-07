@@ -55,6 +55,8 @@ class InMemoryRepository : Repository {
         val pollVotes: MutableMap<Pair<String, String>, PollVoteRecord> = linkedMapOf(),
         /** Message id to chat id: the tombstones of messages deleted for me. */
         val hidden: MutableMap<String, String> = linkedMapOf(),
+        /** Conversation IDs in the order they were first inserted (the Room table's rowid order). */
+        val conversationOrder: MutableSet<String> = linkedSetOf(),
     ) {
         fun copy(): State = State(
             LinkedHashMap(contacts), LinkedHashMap(chats), LinkedHashMap(drafts), java.util.TreeMap(conversations), LinkedHashMap(members),
@@ -62,6 +64,7 @@ class InMemoryRepository : Repository {
             LinkedHashMap(outbox), java.util.TreeMap(raw), LinkedHashMap(processed), LinkedHashMap(folders),
             LinkedHashMap(folderChats), LinkedHashMap(blocked), ArrayList(calls), java.util.TreeMap(kv), LinkedHashMap(profiles),
             LinkedHashMap(groupMembers), LinkedHashMap(receipts), LinkedHashMap(pollVotes), LinkedHashMap(hidden),
+            LinkedHashSet(conversationOrder),
         )
     }
 
@@ -181,7 +184,7 @@ class InMemoryRepository : Repository {
         s.chats.remove(id)
         s.drafts.remove(id)
         val convs = s.conversations.values.filter { it.chatId == id }.map { it.serverId }
-        convs.forEach { s.conversations.remove(it); s.members.remove(it) }
+        convs.forEach { s.conversations.remove(it); s.conversationOrder.remove(it); s.members.remove(it) }
         val msgs = s.messages.values.filter { it.chatId == id }.map { it.id }.toSet()
         msgs.forEach { s.messages.remove(it) }
         s.reactions.keys.removeAll { it.first in msgs }
@@ -244,12 +247,16 @@ class InMemoryRepository : Repository {
         // Room's unique index on group_id.
         require(s.conversations.values.none { it.serverId != c.serverId && it.groupId.contentEquals(c.groupId) }) { "group_id" }
         s.conversations[c.serverId] = c
+        s.conversationOrder.add(c.serverId)   // a no-op when already present: an update keeps its place
     }
-    override fun deleteConversation(serverId: String) = tx { s.conversations.remove(serverId); s.members.remove(serverId); Unit }
+    override fun deleteConversation(serverId: String) = tx { s.conversations.remove(serverId); s.conversationOrder.remove(serverId); s.members.remove(serverId); Unit }
     override fun conversations(chatId: String) = tx { s.conversations.values.filter { it.chatId == chatId } }
     override fun conversation(serverId: String) = tx { s.conversations[serverId] }
     override fun conversationByGroup(groupId: ByteArray) = tx { s.conversations.values.firstOrNull { it.groupId.contentEquals(groupId) } }
-    override fun preferredConversation(chatId: String) = tx { s.conversations.values.filter { it.chatId == chatId && it.active }.sortedWith(compareByDescending<ConversationRecord> { it.createdAt }.thenBy { it.serverId }).firstOrNull() }
+    override fun preferredConversation(chatId: String) = tx {
+        s.conversationOrder.reversed().firstNotNullOfOrNull { id -> s.conversations[id]?.takeIf { it.chatId == chatId && it.active } }
+    }
+    override fun deactivateConversation(serverId: String) = tx { s.conversations[serverId]?.let { s.conversations[serverId] = it.copy(active = false) }; Unit }
     override fun setEpoch(serverId: String, epoch: Long) = tx { s.conversations[serverId]?.let { s.conversations[serverId] = it.copy(epoch = epoch) }; Unit }
     override fun pinInnerMode(serverId: String, mode: String): Boolean = tx {
         requireMode(mode)

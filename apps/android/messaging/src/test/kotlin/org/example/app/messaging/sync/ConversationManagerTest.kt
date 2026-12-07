@@ -44,19 +44,20 @@ class ConversationManagerTest {
         org.example.app.messaging.ports.ConversationRecord(id, "acc-bob", byteArrayOf(group), "e2ee", null, false, 0, active, createdAt)
 
     @Test
-    fun preferredIsTheNewestActiveConversation() = runTest {
+    fun preferredIsTheLastInsertedActiveConversation() = runTest {
         val rig = Rig().start()
-        rig.ana1.repo.upsertConversation(record("c-1", createdAt = 100))
+        rig.ana1.repo.upsertConversation(record("c-1", createdAt = 300))
         rig.ana1.repo.upsertConversation(record("c-2", createdAt = 200))
-        rig.ana1.repo.upsertConversation(record("c-3", createdAt = 300, active = false))
+        rig.ana1.repo.upsertConversation(record("c-3", createdAt = 100, active = false))
         assertEquals("c-2", rig.ana1.repo.preferredConversation("acc-bob")?.serverId)
     }
 
     @Test
-    fun preferredBreaksATieWithTheSmallestId() = runTest {
+    fun anUpdateToTheOlderConversationDoesNotMakeItPreferred() = runTest {
         val rig = Rig().start()
         rig.ana1.repo.upsertConversation(record("c-2", createdAt = 100))
         rig.ana1.repo.upsertConversation(record("c-1", createdAt = 100))
+        rig.ana1.repo.upsertConversation(record("c-2", createdAt = 100).copy(epoch = 3))
         assertEquals("c-1", rig.ana1.repo.preferredConversation("acc-bob")?.serverId)
     }
 

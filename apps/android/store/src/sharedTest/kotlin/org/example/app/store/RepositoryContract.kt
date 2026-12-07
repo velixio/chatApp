@@ -358,13 +358,18 @@ abstract class RepositoryContract {
         repo.deleteConversation("nope") // nothing to delete: no error
     }
 
-    @Test fun preferredConversationIsNewestActiveThenSmallestId() {
-        repo.upsertConversation(ConversationRecord("b", "chat1", byteArrayOf(2), "e2ee", null, false, 0, true, 1))
+    @Test fun preferredConversationIsLastInsertedActive() {
+        repo.upsertConversation(ConversationRecord("b", "chat1", byteArrayOf(2), "e2ee", null, false, 0, true, 9))
         repo.upsertConversation(ConversationRecord("a", "chat1", byteArrayOf(1), "e2ee", null, false, 0, false, 1))
         repo.upsertConversation(ConversationRecord("c", "chat1", byteArrayOf(3), "e2ee", null, false, 0, true, 1))
+        assertEquals("c", repo.preferredConversation("chat1")?.serverId) // createdAt (a clock set ahead) does not matter
+        // An update to the older conversation does not make it preferred.
+        repo.upsertConversation(ConversationRecord("b", "chat1", byteArrayOf(2), "e2ee", null, false, 5, true, 9))
+        assertEquals("c", repo.preferredConversation("chat1")?.serverId)
+        repo.deactivateConversation("c")
+        assertEquals(false, repo.conversation("c")?.active)
+        assertEquals(5L, repo.conversation("b")?.epoch)
         assertEquals("b", repo.preferredConversation("chat1")?.serverId)
-        repo.upsertConversation(ConversationRecord("d", "chat1", byteArrayOf(4), "e2ee", null, false, 0, true, 2))
-        assertEquals("d", repo.preferredConversation("chat1")?.serverId)
     }
 
     @Test fun outboxKeepsOrderPerChat() {

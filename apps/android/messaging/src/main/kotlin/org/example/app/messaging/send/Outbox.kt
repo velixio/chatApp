@@ -417,7 +417,7 @@ class Outbox(
                     e.code == "no_peer_device" && !peerRetried && !ChatID.isGroup(conversation.chatId) -> {
                         peerRetried = true
                         conversation = try {
-                            repo.upsertConversation((repo.conversation(conversation.serverId) ?: conversation).copy(active = false))
+                            repo.deactivateConversation(conversation.serverId)
                             conversations.preferredConversation(conversation.chatId)
                         } catch (c: CancellationException) {
                             throw c
