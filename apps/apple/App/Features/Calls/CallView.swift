@@ -18,75 +18,83 @@ struct CallView: View {
     var body: some View {
         ZStack {
             if let call = model.activeCall {
-                // Video shows when either side has it on; `isVideoCall` only says how the call began.
-                let showsVideo = call.isVideoOn || video.remoteVideoOn
-                CallBackground(isVideo: showsVideo)
-                if showsVideo {
-                    VideoStageView(remote: video.remoteVideoOn, local: call.isVideoOn && !video.cameraDenied, avatarName: call.contact.displayName, colorKey: call.contact.id,
-                                   session: video.session)
+                if !call.showsInCallControls {
+                    ZStack {
+                        CallBackground(isVideo: false)
+                        IncomingCallView(call: call, accept: { model.calls.answer(video: call.isVideoCall) },
+                                         decline: { model.calls.decline() })
+                    }
                 } else {
-                    ScrollView {
-                        AudioStage(call: call, modeText: modeText(call))
-                            .padding(.bottom, 260)
+                    // Video shows when either side has it on; `isVideoCall` only says how the call began.
+                    let showsVideo = call.isVideoOn || video.remoteVideoOn
+                    CallBackground(isVideo: showsVideo)
+                    if showsVideo {
+                        VideoStageView(remote: video.remoteVideoOn, local: call.isVideoOn && !video.cameraDenied, avatarName: call.contact.displayName, colorKey: call.contact.id,
+                                       session: video.session)
+                    } else {
+                        ScrollView {
+                            AudioStage(call: call, modeText: modeText(call))
+                                .padding(.bottom, 260)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
                     }
-                    .scrollBounceBehavior(.basedOnSize)
-                }
-                VStack(spacing: 0) {
-                    if let banner = call.banner {
-                        CallBannerView(banner: banner)
-                            .padding(.top, 8)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-                    if video.cameraDenied {
-                        CallPill { Text("Camera access is off. Turn it on in Settings.").multilineTextAlignment(.center) }
+                    VStack(spacing: 0) {
+                        if let banner = call.banner {
+                            CallBannerView(banner: banner)
+                                .padding(.top, 8)
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                        }
+                        if video.cameraDenied {
+                            CallPill { Text("Camera access is off. Turn it on in Settings.").multilineTextAlignment(.center) }
+                                .foregroundStyle(.white)
+                                .padding(.top, 8)
+                                .accessibilityIdentifier("call.cameraoff")
+                        }
+                        if showsVideo, call.phase == .ringing || call.phase == .connecting {
+                            VStack(spacing: 4) {
+                                Text(call.contact.displayName).font(.title.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
+                                Text(call.statusText).font(.title3)
+                            }
                             .foregroundStyle(.white)
-                            .padding(.top, 8)
-                            .accessibilityIdentifier("call.cameraoff")
-                    }
-                    if showsVideo, call.phase == .ringing || call.phase == .connecting {
-                        VStack(spacing: 4) {
-                            Text(call.contact.displayName).font(.title.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
-                            Text(call.statusText).font(.title3)
+                            .shadow(color: .black.opacity(0.5), radius: 4)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 48)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("call.ringing.title")
                         }
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.5), radius: 4)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 48)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("call.ringing.title")
-                    }
-                    Spacer()
-                    #if DEBUG
-                    if model.isSampleData { SimulateMenu(model: model).padding(.bottom, 8) }
-                    #endif
-                    if showsVoiceIsolationHint { VoiceIsolationHint().padding(.bottom, 8) }
-                    CallControlsView(call: call, model: model, showData: { sheet = .data })
-                }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 12)
-                .motion(Motion.standard, value: call.banner)
-                // Labelled on the button itself: after the full-screen frame, the element would span the
-                // screen and a tap on its centre would miss the button. The glass sits behind the button, not
-                // in its label: inside the label (iOS 26 glass effect) the tap never reached the button.
-                VStack {
-                    HStack {
                         Spacer()
-                        Button { sheet = .info } label: {
-                            Image(systemName: "info.circle")
-                                .font(.title3)
-                                .padding(10)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .background { Color.clear.glassBackground(in: Circle()).allowsHitTesting(false) }
-                        .foregroundStyle(.white)
-                        .accessibilityLabel("Call info")
-                        .accessibilityIdentifier("call.info")
+                        #if DEBUG
+                        if model.isSampleData { SimulateMenu(model: model).padding(.bottom, 8) }
+                        #endif
+                        if showsVoiceIsolationHint { VoiceIsolationHint().padding(.bottom, 8) }
+                        CallControlsView(call: call, model: model, showData: { sheet = .data })
                     }
-                    Spacer()
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 12)
+                    .motion(Motion.standard, value: call.banner)
+                    // Labelled on the button itself: after the full-screen frame, the element would span the
+                    // screen and a tap on its centre would miss the button. The glass sits behind the button, not
+                    // in its label: inside the label (iOS 26 glass effect) the tap never reached the button.
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Button { sheet = .info } label: {
+                                Image(systemName: "info.circle")
+                                    .font(.title3)
+                                    .padding(10)
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .background { Color.clear.glassBackground(in: Circle()).allowsHitTesting(false) }
+                            .foregroundStyle(.white)
+                            .accessibilityLabel("Call info")
+                            .accessibilityIdentifier("call.info")
+                        }
+                        Spacer()
+                    }
+                    .padding(.trailing, 14)
+                    .padding(.top, 6)
                 }
-                .padding(.trailing, 14)
-                .padding(.top, 6)
             }
         }
         .environment(\.colorScheme, .dark)
@@ -161,7 +169,7 @@ private extension CallState {
         switch phase {
         case .connecting: String(localized: "Connecting…")
         case .ringing: String(localized: "Ringing…")
-        case .incoming: String(localized: "Incoming call")
+        case .incoming: isVideoCall ? String(localized: "Incoming video call") : String(localized: "Incoming call")
         case .active, .reconnecting: elapsedText
         case .ended(let reason):
             switch reason {
@@ -173,6 +181,56 @@ private extension CallState {
             case .failed: String(localized: "Call failed")
             }
         }
+    }
+}
+
+/// Ringing call, phone unlocked: only who is calling and the two answers. The caller's live video can later be
+/// drawn behind it, so the background stays with the caller of this view.
+struct IncomingCallView: View {
+    let call: CallState
+    let accept: () -> Void
+    let decline: () -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Spacer()
+            Avatar(name: call.contact.displayName, colorKey: call.contact.id, size: 140)
+                .background { PulseRings(active: true, size: 140) }
+                .padding(.bottom, 8)
+                .accessibilityHidden(true)
+            Text(call.contact.displayName).font(.largeTitle.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
+            Text(call.statusText).font(.title3).foregroundStyle(.secondary)
+                .accessibilityIdentifier("call.incoming.subtitle")
+            Spacer()
+            HStack(spacing: 64) {
+                answerButton("Decline", "phone.down.fill", tint: .red, id: "call.incoming.decline", action: decline)
+                answerButton("Accept", call.isVideoCall ? "video.fill" : "phone.fill", tint: .green,
+                             id: "call.incoming.accept", action: accept)
+            }
+            .padding(.bottom, 40)
+        }
+        .foregroundStyle(.white)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 14)
+    }
+
+    private func answerButton(_ title: LocalizedStringKey, _ symbol: String, tint: Color, id: String,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.title)
+                    .foregroundStyle(.white)
+                    .frame(width: 72, height: 72)
+                    .background(tint, in: Circle())
+                Text(title).font(.callout).foregroundStyle(.white)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .accessibilityIdentifier(id)
     }
 }
 

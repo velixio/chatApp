@@ -109,6 +109,15 @@ final class CallKitController: NSObject, CXProviderDelegate {
         }
     }
 
+    /// App-initiated answer (Accept in our own UI). CallKit answers with `CXAnswerCallAction`, the same path as the
+    /// system banner, so the banner goes away. `failed` runs on the main actor when CallKit refused the request.
+    func requestAnswer(callID: UUID, failed: @escaping @MainActor () -> Void = {}) {
+        controller.request(CXTransaction(action: CXAnswerCallAction(call: callID))) { error in
+            let refused = error != nil
+            Task { @MainActor in if refused { failed() } }
+        }
+    }
+
     // MARK: CXProviderDelegate (delivered on the main queue)
 
     nonisolated func providerDidReset(_ provider: CXProvider) {
