@@ -102,6 +102,8 @@ public actor InboxProcessor {
             let page = try await deps.server.inbox(after: after, limit: Self.pageSize)
             guard let last = page.items.map(\.cursor).max() else { break }
             try deps.repo.insertRaw(page.items.map(Self.raw))
+            // The server only accepts the report for items this device has not acknowledged yet, so it goes first.
+            await reportReceived(page.items)
             try await deps.server.ackInbox(upTo: last)
             try deps.repo.set(Self.cursorKey, Data(String(last).utf8))
             fetched += page.items.count
@@ -153,6 +155,36 @@ public actor InboxProcessor {
         streamEnded = true
         wake?.resume()
         wake = nil
+    }
+
+    /// Tells the server which messages from other accounts this device now holds (the sender's delivered tick). Best
+    /// effort: a failure never holds up the acknowledgement or the messages. No content, no MLS: a plain HTTPS call.
+    /// For the notification extension: reads the inbox from the stored cursor and reports the `message` items from other
+    /// accounts whose payload this device already processed (the push stored them). Nothing is stored, decrypted,
+    /// acknowledged or sent; the foreground drain later fetches and acknowledges as usual. Best effort.
+    public func reportStored() async {
+        guard var after = try? storedCursor() else { return }
+        for _ in 0..<5 {
+            guard let page = try? await deps.server.inbox(after: after, limit: Self.pageSize),
+                  let last = page.items.map(\.cursor).max() else { return }
+            let held = page.items.filter { ((try? deps.repo.isProcessed(hash: PortableSHA256.hash($0.payload))) ?? false) }
+            await reportReceived(held)
+            if !page.more { return }
+            after = last
+        }
+    }
+
+    private func reportReceived(_ items: [InboxItem]) async {
+        let held = items.compactMap { item -> (conversationID: String, seq: Int64)? in
+            guard item.kind == "message", item.senderAccountID != deps.me.accountID, let seq = item.seq else { return nil }
+            return (item.conversationID, seq)
+        }
+        var start = 0
+        while start < held.count {
+            let chunk = Array(held[start..<min(start + 100, held.count)])
+            start += 100
+            try? await deps.server.reportReceived(chunk)
+        }
     }
 
     private func storedCursor() throws -> Int64? {
@@ -273,6 +305,19 @@ public actor InboxProcessor {
             if raw.kind == "members" {
                 try repo.deleteRaw(cursor: raw.cursor)
                 pendingMembers.append((raw.conversationID, raw.senderAccount))
+                return (.done, nil)
+            }
+            // The server's "delivered" item: the recipient account holds a message I sent. It is never decrypted or shown.
+            if raw.kind == "delivered" {
+                try repo.transaction {
+                    try applyDelivered(raw, db: repo)
+                    try repo.deleteRaw(cursor: raw.cursor)
+                }
+                return (.done, nil)
+            }
+            // Any other kind this build does not know (a newer server's) is dropped, never shown as undecryptable.
+            if !Self.knownKinds.contains(raw.kind) {
+                try repo.deleteRaw(cursor: raw.cursor)
                 return (.done, nil)
             }
             // A group I was removed from or left: nothing more of it is read, so no late or replayed commit or message can
@@ -452,6 +497,31 @@ public actor InboxProcessor {
             return (.done, applied)
         } catch {
             return (.stop, nil)
+        }
+    }
+
+    static let knownKinds: Set<String> = ["message", "commit", "welcome", "members", "delivered"]
+
+    private struct DeliveredPayload: Decodable { let clientMsgID: String? }
+
+    /// A "delivered" item names a message of mine by conversation and seq (`senderAccountID` is the recipient account).
+    /// The payload's `clientMsgID` is the fallback. A one-to-one message gets the status (never lowering read); in a
+    /// group the member's delivered receipt is kept on its own, as for an encrypted receipt.
+    private func applyDelivered(_ raw: RawInboxRecord, db: Repository) throws {
+        let recipient = raw.senderAccount
+        guard !recipient.isEmpty, recipient != deps.me.accountID else { return }
+        var id: String?
+        if let seq = raw.seq { id = try db.messageID(conversationID: raw.conversationID, seq: seq) }
+        if id == nil, let client = (try? JSONDecoder().decode(DeliveredPayload.self, from: raw.payload))?.clientMsgID, !client.isEmpty {
+            id = client
+        }
+        guard let id, let message = try db.message(id: id), message.senderAccount == deps.me.accountID,
+              try db.conversation(serverID: raw.conversationID)?.chatID == message.chatID
+        else { return }
+        if ChatID.isGroup(message.chatID) {
+            try db.addReceipt(messageID: id, accountID: recipient, kind: "delivered", at: deps.now())
+        } else {
+            try db.updateStatus(ids: [id], to: "delivered")
         }
     }
 

@@ -13,6 +13,7 @@ private let migrations: [Migration] = [
     Migration(version: 5, statements: schemaV5),
     Migration(version: 6, statements: schemaV6),
     Migration(version: 7, statements: schemaV7),
+    Migration(version: 8, statements: schemaV8),
 ]
 
 /// The schema version a fully migrated database has.

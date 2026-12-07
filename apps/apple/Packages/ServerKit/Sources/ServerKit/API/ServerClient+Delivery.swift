@@ -87,4 +87,15 @@ extension ServerClient {
         struct Body: Encodable { let upTo: Int64 }
         try await requestNoContent("POST", "/v1/inbox/ack", body: Body(upTo: upTo), auth: .session)
     }
+
+    /// Tells the server this device holds these messages (the sender's tick). At most 100 entries per call; call it
+    /// before the items are acknowledged. Best effort: the server answers 204 whatever it did with each entry.
+    public func reportReceived(_ messages: [(conversationID: String, seq: Int64)]) async throws(ServerError) {
+        struct Entry: Encodable { let conversationID: String; let seq: Int64 }
+        struct Body: Encodable { let messages: [Entry] }
+        guard !messages.isEmpty else { return }
+        try await requestNoContent("POST", "/v1/inbox/received",
+                                   body: Body(messages: messages.prefix(100).map { Entry(conversationID: $0.conversationID, seq: $0.seq) }),
+                                   auth: .session)
+    }
 }

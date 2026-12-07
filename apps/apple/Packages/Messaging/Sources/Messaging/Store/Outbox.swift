@@ -365,9 +365,11 @@ public actor Outbox: ControlSender {
             }
 
             do {
-                _ = try await deps.server.postMessage(
+                let seq = try await deps.server.postMessage(
                     conversationID: conversation.serverID, epoch: epoch, ciphertext: ciphertext, escrow: escrowCopy,
                     clientMsgID: envelope.id, expiresAt: Self.wireExpiry(of: envelope, now: deps.now()))
+                // For the server's "delivered" item. A control message has no row, so nothing is stored for it.
+                try? deps.repo.setSentSeq(messageID: envelope.id, conversationID: conversation.serverID, seq: seq)
                 return
             } catch {
                 switch error.code {
