@@ -92,7 +92,7 @@ func TestLoadOverridesAndOptional(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Config{
-		Host: "chat.test", Listen: ":9000", AdminListen: "127.0.0.1:9999",
+		Host: "chat.test", Listen: ":9000", AdminListen: "127.0.0.1:9999", AdminTimezone: "Asia/Kolkata",
 		DatabaseURL: "postgres:///x", DataDir: "/data",
 		SMTPURL: "smtp://u:p@h:587", MailFrom: "hi@x.test", TURNSecret: "s3", Relays: []Relay{{Host: "turn1.x"}},
 		PushGatewayURL: "https://push.test", PushKeyFile: "/k.pem", PushServerID: "srv1",
@@ -312,6 +312,23 @@ func TestAdminHosts(t *testing.T) {
 	cfg, _, err = Load(mapEnv(env), noFiles)
 	if err != nil || !reflect.DeepEqual(cfg.AdminHosts, []string{"admin.example.org", "x.org"}) {
 		t.Errorf("AdminHosts = %v, %v", cfg.AdminHosts, err)
+	}
+}
+
+func TestAdminTimezone(t *testing.T) {
+	cfg, _, err := Load(mapEnv(baseEnv()), noFiles)
+	if err != nil || cfg.AdminTimezone != "Asia/Kolkata" {
+		t.Fatalf("default: %q %v", cfg.AdminTimezone, err)
+	}
+	env := baseEnv()
+	env["APP_ADMIN_TIMEZONE"] = "Europe/Berlin"
+	cfg, _, err = Load(mapEnv(env), noFiles)
+	if err != nil || cfg.AdminTimezone != "Europe/Berlin" {
+		t.Errorf("set: %q %v", cfg.AdminTimezone, err)
+	}
+	env["APP_ADMIN_TIMEZONE"] = "Mars/Olympus"
+	if _, _, err = Load(mapEnv(env), noFiles); err == nil || !strings.Contains(err.Error(), "APP_ADMIN_TIMEZONE") {
+		t.Errorf("invalid: %v", err)
 	}
 }
 
