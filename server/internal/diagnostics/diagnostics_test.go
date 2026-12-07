@@ -1,0 +1,178 @@
+package diagnostics_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/drag0n-flyer/myApp/server/internal/core"
+	"github.com/drag0n-flyer/myApp/server/internal/diagnostics"
+	"github.com/drag0n-flyer/myApp/server/internal/testkit"
+)
+
+type env struct {
+	d   core.Deps
+	c   *testkit.Client
+	m   *diagnostics.Module
+	dev core.Principal
+	log *bytes.Buffer
+}
+
+func newEnv(t *testing.T) env {
+	t.Helper()
+	buf := &bytes.Buffer{}
+	d, _ := testkit.NewDeps(t, func(d *core.Deps) { d.Log = slog.New(slog.NewTextHandler(buf, nil)) })
+	m := diagnostics.New(d)
+	return env{d, testkit.Serve(t, d, m), m, testkit.Account(t, d, "ana"), buf}
+}
+
+func (e env) sample(at time.Time) map[string]any {
+	return map[string]any{
+		"at": at.UTC().Format(time.RFC3339), "event": "tick", "activity": "chat", "thermal": 1,
+		"battery_pct": 80, "charging": false, "low_power": false, "battery_temp_c": nil,
+		"cpu_ms": 120, "mem_mb": 95.5,
+	}
+}
+
+func (e env) body(samples ...map[string]any) map[string]any {
+	ss := []any{}
+	for _, s := range samples {
+		ss = append(ss, s)
+	}
+	return map[string]any{"platform": "iphone", "model": "iPhone16,1", "os": "27.0", "appVersion": "0.5.0",
+		"appBuild": "12", "samples": ss, "metrickit": []any{map[string]any{"a": 1}}}
+}
+
+func (e env) count(t *testing.T) int {
+	t.Helper()
+	var n int
+	if err := e.d.DB.QueryRow(context.Background(), `select count(*) from device_metrics`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestValidUploadStoresAndDropsUnknownFields(t *testing.T) {
+	e := newEnv(t)
+	s := e.sample(e.d.Now())
+	s["contacts"] = "secret"
+	b := e.body(s)
+	b["extra"] = "x"
+	if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", b); r.Status != 204 {
+		t.Fatalf("status: %s", r)
+	}
+	if n := e.count(t); n != 2 {
+		t.Fatalf("rows = %d, want 2", n)
+	}
+	var data []byte
+	var model string
+	if err := e.d.DB.QueryRow(context.Background(),
+		`select data, model from device_metrics where kind='sample'`).Scan(&data, &model); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	_ = json.Unmarshal(data, &got)
+	if _, ok := got["contacts"]; ok || got["event"] != "tick" || got["mem_mb"] != 95.5 || model != "iPhone16,1" {
+		t.Fatalf("stored %v %s", got, model)
+	}
+	if !strings.Contains(e.log.String(), "diagnostics") || strings.Contains(e.log.String(), "iPhone16") ||
+		strings.Contains(e.log.String(), "secret") {
+		t.Fatalf("log = %s", e.log)
+	}
+}
+
+func TestInvalidRejected(t *testing.T) {
+	e := newEnv(t)
+	now := e.d.Now()
+	cases := map[string]func(b map[string]any, s map[string]any){
+		"bad event":    func(b, s map[string]any) { s["event"] = "nope" },
+		"bad activity": func(b, s map[string]any) { s["activity"] = "x" },
+		"thermal 4":    func(b, s map[string]any) { s["thermal"] = 4 },
+		"battery 101":  func(b, s map[string]any) { s["battery_pct"] = 101 },
+		"bad time":     func(b, s map[string]any) { s["at"] = "yesterday" },
+		"future time":  func(b, s map[string]any) { s["at"] = now.Add(48 * time.Hour).Format(time.RFC3339) },
+		"missing cpu":  func(b, s map[string]any) { delete(s, "cpu_ms") },
+		"neg mem":      func(b, s map[string]any) { s["mem_mb"] = -1 },
+		"charging str": func(b, s map[string]any) { s["charging"] = "yes" },
+		"platform":     func(b, s map[string]any) { b["platform"] = "palm" },
+		"long model":   func(b, s map[string]any) { b["model"] = strings.Repeat("a", 65) },
+		"metrickit":    func(b, s map[string]any) { b["metrickit"] = []any{"str"} },
+		"201 samples": func(b, s map[string]any) {
+			ss := []any{}
+			for i := 0; i < 201; i++ {
+				ss = append(ss, e.sample(now))
+			}
+			b["samples"] = ss
+		},
+		"empty": func(b, s map[string]any) { b["samples"] = []any{}; b["metrickit"] = []any{} },
+	}
+	for name, mut := range cases {
+		s := e.sample(now)
+		b := e.body(s)
+		mut(b, s)
+		if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", b); r.Status != 400 || r.Code() != "bad_request" {
+			t.Errorf("%s: %s", name, r)
+		}
+	}
+	if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", []byte("{nope")); r.Status != 400 {
+		t.Errorf("bad json: %s", r)
+	}
+	if n := e.count(t); n != 0 {
+		t.Fatalf("rows = %d", n)
+	}
+}
+
+func TestBodyOverCapRejected(t *testing.T) {
+	e := newEnv(t)
+	b := e.body(e.sample(e.d.Now()))
+	b["metrickit"] = []any{map[string]any{"blob": strings.Repeat("a", 512*1024)}}
+	enc, _ := json.Marshal(b)
+	if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", enc); r.Status != 400 {
+		t.Fatalf("status: %s", r)
+	}
+	if n := e.count(t); n != 0 {
+		t.Fatalf("rows = %d", n)
+	}
+}
+
+func TestUnauthenticated(t *testing.T) {
+	e := newEnv(t)
+	if r := e.c.Do(nil, "POST", "/v1/diagnostics/device", e.body(e.sample(e.d.Now()))); r.Status != 401 {
+		t.Fatalf("status: %s", r)
+	}
+}
+
+func TestRateLimit(t *testing.T) {
+	e := newEnv(t)
+	for i := 0; i < 30; i++ {
+		if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", e.body(e.sample(e.d.Now()))); r.Status != 204 {
+			t.Fatalf("call %d: %s", i, r)
+		}
+	}
+	if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", e.body(e.sample(e.d.Now()))); r.Status != 429 {
+		t.Fatalf("31st: %s", r)
+	}
+}
+
+func TestPurgeDeletesOlderThan30Days(t *testing.T) {
+	e := newEnv(t)
+	now := e.d.Now()
+	old := e.sample(now.Add(-31 * 24 * time.Hour))
+	fresh := e.sample(now.Add(-29 * 24 * time.Hour))
+	if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", e.body(old, fresh)); r.Status != 204 {
+		t.Fatalf("status: %s", r)
+	}
+	if n := e.count(t); n != 3 {
+		t.Fatalf("rows = %d", n)
+	}
+	if err := e.m.PurgeOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(t); n != 2 { // fresh sample and the metrickit row (at = now)
+		t.Fatalf("after purge rows = %d, want 2", n)
+	}
+}
