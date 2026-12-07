@@ -14,7 +14,9 @@ final class MediaStatsTests: XCTestCase {
     private func connectedPair() async throws -> (WebRTCMediaSession, WebRTCMediaSession) {
         let a = WebRTCMediaSession(), b = WebRTCMediaSession()
         try await a.configure(iceServers: [], policy: .all, video: false)
+        await a.setAudioOpen(true)   // audio is closed until the call is answered
         try await b.configure(iceServers: [], policy: .all, video: false)
+        await b.setAudioOpen(true)   // audio is closed until the call is answered
         relay.register("A", a); relay.register("B", b)
         for (s, peer) in [(a, "B"), (b, "A")] {
             let relay = relay

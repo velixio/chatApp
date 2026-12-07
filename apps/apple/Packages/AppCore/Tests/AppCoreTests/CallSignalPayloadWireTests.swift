@@ -39,3 +39,48 @@ private let wireNames: [(DataMode, String)] = [
     #expect(String(decoding: try JSONEncoder().encode(ModePreference.fixed(.balanced)), as: UTF8.self).contains("2"))
     #expect(try JSONDecoder().decode(DataMode.self, from: Data("2".utf8)) == .balanced)
 }
+
+// MARK: - Early video vectors (docs/protocol/test-vectors/call-signal-preview.json)
+
+private func previewVectors() throws -> [[String: Any]] {
+    var url = URL(fileURLWithPath: #filePath)
+    for _ in 0..<7 { url.deleteLastPathComponent() }   // Tests/AppCoreTests/file -> repo root
+    url.appendPathComponent("docs/protocol/test-vectors/call-signal-preview.json")
+    let root = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    return root["cases"] as! [[String: Any]]
+}
+
+@Test func previewVectorsDecodeAndReencodeToTheSameFields() throws {
+    let cases = try previewVectors()
+    #expect(cases.count == 6)
+    for c in cases {
+        let p = c["p"] as! [String: Any]
+        let data = try JSONSerialization.data(withJSONObject: p)
+        let payload = try JSONDecoder().decode(CallSignalPayload.self, from: data)
+        let enc = JSONEncoder()
+        let back = try JSONSerialization.jsonObject(with: try enc.encode(payload)) as! [String: Any]
+        #expect(NSDictionary(dictionary: back) == NSDictionary(dictionary: p), "\(c["name"] ?? "")")
+    }
+}
+
+@Test func previewFieldsAreTypedAfterDecoding() throws {
+    let byName = Dictionary(uniqueKeysWithValues: try previewVectors().map { ($0["name"] as! String, $0["p"] as! [String: Any]) })
+    func decode(_ n: String) throws -> CallSignalPayload {
+        try JSONDecoder().decode(CallSignalPayload.self, from: JSONSerialization.data(withJSONObject: byName[n]!))
+    }
+    let ring = try decode("ring with preview")
+    #expect(ring.kind == .ring && ring.preview == true)
+    #expect(try decode("ring without preview (old caller, or audio call)").preview == nil)
+    #expect(try decode("previewOffer").kind == .previewOffer)
+    let answer = try decode("previewAnswer")
+    #expect(answer.kind == .previewAnswer && answer.toDeviceID == "d5e6f708-1a2b-4c3d-9e4f-5a6b7c8d9e0f")
+    let cand = try decode("candidate from caller with toDeviceID (before call.answered)")
+    #expect(cand.kind == .candidate && cand.toDeviceID == answer.toDeviceID && cand.candidate != nil)
+    #expect(try decode("previewStop").kind == .previewStop)
+}
+
+@Test func payloadWithoutPreviewFieldsEncodesAsBefore() throws {
+    let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
+    let p = CallSignalPayload(kind: .ring, callID: "c1", video: true)
+    #expect(String(decoding: try enc.encode(p), as: UTF8.self) == #"{"callID":"c1","kind":"ring","video":true}"#)
+}

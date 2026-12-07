@@ -89,3 +89,20 @@ private func freshDefaults() -> (UserDefaults, String) {
     #expect(targets.count == 30)
     #expect(targets.first == "c0" && targets.last == "c29")
 }
+
+// MARK: Show video before answering
+
+@Test func showVideoBeforeAnsweringIsOnByDefaultAndOffSurvivesAReload() {
+    #expect(UserSettings().showVideoBeforeAnswering)
+    let (defaults, name) = freshDefaults()
+    defer { defaults.removePersistentDomain(forName: name) }
+    #expect(PrivacySwitchesStore(defaults: defaults).load().showVideoBeforeAnswering)
+    PrivacySwitchesStore(defaults: defaults).save(PrivacySwitches(showVideoBeforeAnswering: false))
+    #expect(!PrivacySwitchesStore(defaults: UserDefaults(suiteName: name)!).load().showVideoBeforeAnswering)
+}
+
+@Test func aCallStateStartsWithoutAPreview() {
+    let s = CallState(contact: Contact(id: "a", displayName: "A", username: "a"), phase: .incoming, isVideoCall: true,
+                      isVideoOn: false, effectiveMode: .balanced, network: .wifi)
+    #expect(!s.isPreviewing)
+}

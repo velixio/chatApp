@@ -45,6 +45,11 @@ final class CallVideo {
         guard session === s else { return }
         session = nil; remoteVideoOn = false; cameraDenied = false; canFlip = false
     }
+    /// A preview connection became the call's media: views move to it, and what is already known about the picture stays.
+    func promoted(to s: WebRTCMediaSession) {
+        session = s
+        canFlip = WebRTCMediaSession.canSwitchCamera
+    }
     func remoteVideoChanged(_ on: Bool, of s: WebRTCMediaSession) { if session === s { remoteVideoOn = on } }
     func cameraAccess(denied: Bool, of s: WebRTCMediaSession) { if session === s { cameraDenied = denied } }
 
@@ -116,6 +121,17 @@ final class LiveMediaSession: MediaSession, @unchecked Sendable {
     func setAudioMaxBitrate(_ bps: Int) async { await inner.setAudioMaxBitrate(bps) }
     func setMuted(_ on: Bool) async { await inner.setMuted(on) }
     func setNoiseSuppression(_ mode: NoiseSuppression) async { await inner.setNoiseSuppression(mode) }
+    func setAudioOpen(_ open: Bool) async { await inner.setAudioOpen(open) }
+
+    /// Early video: a preview connection for one callee device. It never touches `CallVideo` (the call screen follows
+    /// the call's own session) until it is promoted.
+    func makePreviewSession() async -> MediaSession? { inner.makePreview().map { LiveMediaSession($0) } }
+
+    func adoptCamera(from other: MediaSession) async {
+        guard let other = other as? LiveMediaSession else { return }
+        await inner.adoptCamera(from: other.inner)
+        await CallVideo.shared.promoted(to: inner)
+    }
     func stats() async -> MediaStats { await inner.stats() }
 
     func setVideo(_ tier: VideoTier?, ceiling: DataMode) async {

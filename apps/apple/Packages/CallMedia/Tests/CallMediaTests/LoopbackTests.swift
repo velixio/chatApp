@@ -96,7 +96,9 @@ final class LoopbackTests: XCTestCase {
     private func connected(send: DataMode = .balanced, peerReceive: DataMode? = nil) async throws -> (WebRTCMediaSession, WebRTCMediaSession) {
         let a = WebRTCMediaSession(), b = WebRTCMediaSession()
         try await a.configure(iceServers: [], policy: .all, video: false)
+        await a.setAudioOpen(true)   // audio is closed until the call is answered
         try await b.configure(iceServers: [], policy: .all, video: false)
+        await b.setAudioOpen(true)   // audio is closed until the call is answered
         relay.register("A", a); relay.register("B", b)
         pump("A", a, peer: "B"); pump("B", b, peer: "A")
         let p = AudioProfile.for(send), pb = AudioProfile.for(peerReceive ?? send)
@@ -118,6 +120,7 @@ final class LoopbackTests: XCTestCase {
     func testLocalOfferIsMunged() async throws {
         let a = WebRTCMediaSession()
         try await a.configure(iceServers: [], policy: .all, video: false)
+        await a.setAudioOpen(true)   // audio is closed until the call is answered
         let offer = try await a.makeOffer(receive: .for(.ultraLow), iceRestart: false)
         XCTAssertTrue(offer.contains("a=ptime:60"))
         XCTAssertTrue(offer.contains("maxaveragebitrate=10000"))
@@ -232,6 +235,7 @@ final class LoopbackTests: XCTestCase {
     func testRelayOnlyGathersOnlyRelayCandidates() async throws {
         let a = WebRTCMediaSession()
         try await a.configure(iceServers: [], policy: .relay, video: false)
+        await a.setAudioOpen(true)   // audio is closed until the call is answered
         pump("A", a, peer: nil)
         _ = try await a.makeOffer(receive: .for(.balanced), iceRestart: false)
         try await Task.sleep(nanoseconds: 3_000_000_000)
@@ -240,6 +244,7 @@ final class LoopbackTests: XCTestCase {
         // Positive control: the same flow with policy .all does gather, so silence above means the filter works.
         let c = WebRTCMediaSession()
         try await c.configure(iceServers: [], policy: .all, video: false)
+        await c.setAudioOpen(true)   // audio is closed until the call is answered
         pump("C", c, peer: nil)
         _ = try await c.makeOffer(receive: .for(.balanced), iceRestart: false)
         let gathered = await wait(3) { self.recorder.candidateCount("C") > 0 }
@@ -264,7 +269,9 @@ final class LoopbackTests: XCTestCase {
     func testRollback() async throws {
         let a = WebRTCMediaSession(), b = WebRTCMediaSession()
         try await a.configure(iceServers: [], policy: .all, video: false)
+        await a.setAudioOpen(true)   // audio is closed until the call is answered
         try await b.configure(iceServers: [], policy: .all, video: false)
+        await b.setAudioOpen(true)   // audio is closed until the call is answered
         let p = AudioProfile.for(.balanced)
         let offer = try await a.makeOffer(receive: p, iceRestart: false)
         let answer = try await b.acceptOffer(offer, send: p, receive: p)
@@ -276,6 +283,33 @@ final class LoopbackTests: XCTestCase {
         // And A can start over.
         let again = try await a.makeOffer(receive: p, iceRestart: false)
         XCTAssertTrue(again.contains("a=ice-ufrag"))
+        await a.close(); await b.close()
+    }
+
+    /// Early video: nothing is captured or sent before the call is answered. `configure` leaves the audio sender
+    /// without a track, and no audio payload leaves the device until `setAudioOpen(true)`.
+    func testAudioIsClosedUntilOpened() async throws {
+        let a = WebRTCMediaSession(), b = WebRTCMediaSession()
+        try await a.configure(iceServers: [], policy: .all, video: false)
+        try await b.configure(iceServers: [], policy: .all, video: false)
+        await b.setAudioOpen(true)
+        XCTAssertFalse(a.audioSenderHasTrackForTesting, "no microphone track before the call is answered")
+        relay.register("A", a); relay.register("B", b)
+        pump("A", a, peer: "B"); pump("B", b, peer: "A")
+        let p = AudioProfile.for(.balanced)
+        let offer = try await a.makeOffer(receive: p, iceRestart: false)
+        let answer = try await b.acceptOffer(offer, send: p, receive: p)
+        await relay.remoteDescriptionSet(on: "B")
+        try await a.acceptAnswer(answer, send: p)
+        await relay.remoteDescriptionSet(on: "A")
+        let up = await wait(10) { self.has("A", .connected) }
+        XCTAssertTrue(up, "the call must connect")
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        let closed = await a.rawStatsForTesting()
+        XCTAssertEqual(Self.audioOut(closed, "bytesSent"), 0, "no audio bytes before setAudioOpen(true)")
+        XCTAssertFalse(a.audioSenderHasTrackForTesting)
+        await a.setAudioOpen(true)
+        XCTAssertTrue(a.audioSenderHasTrackForTesting)
         await a.close(); await b.close()
     }
 

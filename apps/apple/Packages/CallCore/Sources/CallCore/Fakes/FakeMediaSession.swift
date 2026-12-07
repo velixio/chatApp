@@ -29,6 +29,19 @@ public final class FakeMediaSession: MediaSession, @unchecked Sendable {
     public func setVideo(_ tier: VideoTier?, ceiling: DataMode) async { rec("setVideo(\(tier.map { "\($0)" } ?? "nil"),\(ceiling))") }
     public func setMuted(_ on: Bool) async { rec("setMuted(\(on))") }
     public func setNoiseSuppression(_ mode: NoiseSuppression) async { rec("setNoiseSuppression(\(mode.rawValue))") }
+    public func setAudioOpen(_ open: Bool) async { rec("setAudioOpen(\(open))") }
+    /// Preview sessions this one made, in order.
+    public var previewSessions: [FakeMediaSession] { lock.lock(); defer { lock.unlock() }; return _previews }
+    private var _previews: [FakeMediaSession] = []
+    public var supportsPreview = true
+    public func makePreviewSession() async -> MediaSession? {
+        guard supportsPreview else { return nil }
+        let p = FakeMediaSession(); p.offerSDP = offerSDP; p.answerSDP = answerSDP
+        lock.withLock { _previews.append(p) }
+        rec("makePreviewSession")
+        return p
+    }
+    public func adoptCamera(from other: MediaSession) async { rec("adoptCamera") }
     public func stats() async -> MediaStats { rec("stats"); return statsResult }
     public func close() async { rec("close"); continuation.finish() }
 }

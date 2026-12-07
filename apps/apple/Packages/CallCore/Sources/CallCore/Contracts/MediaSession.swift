@@ -32,6 +32,21 @@ public protocol MediaSession: AnyObject, Sendable {
     func setVideo(_ tier: VideoTier?, ceiling: DataMode) async
     func setMuted(_ on: Bool) async
     func setNoiseSuppression(_ mode: NoiseSuppression) async
+    /// `configure` leaves the microphone detached and the other side's audio off, so nothing is captured, sent or
+    /// played before the call is answered. `true` attaches the microphone and turns the other side's audio on.
+    func setAudioOpen(_ open: Bool) async
+    /// Early video, caller: a second connection for one callee device that shares this session's camera and sends
+    /// video only. Nil when the media layer cannot do that.
+    func makePreviewSession() async -> MediaSession?
+    /// Early video, caller: this session (a preview connection that is becoming the call) takes the running camera
+    /// from `other`, the session it replaces, so that closing `other` does not stop the capture.
+    func adoptCamera(from other: MediaSession) async
     func stats() async -> MediaStats
     func close() async
+}
+
+public extension MediaSession {
+    /// A session that cannot share its camera makes no preview connections.
+    func makePreviewSession() async -> MediaSession? { nil }
+    func adoptCamera(from other: MediaSession) async {}
 }
