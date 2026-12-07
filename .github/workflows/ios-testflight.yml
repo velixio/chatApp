@@ -156,8 +156,11 @@ jobs:
         env:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           SERVER_HOST: ${{ vars.SERVER_HOST }}
+          # Optional: where opt-in crash reports go. Empty (a fork, or the variable not set) builds an app without reporting.
+          CRASH_REPORT_DSN: ${{ vars.CRASH_REPORT_DSN }}
         run: |
           set -euo pipefail
+          [[ -z "$CRASH_REPORT_DSN" || "$CRASH_REPORT_DSN" =~ ^https://[A-Za-z0-9]+@[A-Za-z0-9.-]+/[0-9]+$ ]] || { echo "::error::Bad CRASH_REPORT_DSN"; exit 1; }
           [[ -n "$SERVER_HOST" ]] || { echo "::error::Set the SERVER_HOST repository variable"; exit 1; }
           [[ "$SERVER_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::Bad SERVER_HOST"; exit 1; }
           xcodebuild -project apps/apple/App.xcodeproj \
@@ -166,6 +169,7 @@ jobs:
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
             DEFAULT_SERVER_HOST="$SERVER_HOST" PASSKEY_DOMAINS="$SERVER_HOST" \
+            ${CRASH_REPORT_DSN:+CRASH_REPORT_DSN="$CRASH_REPORT_DSN"} \
             "PUSH_GATEWAY_URL=$PUSH_GATEWAY_URL" "PUSH_GATEWAY_KEY=$PUSH_GATEWAY_KEY" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" MARKETING_VERSION="$RELEASE_VERSION" archive
 

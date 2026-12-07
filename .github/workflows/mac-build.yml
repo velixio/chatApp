@@ -71,12 +71,16 @@ jobs:
         # without access to the job log.
         env:
           SERVER_HOST: ${{ inputs.server_host || vars.SERVER_HOST }}
+          # Optional: where opt-in crash reports go. Empty (a fork, or the variable not set) builds an app without reporting.
+          CRASH_REPORT_DSN: ${{ vars.CRASH_REPORT_DSN }}
         run: |
           set -o pipefail
+          [[ -z "$CRASH_REPORT_DSN" || "$CRASH_REPORT_DSN" =~ ^https://[A-Za-z0-9]+@[A-Za-z0-9.-]+/[0-9]+$ ]] || { echo "::error::Bad CRASH_REPORT_DSN"; exit 1; }
           log="$RUNNER_TEMP/build.log"
           if ! xcodebuild -project apps/apple/App.xcodeproj -scheme AppMac -configuration Release \
             -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd" \
             ${SERVER_HOST:+DEFAULT_SERVER_HOST="$SERVER_HOST"} PASSKEY_DOMAINS=none \
+            ${CRASH_REPORT_DSN:+CRASH_REPORT_DSN="$CRASH_REPORT_DSN"} \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS= \
             ENABLE_HARDENED_RUNTIME=NO build 2>&1 | tee "$log"; then
             grep -E "error:|\*\* BUILD FAILED|Undefined symbols|ld: " "$log" | sort -u | head -20 |

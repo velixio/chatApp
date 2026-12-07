@@ -143,8 +143,11 @@ jobs:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           SERVER_HOST: ${{ vars.SERVER_HOST }}
           APP_ID: ${{ vars.APP_ID }}
+          # Optional: where opt-in crash reports go. Empty (a fork, or the variable not set) builds an app without reporting.
+          CRASH_REPORT_DSN: ${{ vars.CRASH_REPORT_DSN }}
         run: |
           set -euo pipefail
+          [[ -z "$CRASH_REPORT_DSN" || "$CRASH_REPORT_DSN" =~ ^https://[A-Za-z0-9]+@[A-Za-z0-9.-]+/[0-9]+$ ]] || { echo "::error::Bad CRASH_REPORT_DSN"; exit 1; }
           [[ -n "$SERVER_HOST" ]] || { echo "::error::Set the SERVER_HOST repository variable"; exit 1; }
           [[ "$SERVER_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::Bad SERVER_HOST"; exit 1; }
           work="$RUNNER_TEMP/mac-distribution"
@@ -162,6 +165,7 @@ jobs:
             -destination 'generic/platform=macOS' -archivePath "$work/App.xcarchive" \
             "${auth[@]}" DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
             ENABLE_HARDENED_RUNTIME=YES DEFAULT_SERVER_HOST="$SERVER_HOST" \
+            ${CRASH_REPORT_DSN:+CRASH_REPORT_DSN="$CRASH_REPORT_DSN"} \
             PASSKEY_DOMAINS="$SERVER_HOST" ${version_args[@]+"${version_args[@]}"} archive 2>&1 | tee "$work/archive.log" \
             || { grep -E "error:|\*\* ARCHIVE FAILED" "$work/archive.log" | head -20 | sed "s/^/::error::/"; exit 1; }
 

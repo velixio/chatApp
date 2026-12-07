@@ -70,7 +70,12 @@ jobs:
         working-directory: apps/android
         env:
           APP_ID: ${{ vars.APP_ID }}
-        run: ./gradlew --no-daemon :app:assembleDebug
+          # Optional: where opt-in crash reports go. Empty (a fork, or the variable not set) builds an app without reporting.
+          CRASH_REPORT_DSN: ${{ vars.CRASH_REPORT_DSN }}
+        run: |
+          set -euo pipefail
+          [[ -z "$CRASH_REPORT_DSN" || "$CRASH_REPORT_DSN" =~ ^https://[A-Za-z0-9]+@[A-Za-z0-9.-]+/[0-9]+$ ]] || { echo "::error::Bad CRASH_REPORT_DSN"; exit 1; }
+          ./gradlew --no-daemon :app:assembleDebug
       - name: Check the APK holds the MLS engine for every ABI
         run: |
           set -euo pipefail

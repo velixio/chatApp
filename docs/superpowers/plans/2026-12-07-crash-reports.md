@@ -103,7 +103,7 @@ allow-listed fields), `ReportEnvelope.encode(event, dsn, now)`, `ReportCode` (th
 - [x] B iPhone and Mac (not yet compiled in CI)
 - [x] C Android (not yet compiled in CI). Hooks for rejected sends and failed call setup are not in this version (they need changes inside messaging and call state code).
 - [x] D server
-- [ ] E build wiring (waiting for the owner)
+- [x] E build wiring (owner approved the workflow edits and set the variable on 2026-12-07)
 - [x] F documents (the threat model has a Crash reports paragraph; the privacy policy line is the owner's text and still says TO BE FILLED IN; copy deck strings not checked here)
 - [ ] review
 

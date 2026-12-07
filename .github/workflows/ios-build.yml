@@ -54,12 +54,16 @@ jobs:
       - name: Build the app
         env:
           SERVER_HOST: ${{ inputs.server_host || vars.SERVER_HOST }}
+          # Optional: where opt-in crash reports go. Empty (a fork, or the variable not set) builds an app without reporting.
+          CRASH_REPORT_DSN: ${{ vars.CRASH_REPORT_DSN }}
         run: |
           set -euo pipefail
+          [[ -z "$CRASH_REPORT_DSN" || "$CRASH_REPORT_DSN" =~ ^https://[A-Za-z0-9]+@[A-Za-z0-9.-]+/[0-9]+$ ]] || { echo "::error::Bad CRASH_REPORT_DSN"; exit 1; }
           [[ -z "$SERVER_HOST" || "$SERVER_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::Bad server name"; exit 1; }
           xcodebuild -project apps/apple/App.xcodeproj -scheme AppiOS -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" \
             ${SERVER_HOST:+DEFAULT_SERVER_HOST="$SERVER_HOST"} PASSKEY_DOMAINS=none \
+            ${CRASH_REPORT_DSN:+CRASH_REPORT_DSN="$CRASH_REPORT_DSN"} \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= CODE_SIGN_ENTITLEMENTS= \
             build
 
