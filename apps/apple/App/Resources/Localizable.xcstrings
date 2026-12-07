@@ -840,6 +840,28 @@
         }
       }
     },
+    "Send crash reports" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send crash reports"
+          }
+        }
+      }
+    },
+    "Sends technical details about crashes and errors to the developers. Never your messages, contacts or keys." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sends technical details about crashes and errors to the developers. Never your messages, contacts or keys."
+          }
+        }
+      }
+    },
     "Switches the pictures" : {
       "extractionState" : "manual",
       "localizations" : {

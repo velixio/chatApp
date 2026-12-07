@@ -162,3 +162,17 @@ func TestThreeWordCommand(t *testing.T) {
 		t.Errorf("invite create: %v", err)
 	}
 }
+
+// A panicking handler behaves the same with a report address set: the panic
+// still reaches net/http, which closes the connection.
+func TestHandlerPanicStillPropagates(t *testing.T) {
+	d, _ := testkit.NewDeps(t)
+	d.Config.CrashReportDSN = "https://k@127.0.0.1:1/1"
+	a := app.New(d)
+	defer func() {
+		if v := recover(); v == nil {
+			t.Error("panic was swallowed")
+		}
+	}()
+	a.AdminHandler().ServeHTTP(httptest.NewRecorder(), nil) // a nil request panics
+}

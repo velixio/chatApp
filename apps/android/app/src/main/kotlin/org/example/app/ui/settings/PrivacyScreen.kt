@@ -27,6 +27,7 @@ import org.example.app.R
 import org.example.app.core.account.AccountError
 import org.example.app.core.chats.ChatStore
 import org.example.app.core.settings.IPHiding
+import org.example.app.reports.CrashReporter
 import org.example.app.ui.keyString
 import org.example.app.ui.lock.AppLock
 import org.example.app.ui.lock.AuthResult
@@ -52,8 +53,11 @@ fun PrivacyScreen(
     modifier: Modifier = Modifier,
     /** Called once right after app lock is stored as on (notifications already showing must lose their content). */
     onLockSwitchedOn: () -> Unit = {},
+    /** Whether this build can send crash reports (it has an address); the switch is hidden otherwise. */
+    crashReportsAvailable: Boolean = CrashReporter.available,
 ) {
     val current by settings.settings.collectAsStateWithLifecycle()
+    val crashReports by settings.crashReports.collectAsStateWithLifecycle()
     val blocked by chatStore.blockedIds.collectAsStateWithLifecycle()
     var showBlocked by rememberSaveable { mutableStateOf(false) }
     var emailError by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -126,6 +130,17 @@ fun PrivacyScreen(
                     value = blocked.size.toString(), chevron = true,
                 )
             }
+        }
+        if (crashReportsAvailable) {
+            cardItem {
+                row {
+                    SwitchRow(stringResource(R.string.privacy_crash_reports), crashReports) { v ->
+                        settings.setCrashReports(v)
+                        if (!v) CrashReporter.deleteQueue()
+                    }
+                }
+            }
+            item { FooterText(stringResource(R.string.privacy_crash_reports_footer)) }
         }
     }
 }

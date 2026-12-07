@@ -23,6 +23,7 @@ import (
 	"github.com/drag0n-flyer/myApp/server/internal/identity"
 	"github.com/drag0n-flyer/myApp/server/internal/push"
 	"github.com/drag0n-flyer/myApp/server/internal/realtime"
+	"github.com/drag0n-flyer/myApp/server/internal/report"
 	"github.com/drag0n-flyer/myApp/server/internal/serverinfo"
 	"github.com/drag0n-flyer/myApp/server/internal/social"
 	"github.com/drag0n-flyer/myApp/server/internal/turn"
@@ -38,6 +39,7 @@ type App struct {
 	admin    *admin.Module // admin listener only; it has no public routes
 	modules  []any         // each has Routes; some have Run and Commands
 	commands map[string]core.Command
+	reporter *report.Reporter // nil unless CRASH_REPORT_DSN is set
 }
 
 // New wires the modules in dependency order and registers their routes. d.Blocks,
@@ -80,8 +82,13 @@ func New(d core.Deps) *App {
 		Updates:  si,
 	})
 
+	// Config.Load has already validated the address, so an error here means a
+	// hand-built Config; reporting stays off.
+	rep, _ := report.New(d.Config.CrashReportDSN, serverinfo.Version())
+
 	a := &App{
 		deps:     d,
+		reporter: rep,
 		router:   httpx.NewRouter(id, d.Log),
 		admin:    ad,
 		modules:  []any{soc, pu, rt, id, dl, cl, tn, at, si, ad},
@@ -128,7 +135,7 @@ func Validate(d core.Deps) error {
 }
 
 // Handler returns the public HTTP handler.
-func (a *App) Handler() http.Handler { return a.router }
+func (a *App) Handler() http.Handler { return a.reporter.Middleware(a.router) }
 
 // AdminHandler returns the handler for the admin listener: /healthz, /readyz,
 // /debug/vars and the dashboard under /admin/. It must not be exposed publicly.
@@ -154,7 +161,7 @@ func (a *App) AdminHandler() http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/", http.StatusFound)
 	})
-	return mux
+	return a.reporter.Middleware(mux)
 }
 
 // Run starts every module's Run and returns when ctx is done and all of them
@@ -163,7 +170,7 @@ func (a *App) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	for _, m := range a.modules {
 		if r, ok := m.(interface{ Run(context.Context) }); ok {
-			wg.Go(func() { r.Run(ctx) })
+			wg.Go(func() { a.reporter.Go(func() { r.Run(ctx) }) })
 		}
 	}
 	wg.Wait()

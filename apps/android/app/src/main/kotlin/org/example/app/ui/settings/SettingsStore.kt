@@ -45,6 +45,17 @@ class SettingsStore(
         prefs?.edit()?.putString(APPEARANCE_KEY, choice.name)?.apply()
     }
 
+    private val crashReportsState = MutableStateFlow(prefs?.let { storedCrashReports(it) } ?: false)
+
+    /** "Send crash reports" (off by default). A device choice like [appearance]: it is kept when the account is reset. */
+    val crashReports: StateFlow<Boolean> = crashReportsState.asStateFlow()
+
+    @Synchronized
+    fun setCrashReports(on: Boolean) {
+        crashReportsState.value = on
+        prefs?.edit()?.putBoolean(CRASH_REPORTS_KEY, on)?.apply()
+    }
+
     private var epoch = 0L
 
     /** Counts [reset]s. Work that outlives a reset (a save in flight) carries the value it started under. */
@@ -75,6 +86,10 @@ class SettingsStore(
     companion object {
         private const val KEY = "settings"
         private const val APPEARANCE_KEY = "appearance"
+        private const val CRASH_REPORTS_KEY = "crashReports"
+
+        /** The stored "Send crash reports" switch without making a store (the crash handler reads it); false when nothing is stored. */
+        fun storedCrashReports(prefs: SharedPreferences): Boolean = try { prefs.getBoolean(CRASH_REPORTS_KEY, false) } catch (_: Exception) { false }
 
         /** The stored appearance without making a store (read before the first frame). */
         fun storedAppearance(prefs: SharedPreferences): Appearance = Appearance.fromName(prefs.getString(APPEARANCE_KEY, null))

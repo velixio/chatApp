@@ -117,6 +117,10 @@ final class AppModel {
             savePrivacySwitches(oldValue)
             syncCalls()
             if settings.linkPreviews != oldValue.linkPreviews, !isSampleData { LinkPreviewSetting.save(settings.linkPreviews) }
+            if settings.sendCrashReports != oldValue.sendCrashReports, !isSampleData {
+                ReportSetting.save(settings.sendCrashReports)
+                Reporter.setEnabled(settings.sendCrashReports)
+            }
             messaging?.autoDownload.value = settings.autoDownload
             if settings.readReceipts != oldValue.readReceipts, let messaging {
                 messaging.readReceipts.value = settings.readReceipts
@@ -235,6 +239,7 @@ final class AppModel {
         settings.appLock = lock.appLockOn
         settings.lockAfterSeconds = lock.lockAfterSeconds
         settings.linkPreviews = !sampleData && LinkPreviewSetting.load()
+        settings.sendCrashReports = !sampleData && ReportSetting.load()
         // The privacy switches are read before anything is sent or shown, so an Off survives a relaunch.
         let privacyStore = sampleData ? nil : PrivacySwitchesStore(defaults: AppModel.lockDefaults())
         if let loaded = privacyStore?.load() {
@@ -253,6 +258,7 @@ final class AppModel {
         self.settings = settings
         self.network = launch.network
         self.isUITesting = launch.isUITesting
+        if !sampleData { Reporter.setEnabled(settings.sendCrashReports) }   // does nothing when the build has no address
         self.sampleSuspended = launch.sampleSuspended && sampleData
         // A recording the app was killed in the middle of is not kept.
         VoiceSession.removeOrphans()

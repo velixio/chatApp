@@ -31,6 +31,7 @@ final class LiveCallEngine {
     private var shownToUI = false
     private var showsIncoming: Bool
     private var reportedConnected = false
+    private var reportedFailure = false
     private var outgoing = false
     /// Bumped by every video-off, so a video-on parked behind the camera prompt does not undo it.
     private var videoAskGeneration = 0
@@ -130,6 +131,7 @@ final class LiveCallEngine {
         sawVideoOn = false
         #endif
         reportedConnected = false
+        reportedFailure = false
         onStats?(nil)
         return r
     }
@@ -152,7 +154,10 @@ final class LiveCallEngine {
             reportedConnected = true
             platformConnected(callID: callID)
         }
-        if case .ended(let reason) = s.phase { platformEnded(callID: callID, reason: reason) }
+        if case .ended(let reason) = s.phase {
+            if reason == .failed, !reportedFailure { reportedFailure = true; ReportHub.shared.report(.callSetupFailed) }
+            platformEnded(callID: callID, reason: reason)
+        }
     }
 
     private func beginIncoming(callID: String, contact: Contact, device: String, ring: CallSignalPayload) {

@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.example.app.contracts.ConnectionState
+import org.example.app.core.reports.ReportCode
+import org.example.app.reports.CrashReporter
 import org.example.app.contracts.LiveSocket
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -604,18 +606,19 @@ class AppGraph(
 
     /** What a session does when it opens, and again when a suspension of the account lifts. */
     private suspend fun sessionStartWork(session: LiveSession, lift: Boolean = false) {
-        quietly("start") { session.start(startup = !lift) }
+        quietly("start", ReportCode.SESSION_START_FAILED) { session.start(startup = !lift) }
         if (seedNameOnOpen) quietly("own name") { seedOwnName(session) }
         quietly("push") { org.example.app.live.PushWiring.registerAfterSignIn(appContext, session.client) }
     }
 
-    private suspend fun quietly(what: String, block: suspend () -> Unit) {
+    private suspend fun quietly(what: String, reportCode: String? = null, block: suspend () -> Unit) {
         try {
             block()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "$what failed: ${e.javaClass.simpleName}")
+            reportCode?.let { CrashReporter.report(it) }
         }
     }
 

@@ -332,6 +332,23 @@ func TestAdminAllowHTTP(t *testing.T) {
 	}
 }
 
+func TestCrashReportDSN(t *testing.T) {
+	cfg, _, err := Load(mapEnv(baseEnv()), noFiles)
+	if err != nil || cfg.CrashReportDSN != "" {
+		t.Fatalf("default: %+v %v", cfg, err)
+	}
+	env := baseEnv()
+	env["CRASH_REPORT_DSN"] = "https://abc@reports.example.test/7"
+	cfg, _, err = Load(mapEnv(env), noFiles)
+	if err != nil || cfg.CrashReportDSN != env["CRASH_REPORT_DSN"] {
+		t.Fatalf("set: %+v %v", cfg, err)
+	}
+	env["CRASH_REPORT_DSN"] = "http://abc@reports.example.test/7"
+	if _, _, err := Load(mapEnv(env), noFiles); err == nil || strings.Contains(err.Error(), "abc@") {
+		t.Fatalf("bad dsn: %v", err)
+	}
+}
+
 func TestUpdateConfig(t *testing.T) {
 	cfg, _, err := Load(mapEnv(baseEnv()), noFiles)
 	if err != nil || !cfg.UpdateCheck || cfg.UpdateURL != "https://api.github.com/repos/velixio/chatApp/releases/latest" {

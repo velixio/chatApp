@@ -20,7 +20,7 @@ class StringBudgetTest {
     private val onboardingKeys = setOf("link_warning")
 
     /** Removed with the Privacy layout rebuild (settings builder, copy deck table 2). */
-    private val settingsKeys = setOf("privacy_typing_footer")
+    private val settingsKeys = setOf("privacy_typing_footer", "privacy_crash_reports_footer") // the second is the plan's exact wording (crash reports plan, part B)
 
     private fun lengths(file: File): Map<String, Int> {
         val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)

@@ -247,7 +247,8 @@ public actor Outbox: ControlSender {
             case .retryable: return .retry
             case .suspended: return .suspended
             case .waitingForMode: return .waiting
-            case .modeMismatch, .rejected, .escrowFailed, .readOnlyGroup: return .failed
+            case .rejected(let code): ReportHub.shared.report(ReportCode(sendRejected: code)); return .failed
+            case .modeMismatch, .escrowFailed, .readOnlyGroup: return .failed
             }
         } catch {
             return Self.isSuspended(error) ? .suspended : .retry

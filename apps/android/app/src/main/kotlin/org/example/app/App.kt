@@ -1,7 +1,9 @@
 package org.example.app
 
 import android.app.Application
+import android.content.Context
 import org.example.app.live.PushWiring
+import org.example.app.reports.CrashReporter
 
 /**
  * Holds the live graph for the whole process, so a push that starts a killed process reaches the same services as
@@ -12,6 +14,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.install(this, getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE))
         PushWiring.install(this) { graph }
     }
 }

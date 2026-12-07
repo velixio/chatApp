@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/drag0n-flyer/myApp/server/internal/report"
 )
 
 // Relay is one TURN relay host with an optional region.
@@ -29,6 +31,7 @@ type Config struct {
 	UpdateCheck                                                                    bool     // APP_UPDATE_CHECK: look for a newer release on GitHub twice a day; default true
 	UpdateRepo                                                                     string   // APP_UPDATE_REPO: owner/name whose releases are checked; default velixio/chatApp
 	UpdateURL                                                                      string   // APP_UPDATE_URL: latest-release API URL; default derived from UpdateRepo
+	CrashReportDSN                                                                 string   // CRASH_REPORT_DSN: where panic reports are sent; empty (default) sends none
 }
 
 // AndroidApp is an Android app the operator trusts for passkeys: its package
@@ -175,6 +178,12 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		return Config{}, Policy{}, fmt.Errorf("config: APP_UPDATE_REPO must look like owner/name")
 	}
 	c.UpdateURL = orDefault(getenv("APP_UPDATE_URL"), "https://api.github.com/repos/"+c.UpdateRepo+"/releases/latest")
+
+	if c.CrashReportDSN = getenv("CRASH_REPORT_DSN"); c.CrashReportDSN != "" {
+		if _, err := report.ParseDSN(c.CrashReportDSN); err != nil {
+			return Config{}, Policy{}, fmt.Errorf("config: CRASH_REPORT_DSN: %v", err)
+		}
+	}
 
 	p := DefaultPolicy()
 	if path := getenv("APP_POLICY_FILE"); path != "" {

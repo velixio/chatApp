@@ -10,6 +10,8 @@ import Testing
     static let allowed: Set<String> = [
         // Removed by onboarding v2 (ui2/apple-onboarding-2).
         "No password to remember. Your passkey is saved in iCloud Keychain, so your other Apple devices can sign in too.",
+        // Crash reports (docs/superpowers/plans/2026-12-07-crash-reports.md): the owner-approved footnote under the switch.
+        "Sends technical details about crashes and errors to the developers. Never your messages, contacts or keys.",
         // The notification extension's catalog is not in this pass (it needs the owner).
         "%@ can now read your new messages. If this wasn't you, remove it in Settings > Linked devices.",
     ]

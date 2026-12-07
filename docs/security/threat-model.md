@@ -381,6 +381,8 @@ Further views, from plans 2, 6 and 8:
 
 Metadata is not reduced further in Phase 1. No sealed-sender style mechanism is planned (OPEN-11).
 
+**Crash reports.** Off by default in the apps (one switch in Settings) and off in the server unless the operator sets `CRASH_REPORT_DSN`. A report holds only fixed fields: a code or exception type, stack frames (module, function, file base name, line), versions, OS name and version, device model, and the time to the minute. It holds no account, device or conversation ID, no message or contact data, no install ID and no message text; redirects are not followed; crashes from before the switch was turned on are not sent. The receiving service sees the sender's IP address on the connection, so it must be configured not to store IP addresses (see the owner's checklist in `docs/superpowers/plans/2026-12-07-crash-reports.md`). Plan: `docs/superpowers/plans/2026-12-07-crash-reports.md`.
+
 ## 8. Open risks
 
 Each item is a risk that no task in plans 2 to 9 fully covers. The owner decides whether to accept it, schedule it or change a plan. Items marked "update when plan N lands" depend on a plan that may change.

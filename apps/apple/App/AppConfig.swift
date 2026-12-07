@@ -11,6 +11,8 @@ struct AppConfig {
     /// The gateway's X25519 public key; `nil` while the setting is empty, which turns push off.
     let pushGatewayKey: Data?
     let apnsEnvironment: String
+    /// The crash report address; empty (no reporting, no switch in Settings) unless the build sets `CRASH_REPORT_DSN`.
+    let crashReportDSN: String
     let keychainAccessGroup: String?
 
     static var current: AppConfig {
@@ -26,6 +28,7 @@ struct AppConfig {
             pushGatewayURL: string("PushGatewayURL"),
             pushGatewayKey: Base64URLData(encoded: string("PushGatewayKey")).map(\.data).flatMap { $0.count == 32 ? $0 : nil },
             apnsEnvironment: string("APNSEnvironment").isEmpty ? "sandbox" : string("APNSEnvironment"),
+            crashReportDSN: string("CrashReportDSN"),
             // An unsigned build cannot use the shared group: it falls back to its own (KeychainAccess).
             keychainAccessGroup: group.isEmpty ? nil : KeychainAccess.usableGroup(group)
         )

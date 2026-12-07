@@ -14,6 +14,19 @@ struct PrivacyView: View {
         }
     }
 
+    /// Only in a build that has a report address; the switch is off until the person turns it on.
+    @ViewBuilder private var crashReportsSection: some View {
+        if Reporter.isAvailable {
+            Section {
+                Toggle("Send crash reports", isOn: $model.settings.sendCrashReports)
+                    .accessibilityLabel("Send crash reports")
+                    .accessibilityIdentifier("privacy.crashreports")
+            } footer: {
+                Text("Sends technical details about crashes and errors to the developers. Never your messages, contacts or keys.")
+            }
+        }
+    }
+
     var body: some View {
         let _ = model.revision
         Form {
@@ -101,6 +114,8 @@ struct PrivacyView: View {
             } footer: {
                 Text("Websites you preview see your IP address.")
             }
+
+            crashReportsSection
         }
         .formStyle(.grouped)
         .navigationTitle("Privacy")

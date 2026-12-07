@@ -23,6 +23,8 @@ public struct UserSettings: Equatable, Codable, Sendable {
     /// Settings > Privacy > "Typing indicator" and "Online and last seen": off means nothing is sent and nothing is shown.
     public var typingIndicator = true
     public var onlineAndLastSeen = true
+    /// Settings > Privacy > Send crash reports. Off until the person turns it on; kept per device, not per account.
+    public var sendCrashReports = false
     public var noiseSuppression: NoiseSuppression = .standard
     /// App lock and its delay; mirrors `AppLock`, which owns the stored values.
     public var appLock = false

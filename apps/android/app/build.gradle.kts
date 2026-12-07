@@ -23,12 +23,19 @@ android {
         applicationId = appId
         // The host of the https app links (/u/ and /c/); the server's real host is passed at release time.
         manifestPlaceholders["appLinkHost"] = providers.gradleProperty("appLinkHost").getOrElse("home.example.org")
+        // The address crash and error reports go to: the CRASH_REPORT_DSN Gradle property, else the environment variable
+        // (CI sets it from the repository variable). Empty by default: such a build has no reporting and shows no switch.
+        val crashReportDsn = (providers.gradleProperty("CRASH_REPORT_DSN").orNull ?: System.getenv("CRASH_REPORT_DSN") ?: "").trim()
+        buildConfigField("String", "CRASH_REPORT_DSN", "\"" + crashReportDsn.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // LiveSmokeTest runs only when the android-emulator job has started the Go server on the host (-PliveServer=true).
         providers.gradleProperty("liveServer").orNull?.let { testInstrumentationRunnerArguments["liveServer"] = it }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     testOptions {
         unitTests.all {

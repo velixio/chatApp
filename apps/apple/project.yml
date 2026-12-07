@@ -34,6 +34,8 @@ settings:
     DEFAULT_SERVER_HOST: home.example.org
     PUSH_GATEWAY_URL: https://push.example.org
     PUSH_GATEWAY_KEY: ''
+    # Crash and error reports go nowhere while this is empty (no switch in Settings). Set from the CRASH_REPORT_DSN repository variable.
+    CRASH_REPORT_DSN: ''
     # Keep NotificationService/NSE-*-filtering.entitlements identical to the plain files plus the filtering key.
     NSE_FILTERING: 'NO'
     NSE_FILTERING_YES_SUFFIX: '-filtering'
@@ -66,6 +68,7 @@ targets:
         PasskeyDomains: $(PASSKEY_DOMAINS)
         PushGatewayURL: $(PUSH_GATEWAY_URL)
         PushGatewayKey: $(PUSH_GATEWAY_KEY)
+        CrashReportDSN: $(CRASH_REPORT_DSN)
         APNSEnvironment: $(APNS_ENVIRONMENT)
         KeychainAccessGroup: $(AppIdentifierPrefix)$(APP_ID).shared
         MLSKeychainAccessGroup: $(AppIdentifierPrefix)$(APP_ID).shared
@@ -120,6 +123,7 @@ targets:
         PasskeyDomains: $(PASSKEY_DOMAINS)
         PushGatewayURL: $(PUSH_GATEWAY_URL)
         PushGatewayKey: $(PUSH_GATEWAY_KEY)
+        CrashReportDSN: $(CRASH_REPORT_DSN)
         APNSEnvironment: $(APNS_ENVIRONMENT)
         KeychainAccessGroup: $(AppIdentifierPrefix)$(APP_ID).shared
         MLSKeychainAccessGroup: $(AppIdentifierPrefix)$(APP_ID).shared

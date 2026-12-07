@@ -110,14 +110,15 @@ struct LiveMessaging {
         session: Session, client: ServerClient, network: NetworkType, settings: AutoDownloadSettings,
         readReceipts: Bool
     ) async -> LiveMessaging? {
-        guard let container else { log.error("chats unavailable: no data folder"); return nil }
-        guard makeEngineAvailable() else { log.error("chats unavailable: no MLS engine in this build"); return nil }
+        guard let container else { log.error("chats unavailable: no data folder"); ReportHub.shared.report(.chatsNoDataFolder); return nil }
+        guard makeEngineAvailable() else { log.error("chats unavailable: no MLS engine in this build"); ReportHub.shared.report(.mlsEngineUnavailable); return nil }
         let database: Database
         do {
             database = try Database(url: MessagingLocations.databaseURL(in: container))
             try migrate(database)
         } catch {
             log.error("chats unavailable: database open or migrate failed: \(String(describing: error), privacy: .public)")
+            ReportHub.shared.report(.chatsDatabaseFailed)
             return nil
         }
         let now: @Sendable () -> Date = { Date() }
@@ -134,16 +135,18 @@ struct LiveMessaging {
                     wipeMLS: { try MessagingLocations.removeMLSStorage(in: container) }, deleteSigningKey: deleteSigningKey) })
         } catch {
             log.error("chats unavailable: local data prepare failed: \(String(describing: error), privacy: .public)")
+            ReportHub.shared.report(.chatsLocalDataFailed)
             return nil
         }
         do {
             try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
         } catch {
             log.error("chats unavailable: media folder failed: \(String(describing: error), privacy: .public)")
+            ReportHub.shared.report(.chatsMediaFolderFailed)
             return nil
         }
         guard let mls = makeEngine(container: container, accountID: session.accountID, deviceID: session.deviceID)
-        else { log.error("chats unavailable: MLS engine failed to open its storage"); return nil }
+        else { log.error("chats unavailable: MLS engine failed to open its storage"); ReportHub.shared.report(.mlsStorageFailed); return nil }
         let deps = MessagingDeps(
             me: (session.accountID, session.deviceID), server: client, mls: mls,
             repo: repo, lock: lock,

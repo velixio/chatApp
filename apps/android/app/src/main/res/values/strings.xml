@@ -443,6 +443,8 @@
     <string name="signal_typing">typing…</string>
     <string name="signal_online">online</string>
     <string name="signal_last_seen">last seen %1$s</string>
+    <string name="privacy_crash_reports">Send crash reports</string>
+    <string name="privacy_crash_reports_footer">Sends technical details about crashes and errors to the developers. Never your messages, contacts or keys.</string>
     <string name="privacy_blocked">Blocked</string>
     <string name="privacy_blocked_empty">No one blocked</string>
     <string name="blocked_unblock">Unblock</string>

@@ -36,6 +36,20 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun crashReportsAreOffByDefaultAndSurviveARestartAndAReset() {
+        prefs.edit().clear().commit()
+        assertEquals(false, SettingsStore(prefs).crashReports.value)
+        assertEquals(false, SettingsStore.storedCrashReports(prefs))
+        SettingsStore(prefs).setCrashReports(true)
+        assertEquals(true, SettingsStore(prefs).crashReports.value)
+        assertEquals(true, SettingsStore.storedCrashReports(prefs))
+        SettingsStore(prefs).reset(UserSettings())
+        assertEquals(true, SettingsStore.storedCrashReports(prefs))
+        SettingsStore(prefs).setCrashReports(false)
+        assertEquals(false, SettingsStore.storedCrashReports(prefs))
+    }
+
+    @Test
     fun aValueUpdatedInOneStoreIsReadByASecondOverTheSamePreferences() {
         prefs.edit().clear().commit()
         val first = SettingsStore(prefs)
