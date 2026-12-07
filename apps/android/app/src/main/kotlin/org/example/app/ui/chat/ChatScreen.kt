@@ -638,7 +638,8 @@ fun ChatScreen(
             val lastUnseen = remember { intArrayOf(0) }
             if (unseen > 0) lastUnseen[0] = unseen
             val label = if (unseen > 0) stringResource(R.string.chat_scroll_to_newest_count, unseen) else stringResource(R.string.chat_scroll_to_newest)
-            AnimatedVisibility(
+            // Inside the Column the bare name would pick ColumnScope.AnimatedVisibility, which this Box may not call.
+            androidx.compose.animation.AnimatedVisibility(
                 visible = !atBottom,
                 modifier = Modifier.align(Alignment.BottomEnd),
                 enter = Motion.popIn(reduce), exit = Motion.popOut(reduce),
@@ -652,7 +653,7 @@ fun ChatScreen(
                 ) {
                     BadgedBox(
                         badge = {
-                            AnimatedVisibility(visible = unseen > 0, enter = Motion.popIn(reduce), exit = Motion.popOut(reduce)) {
+                            androidx.compose.animation.AnimatedVisibility(visible = unseen > 0, enter = Motion.popIn(reduce), exit = Motion.popOut(reduce)) {
                                 Badge(containerColor = MaterialTheme.colorScheme.primary) {
                                     AnimatedContent(
                                         targetState = lastUnseen[0],
