@@ -1,5 +1,5 @@
 # The signed and notarized Mac disk image, from main or a release tag pointing into main.
-# Started by hand it only keeps the image as a build artifact. Started by a tagged release (the
+# Started by hand without a tag it only keeps the image as a build artifact. For a tagged release (the
 # `release` workflow) it also attaches the image to that GitHub Release as App-<tag>-mac.dmg,
 # the file the server offers to the Mac app as an update, and then publishes that release as
 # the full, latest release. Like ios-testflight.yml it runs on
@@ -9,6 +9,11 @@ name: Mac Developer ID
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to build and attach the verified disk image to
+        required: false
+        type: string
   workflow_run:
     workflows: [release]
     types: [requested]
@@ -17,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mac-developer-id-${{ github.event.workflow_run.head_branch || github.ref }}
+  group: mac-developer-id-${{ github.event.workflow_run.head_branch || inputs.release_tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -39,17 +44,18 @@ jobs:
           fetch-depth: 0
 
       - name: Select the tagged release
-        if: github.event_name == 'workflow_run'
+        if: github.event_name == 'workflow_run' || inputs.release_tag != ''
         env:
-          TAG: ${{ github.event.workflow_run.head_branch }}
+          TAG: ${{ github.event.workflow_run.head_branch || inputs.release_tag }}
           RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)([-+][0-9A-Za-z.+-]+)?$ ]]
           version="${BASH_REMATCH[1]}"
-          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$RELEASE_SHA"
-          git merge-base --is-ancestor "$RELEASE_SHA" origin/main
-          git checkout --detach "$RELEASE_SHA"
+          commit=$(git rev-parse "refs/tags/$TAG^{commit}")
+          if [[ -n "$RELEASE_SHA" ]]; then test "$commit" = "$RELEASE_SHA"; fi
+          git merge-base --is-ancestor "$commit" origin/main
+          git checkout --detach "$commit"
           echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Check signing configuration
@@ -61,6 +67,51 @@ jobs:
         run: |
           for name in ASC_KEY ASC_KEY_ID ASC_ISSUER_ID TEAM_ID; do
             test -n "${!name}" || { echo "::error::Missing signing setting $name"; exit 1; }
+          done
+
+      - name: Install Mac Developer ID identity and profiles
+        env:
+          P12: ${{ secrets.CHATAPP_MAC_DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.CHATAPP_MAC_P12_PASSWORD }}
+          APP_PROFILE: ${{ secrets.CHATAPP_MAC_APP_PROFILE }}
+          NSE_PROFILE: ${{ secrets.CHATAPP_MAC_NSE_PROFILE }}
+          APP_ID: ${{ vars.APP_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in P12 P12_PASSWORD APP_PROFILE NSE_PROFILE; do
+            test -n "${!name}" || { echo "::error::Missing Mac signing setting $name"; exit 1; }
+          done
+          keychain="$RUNNER_TEMP/chatapp-mac.keychain-db"
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 5400 "$keychain"
+          p12="$RUNNER_TEMP/chatapp-mac.p12"
+          trap 'rm -f "$p12"' EXIT
+          printf '%s' "$P12" | base64 -D > "$p12"
+          security import "$p12" -k "$keychain" -P "${P12_PASSWORD%$'\n'}" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          keychains=()
+          while IFS= read -r line; do keychains+=("$line"); done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"([^"]+)"$/\1/')
+          security list-keychains -d user -s "$keychain" "${keychains[@]}"
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:/ {print $2}')
+          [[ "$identity" =~ ^[0-9A-Fa-f]{40}$ ]]
+          echo "MAC_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+          profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$profiles"
+          for var in APP_PROFILE NSE_PROFILE; do
+            bundle="$APP_ID.mac"
+            if [[ "$var" == NSE_PROFILE ]]; then bundle="$bundle.nse"; fi
+            file="$RUNNER_TEMP/$var.provisionprofile"
+            printf '%s' "${!var}" | base64 -D > "$file"
+            security cms -D -i "$file" > "$RUNNER_TEMP/profile.plist"
+            plist=/usr/libexec/PlistBuddy
+            test "$("$plist" -c 'Print :Entitlements:com.apple.application-identifier' "$RUNNER_TEMP/profile.plist")" = "$TEAM_ID.$bundle"
+            uuid=$(plutil -extract UUID raw "$RUNNER_TEMP/profile.plist")
+            cp "$file" "$profiles/$uuid.provisionprofile"
+            echo "MAC_${var}_UUID=$uuid" >> "$GITHUB_ENV"
           done
 
       - name: Build the MLS engine
@@ -91,6 +142,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           SERVER_HOST: ${{ vars.SERVER_HOST }}
+          APP_ID: ${{ vars.APP_ID }}
         run: |
           set -euo pipefail
           [[ -n "$SERVER_HOST" ]] || { echo "::error::Set the SERVER_HOST repository variable"; exit 1; }
@@ -110,16 +162,20 @@ jobs:
             -destination 'generic/platform=macOS' -archivePath "$work/App.xcarchive" \
             "${auth[@]}" DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
             ENABLE_HARDENED_RUNTIME=YES DEFAULT_SERVER_HOST="$SERVER_HOST" \
-            PASSKEY_DOMAINS="$SERVER_HOST" "${version_args[@]}" archive 2>&1 | tee "$work/archive.log" \
+            PASSKEY_DOMAINS="$SERVER_HOST" ${version_args[@]+"${version_args[@]}"} archive 2>&1 | tee "$work/archive.log" \
             || { grep -E "error:|\*\* ARCHIVE FAILED" "$work/archive.log" | head -20 | sed "s/^/::error::/"; exit 1; }
 
           options="$work/ExportOptions.plist"
           plutil -create xml1 "$options"
           plutil -insert method -string developer-id "$options"
           plutil -insert teamID -string "$TEAM_ID" "$options"
-          plutil -insert signingStyle -string automatic "$options"
+          plutil -insert signingStyle -string manual "$options"
+          plutil -insert signingCertificate -string "$MAC_SIGNING_IDENTITY" "$options"
+          /usr/libexec/PlistBuddy -c 'Add :provisioningProfiles dict' \
+            -c "Add :provisioningProfiles:$APP_ID.mac string $MAC_APP_PROFILE_UUID" \
+            -c "Add :provisioningProfiles:$APP_ID.mac.nse string $MAC_NSE_PROFILE_UUID" "$options"
           xcodebuild -exportArchive -archivePath "$work/App.xcarchive" \
-            -exportOptionsPlist "$options" -exportPath "$work/export" "${auth[@]}" 2>&1 | tee "$work/export.log" \
+            -exportOptionsPlist "$options" -exportPath "$work/export" 2>&1 | tee "$work/export.log" \
             || { grep -E "error:|\*\* EXPORT FAILED" "$work/export.log" | head -20 | sed "s/^/::error::/"; exit 1; }
 
           app="$work/export/App.app"
@@ -134,6 +190,7 @@ jobs:
           ln -s /Applications "$work/image/Applications"
           dmg="$RUNNER_TEMP/ChatApp-Mac.dmg"
           hdiutil create -volname ChatApp -srcfolder "$work/image" -format UDZO "$dmg"
+          codesign --sign "$MAC_SIGNING_IDENTITY" --timestamp "$dmg"
           xcrun notarytool submit "$dmg" --key "$key" --key-id "$ASC_KEY_ID" \
             --issuer "$ASC_ISSUER_ID" --wait --output-format json > "$work/notary.json"
           test "$(plutil -extract status raw "$work/notary.json")" = Accepted
@@ -143,6 +200,12 @@ jobs:
           hdiutil attach -readonly -nobrowse -mountpoint "$work/mounted" "$dmg"
           spctl --assess --type execute --verbose "$work/mounted/App.app"
           hdiutil detach "$work/mounted"
+
+      - name: Remove temporary signing keychain
+        if: always()
+        run: |
+          keychain="$RUNNER_TEMP/chatapp-mac.keychain-db"
+          if [[ -f "$keychain" ]]; then security delete-keychain "$keychain"; fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -154,7 +217,7 @@ jobs:
   # release but sees none of the signing secrets.
   attach:
     needs: distribute
-    if: github.event_name == 'workflow_run'
+    if: github.event_name == 'workflow_run' || inputs.release_tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -167,7 +230,7 @@ jobs:
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.workflow_run.head_branch }}
+          TAG: ${{ github.event.workflow_run.head_branch || inputs.release_tag }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]
