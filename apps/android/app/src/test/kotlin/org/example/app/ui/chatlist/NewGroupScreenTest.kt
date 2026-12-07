@@ -79,7 +79,7 @@ class NewGroupScreenTest {
         kotlinx.coroutines.runBlocking { store.createGroup(store.contacts.value.take(2).map { it.id }, "Book club", null) }
         val vm = ChatListViewModel(store, server, kotlinx.coroutines.flow.MutableStateFlow(UserSettings()), NetworkType.Wifi)
         rule.setContent {
-            AppTheme { ChatListScreen(vm, onOpenChat = {}, onOpenRequests = {}, onNewChat = {}, onSearch = {}, onOpenArchive = {}) }
+            AppTheme { ChatListScreen(vm, onOpenChat = {}, onNewChat = {}, onSearch = {}, onOpenArchive = {}) }
         }
         rule.onNodeWithText("Book club").assertIsDisplayed()
     }

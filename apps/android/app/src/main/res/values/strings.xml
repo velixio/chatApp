@@ -75,7 +75,6 @@
     <string name="folder_unread">Unread</string>
     <string name="folder_groups">Groups</string>
     <string name="folder_unread_count">Unread %1$d</string>
-    <string name="requests_row">Message requests · %1$d</string>
     <string name="new_chat">New chat</string>
     <string name="select_a_chat">Select a chat</string>
     <string name="more_options">More options</string>
@@ -393,9 +392,6 @@
     <string name="link_too_many">Too many unused links. Wait for one to expire.</string>
     <string name="link_make_failed">Couldn\'t make a link. Try again.</string>
     <string name="link_problem_ok">OK</string>
-    <string name="requests_title">Message requests</string>
-    <string name="requests_footer">Their calls won\'t ring until you accept.</string>
-    <string name="requests_empty">No message requests</string>
 
     <!-- Settings -->
     <string name="settings_server">Server</string>
@@ -575,10 +571,13 @@
     <string name="chat_viewer_title">%1$s, %2$s</string>
     <string name="chat_forward_to">Forward to…</string>
     <string name="chat_original_message">Original message</string>
-    <string name="chat_request_accept">Accept</string>
+    <string name="chat_request_accept">Add</string>
+    <string name="request_not_in_contacts">Not in your contacts</string>
+    <string name="request_add_label">Add to contacts</string>
+    <string name="request_block_label">Block this person</string>
+    <string name="request_report_label">Report this chat</string>
     <string name="chat_request_block">Block</string>
     <string name="chat_request_report">Report</string>
-    <string name="chat_request_explainer">Not in your contacts. Calls won\'t ring until you accept.</string>
     <string name="report_body">The last 10 messages go to the server admin.</string>
 
     <!-- Media in a chat -->

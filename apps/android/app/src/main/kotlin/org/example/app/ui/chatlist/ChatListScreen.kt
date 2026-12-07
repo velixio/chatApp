@@ -65,7 +65,6 @@ import org.example.app.R
 fun ChatListScreen(
     viewModel: ChatListViewModel,
     onOpenChat: (String) -> Unit,
-    onOpenRequests: () -> Unit,
     onNewChat: () -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
@@ -133,7 +132,7 @@ fun ChatListScreen(
                 PlaceholderRows(Modifier.weight(1f))
                 return@Column
             }
-            if (state.rows.isEmpty() && state.requestCount == 0 && state.archivedRows.isEmpty()) {
+            if (state.rows.isEmpty() && state.archivedRows.isEmpty()) {
                 Column(Modifier.weight(1f).fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Icon(painterResource(R.drawable.ic_chats), contentDescription = null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
                     Text(
@@ -145,16 +144,6 @@ fun ChatListScreen(
                 return@Column
             }
             LazyColumn(Modifier.weight(1f).nestedScroll(hideOnScroll.connection)) {
-                if (state.requestCount > 0) {
-                    item(key = "requests") {
-                        val title = stringResource(R.string.requests_row, state.requestCount)
-                        ListItem(
-                            modifier = Modifier.clickable(role = Role.Button, onClick = onOpenRequests),
-                            leadingContent = { Icon(painterResource(R.drawable.ic_inbox), contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                            headlineContent = { Text(title, color = MaterialTheme.colorScheme.primary) },
-                        )
-                    }
-                }
                 if (state.archivedRows.isNotEmpty()) {
                     item(key = "archived") {
                         // One item for a screen reader: "Archived, N".

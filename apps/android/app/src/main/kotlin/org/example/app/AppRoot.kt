@@ -54,7 +54,6 @@ import org.example.app.core.links.LinkOutcome
 import org.example.app.core.links.LinkProblem
 import org.example.app.core.links.LinkProblemException
 import org.example.app.ui.contacts.ContactsScreen
-import org.example.app.ui.contacts.MessageRequestsScreen
 import org.example.app.ui.settings.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -126,7 +125,6 @@ private const val INFO = "chatinfo/{id}"
 private const val GALLERY = "gallery/{id}"
 /** The approving phone scans a new device's code (opened from Linked devices). */
 const val LINK_SCAN = "linkscan"
-private const val REQUESTS = "requests"
 private const val ARCHIVE = "archive"
 private const val ADD_CONTACT = "addcontact"
 private const val NEW_CHAT = "newchat"
@@ -418,7 +416,6 @@ fun AppRoot(
                             // Read so the pane follows the store: a chat that no longer exists (blocked, removed, a
                             // restored id from before) shows the empty state.
                             graph.chatStore.chats.collectAsState().value
-                            graph.chatStore.requests.collectAsState().value
                             val shown = paneChat
                             val id = shown?.takeIf { graph.chatStore.chat(it) != null }
                             // Judged on what this composition saw: a chat opened a moment later is not this one's to drop.
@@ -467,7 +464,7 @@ fun AppRoot(
                             factory = factory { ChatListViewModel(graph.chatStore, graph.serverPolicy, graph.settingsStore.settings, graph.network, graph.connectionStatus, graph.signals) },
                         )
                         ChatListScreen(
-                            vm, onOpenChat = { openChat.value(it, null) }, onOpenRequests = { nav.navigate(REQUESTS) },
+                            vm, onOpenChat = { openChat.value(it, null) },
                             onNewChat = { nav.navigate(NEW_CHAT) }, onSearch = { nav.navigate(SEARCH) },
                             onOpenArchive = { nav.navigate(ARCHIVE) },
                             selectedChatId = if (wide) paneChat else null,
@@ -508,9 +505,6 @@ fun AppRoot(
                     factory = factory { ChatListViewModel(graph.chatStore, graph.serverPolicy, graph.settingsStore.settings, graph.network, graph.connectionStatus, graph.signals) },
                 )
                 ArchiveScreen(vm, onOpenChat = { openChat.value(it, null) }, onBack = { nav.popBackStack() })
-            }
-            composable(REQUESTS) {
-                MessageRequestsScreen(graph.chatStore, onOpenChat = { openChat.value(it, null) }, onBack = { nav.popBackStack() })
             }
             composable(ADD_CONTACT) {
                 var pasting by remember { mutableStateOf(false) }

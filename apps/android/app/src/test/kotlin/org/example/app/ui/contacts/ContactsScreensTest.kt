@@ -61,23 +61,6 @@ class ContactsScreensTest {
     }
 
     @Test
-    fun requestsListStrangersWithAFooter() {
-        val opened = mutableListOf<String>()
-        rule.setContent { AppTheme { MessageRequestsScreen(store(), onOpenChat = { opened += it }, onBack = {}) } }
-        rule.onNodeWithText("Message requests").assertIsDisplayed()
-        rule.onNodeWithText("Their calls won't ring until you accept.").assertIsDisplayed()
-        rule.onNodeWithText("Unknown Caller").performClick()
-        assertEquals(listOf("chat-stranger1"), opened)
-    }
-
-    @Test
-    fun emptyRequests() {
-        val empty = SampleChatStore(SampleData.make(Instant.now()).copy(requestSenders = emptyList(), chats = emptyList()))
-        rule.setContent { AppTheme { MessageRequestsScreen(empty, onOpenChat = {}, onBack = {}) } }
-        rule.onNodeWithText("No message requests").assertIsDisplayed()
-    }
-
-    @Test
     fun usernameIsShownWithAnAtSignThroughTheStringResource() {
         rule.setContent { AppTheme { ContactsScreen(store(), inviteUrl = "x", onOpenChat = {}, onAddContact = {}, onInvite = {}) } }
         val labels = rule.allLabels()

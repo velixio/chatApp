@@ -1,10 +1,13 @@
 package org.example.app.ui.chat
 
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.example.app.core.calls.NetworkType
 import org.example.app.core.chats.ChatStore
 import org.example.app.core.chats.MessageContent
 import org.example.app.core.chats.SampleChatStore
+import org.example.app.core.chats.SampleData
 import org.example.app.core.settings.AutoDownloadSettings
 import org.example.app.core.settings.MediaKind
 import org.example.app.ui.msg
@@ -43,6 +46,16 @@ class ChatViewModelTest {
         // A message in this chat does update the state.
         inner.receive(MessageContent.Text("here"), inner.contact("riya")!!)
         assertEquals(2, vm.state.value.messages.size)
+    }
+
+    @Test
+    fun sendingInAMessageRequestAcceptsIt() {
+        val store = SampleChatStore(SampleData.make(java.time.Instant.now()))
+        val vm = ChatViewModel(store, "chat-stranger1", NetworkType.Wifi) { AutoDownloadSettings() }
+        assertTrue(store.chat("chat-stranger1")!!.isRequest)
+        assertTrue(vm.send("hello"))
+        assertFalse(store.chat("chat-stranger1")!!.isRequest)
+        assertTrue(store.requests.value.none { it.id == "chat-stranger1" })
     }
 
     @Test

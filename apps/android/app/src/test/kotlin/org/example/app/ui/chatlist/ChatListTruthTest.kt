@@ -39,7 +39,7 @@ class ChatListTruthTest {
     private fun launch(store: SampleChatStore) {
         val vm = ChatListViewModel(store, server, MutableStateFlow(UserSettings()), NetworkType.Wifi, status)
         rule.setContent {
-            AppTheme { ChatListScreen(vm, onOpenChat = {}, onOpenRequests = {}, onNewChat = { newChats++ }, onSearch = { searches++ }) }
+            AppTheme { ChatListScreen(vm, onOpenChat = {}, onNewChat = { newChats++ }, onSearch = { searches++ }) }
         }
     }
 

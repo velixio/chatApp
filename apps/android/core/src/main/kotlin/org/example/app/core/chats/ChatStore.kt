@@ -21,8 +21,9 @@ interface ChatStore {
     val myStoredName: String
     val contacts: StateFlow<List<Contact>>
     val folders: StateFlow<List<ChatFolder>>
-    /** Chats that are not message requests, pinned first, then newest first. Archived chats are included: see [ChatListOrder.visible]. */
+    /** Every chat, requests (a first message from a non-contact) included; pinned first, then newest first. Archived chats are included: see [ChatListOrder.visible]. */
     val chats: StateFlow<List<Chat>>
+    /** The chats of [chats] that are still message requests (not in the contacts); they also show in [chats]. */
     val requests: StateFlow<List<Chat>>
     /** Account IDs this device has blocked. */
     val blockedIds: StateFlow<Set<String>>

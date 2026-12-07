@@ -54,8 +54,6 @@ data class ChatRowModel(
 data class ChatListState(
     val folders: List<FolderChip>,
     val selectedFolderId: String,
-    /** Number of message requests; they never count towards Unread. */
-    val requestCount: Int,
     val rows: List<ChatRowModel>,
     val serverHost: String,
     val modeKey: String,
@@ -80,7 +78,7 @@ class ChatListViewModel(
     private val selected = MutableStateFlow(ChatFolder.All.id)
 
     val state: StateFlow<ChatListState> =
-        combine(store.chats, store.requests, store.folders, selected, settings) { all, requests, folders, selectedId, user ->
+        combine(store.chats, store.folders, selected, settings) { all, folders, selectedId, user ->
             val archived = ChatListOrder.visible(all, archive = true)
             val groups = selectedId == GROUPS.id
             val folder = if (groups) ChatFolder.All else folders.firstOrNull { it.id == selectedId } ?: ChatFolder.All
@@ -90,7 +88,6 @@ class ChatListViewModel(
             ChatListState(
                 folders = chips.toMutableList().apply { add(unreadAt + 1, FolderChip(GROUPS, 0)) },
                 selectedFolderId = if (groups) GROUPS.id else folder.id,
-                requestCount = requests.size,
                 rows = store.chats(folder).filter { !groups || it.isGroup }.map(::rowOf),
                 archivedRows = archived.map(::rowOf),
                 archivedUnread = archived.count { it.isUnread },
@@ -130,7 +127,7 @@ class ChatListViewModel(
         )
     }
 
-    private fun initial() = ChatListState(emptyList(), ChatFolder.All.id, 0, emptyList(), server.host, DataModePolicy.stripLabelKey(server, settings.value.call, network), loaded = false)
+    private fun initial() = ChatListState(emptyList(), ChatFolder.All.id, emptyList(), server.host, DataModePolicy.stripLabelKey(server, settings.value.call, network), loaded = false)
 
     companion object {
         /** The Groups filter chip. */

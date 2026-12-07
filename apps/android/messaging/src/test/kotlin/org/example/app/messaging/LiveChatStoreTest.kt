@@ -269,6 +269,8 @@ class LiveChatStoreTest {
         bob.repo.insertMessage(MessageRecord("m-1", "acc-mallory", null, "acc-mallory", "d", NOW + 1, NOW, org.example.app.messaging.content.ContentCodec.encode(ContentEnvelope.Text("m-1", NOW, "hi")), "delivered"))
         s.refresh()
         assertEquals(setOf("acc-ana", "acc-mallory"), s.requests.value.map { it.id }.toSet())
+        // Requests are ordinary chats in the list; the request flow only says which of them are not accepted yet.
+        assertTrue(s.chats.value.any { it.id == "acc-mallory" && it.isRequest })
     }
 
     @Test

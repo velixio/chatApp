@@ -75,10 +75,10 @@ class NotificationProcessorTest {
     }
 
     @Test
-    fun strangerIsARequest() = runTest {
+    fun strangerGetsAnOrdinaryMessageNotice() = runTest {
         val s = setup(contact = false)
         val outcome = s.push(ContentEnvelope.Text("m-1", NOW, "secret text"))
-        assertIs<NotificationOutcome.Request>(outcome)
+        assertIs<NotificationOutcome.Message>(outcome)
         assertEquals("acc-ana", outcome.chatId)
     }
 

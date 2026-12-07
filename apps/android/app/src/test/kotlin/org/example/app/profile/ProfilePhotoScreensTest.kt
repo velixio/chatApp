@@ -59,7 +59,7 @@ class ProfilePhotoScreensTest {
         )
         rule.setContent {
             CompositionLocalProvider(LocalProfilePhotos provides s.profiles) {
-                AppTheme { ChatListScreen(vm, onOpenChat = {}, onOpenRequests = {}, onNewChat = {}, onSearch = {}) }
+                AppTheme { ChatListScreen(vm, onOpenChat = {}, onNewChat = {}, onSearch = {}) }
             }
         }
         waitForPhotos(1)

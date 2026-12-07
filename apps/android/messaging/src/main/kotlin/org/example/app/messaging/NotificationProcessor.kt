@@ -173,8 +173,8 @@ class NotificationProcessor(
             )
         }
         val contact = repo.contact(message.senderAccount)
-        if (contact == null || !contact.isContact) return NotificationOutcome.Request(message.chatId)
-        val name = ContactNames.shown(repo, contact)
+        // A stranger's first message is an ordinary chat that still carries the request bar: the same notice as a contact's.
+        val name = contact?.let { ContactNames.shown(repo, it) }?.takeIf { it.isNotEmpty() } ?: strings.someone
         return NotificationOutcome.Message(message.chatId, name, preview(message), message.expiresAt)
     }
 

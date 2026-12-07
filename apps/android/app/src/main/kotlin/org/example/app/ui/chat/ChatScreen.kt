@@ -497,12 +497,6 @@ fun ChatScreen(
                 // The search field is the only input while searching.
             } else if (state.chat?.readOnly == true) {
                 GroupReadOnlyBar()
-            } else if (state.isRequest) {
-                RequestBar(
-                    onAccept = onAccept,
-                    onBlock = { viewModel.blockTarget()?.let(onBlock) ?: run { blockError = true } },
-                    onReport = onReport,
-                )
             } else {
                 Composer(
                     enabled = !state.sendingPaused,
@@ -549,8 +543,17 @@ fun ChatScreen(
             }
         },
     ) { padding ->
+        Column(Modifier.padding(padding)) {
+        // A first message from someone who is not a contact is an ordinary chat; this bar stays until it is accepted.
+        if (state.isRequest && state.chat?.readOnly != true) {
+            RequestBar(
+                onAccept = onAccept,
+                onBlock = { viewModel.blockTarget()?.let(onBlock) ?: run { blockError = true } },
+                onReport = onReport,
+            )
+        }
         Box(
-            Modifier.padding(padding).onGloballyPositioned { c ->
+            Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { c ->
                 val r = c.boundsInWindow()
                 listBounds = androidx.compose.ui.unit.IntRect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
             },
@@ -675,6 +678,7 @@ fun ChatScreen(
                 { index -> (rowsRef.getOrNull(index - (if (typingRow) 1 else 0)) as? org.example.app.core.chats.ChatRow.DateRow)?.day },
                 Modifier.align(Alignment.TopCenter),
             )
+        }
         }
         if (blockError) {
             androidx.compose.material3.AlertDialog(

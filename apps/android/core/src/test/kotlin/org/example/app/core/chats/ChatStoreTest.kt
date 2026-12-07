@@ -49,25 +49,31 @@ class ChatStoreTest {
         assertTrue(chats.flatMap { it.messages }.any { it.content is MessageContent.Photo && it.media != null }, "a photo that draws itself")
     }
 
-    @Test fun allFolderIsNewestFirstAndExcludesRequests() {
+    @Test fun allFolderIsNewestFirstAndIncludesRequests() {
         val s = store()
         val all = s.chats(ChatFolder.All)
         // Pinned chats first (the group, pinned last, then Sam), then the rest newest first.
         assertEquals(listOf("g:sample-family", "chat-sam", "chat-riya"), all.take(3).map { it.id })
-        assertEquals(12, all.size)
-        assertTrue(all.none { it.isRequest })
+        assertEquals(13, all.size)
+        assertEquals(listOf("chat-stranger1"), all.filter { it.isRequest }.map { it.id })
         assertEquals(setOf("chat-riya", "chat-dev", "g:sample-family", "chat-meera"), s.chats(ChatFolder.Unread).map { it.id }.toSet())
         assertEquals(4, s.unreadChatCount())
     }
 
-    @Test fun strangersFirstMessageLandsInRequestsNotFoldersOrUnread() {
+    @Test fun strangersFirstMessageIsAnOrdinaryChatThatStillCarriesTheRequest() {
         val s = store()
         s.receive(MessageContent.Text("hello"), stranger2)
         val request = s.requests.value.first { it.contactId == "stranger2" }
         assertTrue(request.isRequest)
         assertEquals(1, request.unreadCount)
         assertTrue(request.folderIds.isEmpty())
-        assertTrue(s.chats(ChatFolder.All).none { it.contactId == "stranger2" })
+        assertTrue(s.chats(ChatFolder.All).any { it.contactId == "stranger2" })
+        assertTrue(s.chats(ChatFolder.Unread).any { it.contactId == "stranger2" })
+        assertEquals(5, s.unreadChatCount())
+        s.accept(request.id)
+        assertFalse(s.chat(request.id)!!.isRequest)
+        assertTrue(s.requests.value.none { it.contactId == "stranger2" })
+        assertTrue(s.chats(ChatFolder.All).any { it.contactId == "stranger2" })
         assertTrue(s.chats(ChatFolder.Unread).none { it.contactId == "stranger2" })
         assertEquals(4, s.unreadChatCount())
         assertEquals(2, s.requests.value.size)

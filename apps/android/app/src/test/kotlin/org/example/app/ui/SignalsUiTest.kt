@@ -73,7 +73,7 @@ class SignalsUiTest {
         rule.setContent {
             AppTheme {
                 if (showChat) ChatScreen(chat, myId = "me", onBack = {}, onOpenInfo = {}, onCall = null)
-                else ChatListScreen(list, onOpenChat = {}, onOpenRequests = {}, onNewChat = {}, onSearch = {})
+                else ChatListScreen(list, onOpenChat = {}, onNewChat = {}, onSearch = {})
             }
         }
         rule.onAllNodesWithText("typing…").assertCountEquals(0)

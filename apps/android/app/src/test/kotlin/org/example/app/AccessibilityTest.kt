@@ -76,7 +76,6 @@ import org.example.app.ui.chatlist.ChatRow
 import org.example.app.ui.chatlist.ChatRowModel
 import org.example.app.ui.contacts.AddContactScreen
 import org.example.app.ui.contacts.ContactsScreen
-import org.example.app.ui.contacts.MessageRequestsScreen
 import org.example.app.ui.allLabels
 import org.example.app.ui.msg
 import org.example.app.ui.onboarding.WelcomeScreen
@@ -131,7 +130,7 @@ class AccessibilityTest {
 
     @Test fun chatList() {
         val vm = ChatListViewModel(store(), server, MutableStateFlow(UserSettings()), NetworkType.Wifi)
-        screen { ChatListScreen(vm, onOpenChat = {}, onOpenRequests = {}, onNewChat = {}, onSearch = {}) }
+        screen { ChatListScreen(vm, onOpenChat = {}, onNewChat = {}, onSearch = {}) }
     }
 
     @Test fun chat() {
@@ -176,7 +175,6 @@ class AccessibilityTest {
 
     @Test fun addContact() = screen { AddContactScreen(store(), onBack = {}, onAdded = {}) }
 
-    @Test fun messageRequests() = screen { MessageRequestsScreen(store(), onOpenChat = {}, onBack = {}) }
 
     @Test fun callHistory() {
         val vm = CallHistoryViewModel(store())
@@ -280,7 +278,7 @@ class AccessibilityTest {
 
     @Test fun chatListMenu() {
         val vm = ChatListViewModel(store(), server, MutableStateFlow(UserSettings()), NetworkType.Wifi)
-        open({ ChatListScreen(vm, onOpenChat = {}, onOpenRequests = {}, onNewChat = {}, onSearch = {}) }) {
+        open({ ChatListScreen(vm, onOpenChat = {}, onNewChat = {}, onSearch = {}) }) {
             onNodeWithContentDescription("More options").performClick()
             onNodeWithText("Mark all as read").assertIsDisplayed()
         }
