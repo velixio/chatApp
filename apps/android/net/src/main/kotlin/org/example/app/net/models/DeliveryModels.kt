@@ -116,6 +116,12 @@ internal class InboxWire(
 internal class AckBody(@SerialName("upTo") val upTo: Long)
 
 @Serializable
+internal class ReceivedEntryWire(@SerialName("conversationID") val conversationID: String, @SerialName("seq") val seq: Long)
+
+@Serializable
+internal class ReceivedBody(@SerialName("messages") val messages: List<ReceivedEntryWire>)
+
+@Serializable
 internal class DeviceWire(
     @SerialName("id") val id: String,
     @SerialName("name") val name: String,

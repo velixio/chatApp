@@ -12,6 +12,7 @@ import org.example.app.contracts.MembersChange
 import org.example.app.contracts.ServerException
 import org.example.app.contracts.InboxItem
 import org.example.app.contracts.InboxPage
+import org.example.app.contracts.ReceivedRef
 import org.example.app.net.Auth
 import org.example.app.net.ServerClient
 import org.example.app.net.models.*
@@ -98,6 +99,12 @@ class DeliveryApiImpl(
 
     override suspend fun ack(upTo: Long) {
         client.requestNoContent("POST", "/v1/inbox/ack", encodeBody(AckBody(upTo)), Auth.Session)
+    }
+
+    override suspend fun received(messages: List<ReceivedRef>) {
+        if (messages.isEmpty()) return
+        val body = ReceivedBody(messages.map { ReceivedEntryWire(it.conversationId, it.seq) })
+        client.requestNoContent("POST", "/v1/inbox/received", encodeBody(body), Auth.Session)
     }
 
     override suspend fun devices(): List<DeviceRecord> =

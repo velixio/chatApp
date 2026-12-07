@@ -78,6 +78,9 @@ class NotificationProcessor(
 ) : PushPayloadHandler {
     private val pending = PendingReceipts(repo)
 
+    /** A push stored a message since the last [afterMessagePush]. */
+    private val storedByPush = java.util.concurrent.atomic.AtomicBoolean(false)
+
     /** Called by the dispatcher after it released `MlsGate`: sends the delivered receipts [onMessagePush] recorded. */
     override suspend fun afterMessagePush() {
         try {
@@ -87,6 +90,9 @@ class NotificationProcessor(
         } catch (_: Exception) {
             // The markers stay for the next drain.
         }
+        // The server's delivered tick: the push stored a message, so tell the server this device holds it. The item is not
+        // acked here (the next fetch does that, and reports it again if this failed).
+        if (storedByPush.getAndSet(false)) inbox.reportStored()
     }
 
     override suspend fun onMessagePush(padded: ByteArray): NotificationOutcome {
@@ -149,6 +155,7 @@ class NotificationProcessor(
                         // The push path never sends (the gate is held): the receipt goes out after the gate or at the next drain.
                         if (result is AppliedResult.Stored && result.message.senderAccount != me.accountId && !result.message.undecryptable) {
                             pending.record(result.message.id, result.message.chatId)
+                            storedByPush.set(true)
                         }
                     }
                 }

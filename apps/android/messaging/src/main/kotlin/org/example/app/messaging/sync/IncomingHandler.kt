@@ -2,6 +2,11 @@ package org.example.app.messaging.sync
 
 import org.example.app.core.chats.PollRules
 import java.util.Locale
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import org.example.app.contracts.InboxItem
 import org.example.app.contracts.Incoming
 import org.example.app.contracts.MemberKey
 import org.example.app.core.groups.GroupMerge
@@ -22,6 +27,7 @@ import org.example.app.messaging.ports.ConversationRecord
 import org.example.app.messaging.ports.MessageRecord
 import org.example.app.messaging.ports.RawInboxRecord
 import org.example.app.messaging.ports.Repository
+import org.example.app.messaging.send.SentSeqs
 
 /**
  * Applies one processed MLS result to the database. Shared by the inbox processor and (D7) the notification
@@ -378,6 +384,29 @@ class IncomingHandler(
                 senderDevice = null, sentAt = effectiveAt, receivedAt = clock.now(), envelope = body.encodeToByteArray(), status = "sent",
             ),
         )
+    }
+
+    /**
+     * The server's `delivered` event: [item].senderAccountId is the recipient account that now holds the message. The
+     * message is found by conversation and seq (what the post call returned), else by the client message ID in the
+     * payload. Counts like an encrypted delivered receipt: it never lowers `read`, and a group keeps it per member.
+     * Database only; the caller runs it in a transaction. Nothing here is decrypted.
+     */
+    fun applyDelivered(item: InboxItem, repo: Repository) {
+        val from = item.senderAccountId
+        if (from.isEmpty() || from == me.accountId) return
+        val bySeq = item.seq?.let { SentSeqs.messageId(repo, item.conversationId, it) }?.takeIf { repo.message(it) != null }
+        val id = bySeq ?: clientMsgId(item.payload) ?: return
+        val message = repo.message(id) ?: return
+        if (message.senderAccount != me.accountId) return
+        if (message.conversationId != null && message.conversationId != item.conversationId) return
+        applyReceipt(ReceiptKind.Delivered, listOf(id), from, clock.now(), message.chatId, repo)
+    }
+
+    private fun clientMsgId(payload: ByteArray): String? = try {
+        (Json.parseToJsonElement(payload.decodeToString()) as? JsonObject)?.get("clientMsgID")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }
+    } catch (_: Exception) {
+        null
     }
 
     /** A receipt counts when it is about my own messages (from the peer), or comes from one of my own devices. */

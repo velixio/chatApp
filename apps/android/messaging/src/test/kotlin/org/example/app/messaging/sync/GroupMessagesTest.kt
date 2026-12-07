@@ -215,6 +215,21 @@ class GroupMessagesTest {
     }
 
     @Test
+    fun theServersDeliveredEventsAreKeptPerMemberAndTheTickWaitsForEveryone() = runTest {
+        val w = joined()
+        w.say("ana1", "m-1", "tick me")
+        val ana = w.device("ana1")
+        w.device("bob1").processor.sync()
+        ana.processor.sync()
+        assertEquals(listOf("acc-bob" to "delivered"), ana.repo.receipts("m-1").map { it.accountId to it.kind })
+        assertEquals("sent", ana.repo.message("m-1")!!.status, "one of two is not delivered")
+        w.device("cat1").processor.sync()
+        ana.processor.sync()
+        assertEquals(listOf("acc-bob", "acc-cat"), ana.repo.receipts("m-1").map { it.accountId })
+        assertEquals(listOf("m-1"), ana.repo.messages(chatId, null, 50).filter { it.senderAccount == "acc-ana" }.map { it.id }, "the events show nothing")
+    }
+
+    @Test
     fun aReceiptFromANonMemberOrForSomeoneElsesMessageIsIgnored() = runTest {
         val w = joined()
         val ana = w.device("ana1")

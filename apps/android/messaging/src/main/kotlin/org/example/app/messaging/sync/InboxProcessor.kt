@@ -14,6 +14,7 @@ import org.example.app.contracts.MembersEvent
 import org.example.app.contracts.membersEvent
 import org.example.app.contracts.MlsEngine
 import org.example.app.contracts.MlsException
+import org.example.app.contracts.ReceivedRef
 import org.example.app.contracts.ServerException
 import org.example.app.messaging.ports.Clock
 import org.example.app.messaging.ports.ConversationMode
@@ -131,11 +132,16 @@ class InboxProcessor(
         while (fetched < maxItems) {
             val page = server.inbox(storedCursor(), minOf(PAGE_SIZE, maxItems - fetched))
             val last = page.items.maxOfOrNull { it.cursor } ?: return true
-            // A `members` item has nothing to decrypt: it is an event, not a raw row.
+            // Only an MLS item becomes a raw row. A `members` or `delivered` item has nothing to decrypt: it is an event,
+            // and the `delivered` one is applied in the same write as the cursor. Any other kind (one a newer server
+            // may send) is acknowledged and ignored, never shown as undecryptable.
             repo.transaction {
-                repo.insertRaw(page.items.filter { it.kind != "members" }.map(::raw))
+                repo.insertRaw(page.items.filter { it.kind in RAW_KINDS }.map(::raw))
+                for (item in page.items) if (item.kind == "delivered") handler.applyDelivered(item, repo)
                 repo.set(CURSOR_KEY, last.toString().encodeToByteArray())
             }
+            // The server counts a message as held only while it is in this device's inbox: report before the ack.
+            reportReceived(page.items)
             server.ack(last)
             for (event in page.items.mapNotNull { it.membersEvent() }) {
                 try {
@@ -151,6 +157,42 @@ class InboxProcessor(
             if (!page.more) return true
         }
         return false
+    }
+
+    /**
+     * `POST /v1/inbox/received` for the messages from other accounts in [items], at most 100 a call. Best effort: a
+     * failure only delays the sender's tick and never holds back the ack.
+     */
+    private suspend fun reportReceived(items: List<InboxItem>) {
+        val refs = items.filter { it.kind == "message" && it.seq != null && it.senderAccountId != conversations.localAccountId }
+            .map { ReceivedRef(it.conversationId, it.seq!!) }
+        for (batch in refs.chunked(RECEIVED_BATCH)) {
+            try {
+                server.received(batch)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The sender still gets the encrypted receipt.
+            }
+        }
+    }
+
+    /**
+     * For the push path, which stores a message from the push itself and leaves it in the server's inbox (the next fetch
+     * acks it): reads the waiting items, without storing or acking, and reports the messages from others this device has
+     * already stored. Must run outside `MlsGate`. Best effort, never throws.
+     */
+    suspend fun reportStored() {
+        try {
+            fetchSection.withLock {
+                val page = server.inbox(storedCursor(), PAGE_SIZE)
+                reportReceived(page.items.filter { repo.isProcessed(PayloadHash.of(it.payload)) })
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The next fetch reports them before it acks.
+        }
     }
 
     private fun storedCursor(): Long? = repo.get(CURSOR_KEY)?.decodeToString()?.toLongOrNull()
@@ -425,6 +467,10 @@ class InboxProcessor(
             else -> false
         }
         const val PAGE_SIZE = 100
+        private const val RECEIVED_BATCH = 100
+
+        /** The inbox kinds that carry an MLS payload. */
+        private val RAW_KINDS = setOf("message", "commit", "welcome")
 
         /** Failed drains of one item (an unknown error while planning a join) before it is parked. */
         const val MAX_JOIN_TRIES = 5
