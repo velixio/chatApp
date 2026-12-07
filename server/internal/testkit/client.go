@@ -102,6 +102,12 @@ func (c *Client) Do(p *core.Principal, method, path string, body any) *Response 
 // Authorization header.
 func (c *Client) DoToken(token, method, path string, body any) *Response {
 	c.t.Helper()
+	return c.DoHeader(token, method, path, body, "", "")
+}
+
+// DoHeader is DoToken with one extra request header (none when key is empty).
+func (c *Client) DoHeader(token, method, path string, body any, key, value string) *Response {
+	c.t.Helper()
 	var rd io.Reader
 	jsonBody := false
 	switch b := body.(type) {
@@ -123,6 +129,9 @@ func (c *Client) DoToken(token, method, path string, body any) *Response {
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if key != "" {
+		req.Header.Set(key, value)
 	}
 	rec := httptest.NewRecorder()
 	c.Handler.ServeHTTP(rec, req)

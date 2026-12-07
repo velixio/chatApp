@@ -242,6 +242,38 @@ export function badge(text, kind) {
   return el("span", { className: "badge " + (kind || "neutral") }, text);
 }
 
+const APP_PLATFORMS = { ios: "iPhone", macos: "Mac", android: "Android" };
+
+// latestRelease returns the newest release version the server knows ("" when
+// unknown or the update check is off). A failure just means no "(older)" marks.
+export async function latestRelease() {
+  try {
+    const o = await api("GET", "/admin/api/overview");
+    return (o.update && o.update.latest) || "";
+  } catch (err) {
+    return "";
+  }
+}
+
+// isOlder reports whether dotted version a is lower than b.
+export function isOlder(a, b) {
+  if (!a || !b) return false;
+  const x = a.split(".").map(Number);
+  const y = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d !== 0) return d < 0;
+  }
+  return false;
+}
+
+// appVersionText builds "iPhone 0.4.3 (older)" for a reported app version. The
+// "(older)" mark is muted and only shown when latest is known.
+export function appVersionText(platform, version, build, latest) {
+  const text = (APP_PLATFORMS[platform] || platform) + " " + version + (build ? " (" + build + ")" : "");
+  return el("span", {}, text, isOlder(version, latest) ? el("span", { className: "muted" }, " (older)") : null);
+}
+
 // focusOn moves keyboard focus to a node after the page redrew the control that
 // had it. A node that cannot take focus by itself gets a tabindex first.
 export function focusOn(node) {

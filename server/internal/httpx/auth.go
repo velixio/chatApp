@@ -18,6 +18,13 @@ func PrincipalFrom(ctx context.Context) core.Principal {
 	return p
 }
 
+// AppVersionRecorder is an optional extra on a SessionVerifier. After a
+// successful Verify, authenticate hands it the raw X-App-Version header. It
+// has no error to return: it must never fail or hold up the request.
+type AppVersionRecorder interface {
+	RecordAppVersion(ctx context.Context, deviceID, header string)
+}
+
 // authenticate checks the "Authorization: Bearer <token>" header, and nothing
 // else, with the verifier. A missing, malformed, unknown or revoked token is
 // the same 401. Any other verifier error (a database outage, say) is returned
@@ -38,6 +45,11 @@ func authenticate(v core.SessionVerifier, h HandlerFunc) HandlerFunc {
 		}
 		if err != nil {
 			return err
+		}
+		if rec, ok := v.(AppVersionRecorder); ok {
+			if hv := r.Header.Get("X-App-Version"); hv != "" {
+				rec.RecordAppVersion(r.Context(), p.DeviceID, hv)
+			}
 		}
 		ctx := context.WithValue(r.Context(), principalKey{}, p)
 		return h(w, r.WithContext(ctx))

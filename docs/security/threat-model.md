@@ -359,7 +359,7 @@ The server design (§9) lists what the operator can see. The list below is copie
 The server can see:
 
 - accounts, usernames, emails, display names
-- device names, platforms, last-seen times
+- device names, platforms, last-seen times, and the app version (platform, version, build) each device reports in `X-App-Version`
 - which accounts share a conversation, and which devices are in it
 - message timing and sizes
 - call timing between accounts
