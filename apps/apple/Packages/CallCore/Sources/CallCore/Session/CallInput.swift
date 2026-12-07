@@ -40,6 +40,8 @@ public enum CallInput: Sendable {
     case previewMedia(device: String, MediaEvent)
     /// Caller, early video: the engine's answer to a `.previewAccept`.
     case previewLocalAnswer(device: String, String)
+    /// Caller, early video: that device's preview connection could not be made. The device then takes the normal path.
+    case previewFailed(device: String)
     case localOffer(String)
     case localAnswer(String)
     case stats(MediaStats)

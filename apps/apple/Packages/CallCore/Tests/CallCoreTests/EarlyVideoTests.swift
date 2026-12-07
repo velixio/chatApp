@@ -339,6 +339,7 @@ private func isPromote(_ e: CallEffect) -> Bool { if case .previewPromote = e { 
     @Test func answeredByAPreviewingDevicePromotesItAndClosesTheOthers() {
         var (m, _) = started()
         for d in ["d1", "d2", "d3"] { _ = m.handle(.remote(pOffer(), fromDeviceID: d)) }
+        _ = m.handle(.previewLocalAnswer(device: "d2", sdp(peerFP)))
         let fx = answered(&m, "d2")
         #expect(closes(fx) == ["d1", "d3"])
         #expect(fx.contains(.previewPromote(device: "d2")))
@@ -356,6 +357,7 @@ private func isPromote(_ e: CallEffect) -> Bool { if case .previewPromote = e { 
     @Test func promotedConnectionThatWasAlreadyUpActivatesAtOnce() {
         var (m, _) = started()
         _ = m.handle(.remote(pOffer(), fromDeviceID: "d1"))
+        _ = m.handle(.previewLocalAnswer(device: "d1", sdp(peerFP)))
         _ = m.handle(.previewMedia(device: "d1", .iceState(.connected)))
         _ = answered(&m, "d1")
         #expect(m.state?.phase == .active)
@@ -364,6 +366,7 @@ private func isPromote(_ e: CallEffect) -> Bool { if case .previewPromote = e { 
     @Test func aDifferentOfferFingerprintAfterPromotionFailsTheCall() {
         var (m, _) = started()
         _ = m.handle(.remote(pOffer(), fromDeviceID: "d1"))
+        _ = m.handle(.previewLocalAnswer(device: "d1", sdp(peerFP)))
         _ = answered(&m, "d1")
         let bad = CallSignalPayload(kind: .offer, callID: "c1", sdp: sdp("sha-256 EE"), dtlsFingerprint: "sha-256 EE")
         _ = m.handle(.remote(bad, fromDeviceID: "d1"))
@@ -500,5 +503,95 @@ private final class PreviewRig {
         await r.offer(from: "d1")
         #expect(r.media.previewSessions.isEmpty)
         #expect(r.runner.state?.phase == .ringing)
+    }
+}
+
+
+// MARK: Review fixes
+
+private func pOffer(ceiling: DataMode) -> CallSignalPayload {
+    CallSignalPayload(kind: .previewOffer, callID: "c1", sdp: sdp(myFP), dtlsFingerprint: myFP, ceiling: ceiling)
+}
+private func videoCalls(_ fx: [CallEffect]) -> [(VideoTier?, DataMode)] {
+    fx.compactMap { if case .setVideo(let t, let c) = $0 { (t, c) } else { nil } }
+}
+
+@MainActor @Suite struct EarlyVideoReviewFixTests {
+    @Test func aDeviceWhoseConnectionFailedTakesTheNormalPath() {
+        var (m, _) = started()
+        _ = m.handle(.remote(pOffer(), fromDeviceID: "d1"))
+        _ = m.handle(.previewFailed(device: "d1"))
+        let fx = answered(&m, "d1")
+        #expect(!fx.contains(where: isPromote))
+        let offer = CallSignalPayload(kind: .offer, callID: "c1", sdp: sdp(myFP), dtlsFingerprint: myFP, ceiling: .balanced)
+        #expect(m.handle(.remote(offer, fromDeviceID: "d1")).contains(where: isAcceptOffer))
+    }
+
+    @Test func aPreviewThatNeverAnsweredIsNotPromoted() {
+        var (m, _) = started()
+        _ = m.handle(.remote(pOffer(), fromDeviceID: "d1"))   // accept still in flight: no previewAnswer sent
+        let fx = answered(&m, "d1")
+        #expect(!fx.contains(where: isPromote) && closes(fx) == ["d1"])   // the unfinished preview is closed
+        #expect(m.handle(.previewLocalAnswer(device: "d1", sdp(peerFP))).isEmpty)
+    }
+
+    @Test func runnerFeedsAFailedPreviewBackSoTheCallStillConnects() async {
+        let r = PreviewRig()
+        r.media.supportsPreview = false
+        r.runner.handle(.start(contact: bob, video: true, callID: "c1"))
+        await r.runner.settled()
+        await r.offer(from: "d1")
+        let own = CallSignalPayload(kind: .offer, callID: "c1", sdp: sdp(myFP), dtlsFingerprint: myFP, ceiling: .balanced)
+        await r.runner.ingest(.answered(callID: "c1", deviceID: "d1", payload: r.sealed(own, from: "bob/d1")))
+        await r.runner.settled()
+        #expect(r.media.calls.contains("acceptOffer"))
+        #expect(r.runner.state?.phase == .connecting)
+    }
+
+    @Test func promotionAppliesThePeerCeilingAndResendsTheCallsVideo() {
+        var (m, _) = started()
+        _ = m.handle(.remote(pOffer(ceiling: .dataSaver), fromDeviceID: "d1"))
+        _ = m.handle(.previewLocalAnswer(device: "d1", sdp(peerFP)))
+        _ = m.handle(.remote(CallSignalPayload(kind: .previewStop, callID: "c1"), fromDeviceID: "d1"))
+        let fx = answered(&m, "d1")
+        let v = videoCalls(fx)
+        #expect(v.count == 1 && v[0].0 != nil && v[0].1 <= .dataSaver)   // real tier, clamped to the peer's ceiling
+    }
+
+    @Test func theOfferAfterPromotionAppliesItsCeiling() {
+        var (m, _) = started()
+        _ = m.handle(.remote(pOffer(), fromDeviceID: "d1"))
+        _ = m.handle(.previewLocalAnswer(device: "d1", sdp(peerFP)))
+        _ = answered(&m, "d1")
+        let offer = CallSignalPayload(kind: .offer, callID: "c1", sdp: sdp(myFP), dtlsFingerprint: myFP, ceiling: .dataSaver)
+        let fx = m.handle(.remote(offer, fromDeviceID: "d1"))
+        #expect(videoCalls(fx).allSatisfy { $0.1 <= .dataSaver })
+        #expect(m.state?.effectiveMode ?? .high <= .dataSaver)
+    }
+
+    @Test func promotionWithTheCameraOffSendsNoVideo() {
+        var (m, _) = started()
+        _ = m.handle(.remote(pOffer(), fromDeviceID: "d1"))
+        _ = m.handle(.previewLocalAnswer(device: "d1", sdp(peerFP)))
+        _ = m.handle(.setVideo(false))
+        let v = videoCalls(answered(&m, "d1"))
+        #expect(v.count == 1 && v[0].0 == nil)
+    }
+
+    @Test func cameraOffWhileRingingSendsNoPreviewVideoAndALaterOfferStaysOff() {
+        var (m, _) = started()
+        _ = m.handle(.setVideo(false))
+        let fx = m.handle(.remote(pOffer(), fromDeviceID: "d1"))
+        #expect(fx.contains(where: { if case .previewAccept = $0 { true } else { false } }))
+        #expect(!fx.contains(.previewVideo(device: "d1", on: true)))
+    }
+
+    @Test func cameraOffMidPreviewStopsEveryPreviewButNotOnesTheCalleeStopped() {
+        var (m, _) = started()
+        for d in ["d1", "d2", "d3"] { _ = m.handle(.remote(pOffer(), fromDeviceID: d)) }
+        _ = m.handle(.remote(CallSignalPayload(kind: .previewStop, callID: "c1"), fromDeviceID: "d3"))
+        let off = m.handle(.setVideo(false))
+        #expect(off.contains(.previewVideo(device: "d1", on: false)) && off.contains(.previewVideo(device: "d2", on: false)))
+        #expect(!off.contains(.previewVideo(device: "d3", on: false)))   // it already asked to stop
     }
 }

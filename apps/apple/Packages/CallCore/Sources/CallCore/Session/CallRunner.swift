@@ -270,7 +270,10 @@ public final class CallRunner {
     /// A new connection for one callee device: answers its `previewOffer` and sends nothing but video.
     private func previewAccept(_ device: String, _ sdp: String) async throws {
         guard previews[device] == nil, let primary = media, let config = iceConfig,
-              let p = await primary.makePreviewSession() else { return }
+              let p = await primary.makePreviewSession() else {
+            handle(.previewFailed(device: device))   // that device takes the normal path if it answers
+            return
+        }
         let events = Task { [weak self] in
             for await e in p.events { self?.handle(.previewMedia(device: device, e)) }
         }
@@ -283,6 +286,7 @@ public final class CallRunner {
             // A preview that cannot start never fails the call: that device just shows the avatar.
             log("preview connection failed: \(type(of: error))")
             await closePreview(device)
+            handle(.previewFailed(device: device))
         }
     }
 

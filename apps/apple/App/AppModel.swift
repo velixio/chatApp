@@ -823,8 +823,28 @@ final class AppModel {
 
     /// Early video: the caller's video is shown only while the app is active, unlocked and the incoming surface is up.
     private func pushPreviewAvailability() {
-        liveCalls?.setPreviewAvailable(sceneActive && previewSurfaceVisible && !lock.isLocked)
+        var on = sceneActive && previewSurfaceVisible && !lock.isLocked
+        #if os(macOS)
+        // The scene stays active when another app is in front: the Mac must also be frontmost, with a window on screen,
+        // so an unattended Mac never shows the caller's video.
+        on = on && NSApplication.shared.isActive
+            && NSApplication.shared.windows.contains { $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible) }
+        if macActivityObservers.isEmpty {
+            let names: [Notification.Name] = [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification,
+                                              NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
+                                              NSWindow.didDeminiaturizeNotification]
+            macActivityObservers = names.map { name in
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.pushPreviewAvailability() }
+                }
+            }
+        }
+        #endif
+        liveCalls?.setPreviewAvailable(on)
     }
+    #if os(macOS)
+    @ObservationIgnored private var macActivityObservers: [NSObjectProtocol] = []
+    #endif
 
     /// Swaps the sample store for the real one when this device is signed in and the messaging stack could be
     /// built. One escrow key provider is shared inside `LiveMessaging.make`.
