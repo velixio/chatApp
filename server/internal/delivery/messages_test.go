@@ -442,3 +442,41 @@ func TestMessagesQueueWhileRecipientSuspended(t *testing.T) {
 		t.Fatalf("inbox after unsuspend: %v", items)
 	}
 }
+
+func TestDirectPostRefusedWhenPeerHasNoDevice(t *testing.T) {
+	w := newWorld(t)
+	id := w.joined(t)
+	if r := w.post(t, w.ana1, id, 1, "hi", "m1", nil); r.Status != 200 {
+		t.Fatalf("before: %s", r)
+	}
+	for _, d := range []string{w.bob1.DeviceID, w.bob2.DeviceID} {
+		if _, err := w.d.DB.Exec(context.Background(), `delete from devices where id = $1`, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// ana2 is still a member, but only the other account's devices count.
+	r := w.post(t, w.ana1, id, 1, "lost", "m2", nil)
+	if r.Status != 409 || r.Code() != "no_peer_device" {
+		t.Fatalf("after: %s", r)
+	}
+	if got := w.messages(t, w.ana2); len(got) != 1 {
+		t.Fatalf("ana2 inbox = %+v", got)
+	}
+	// A retry of an already accepted message still gets its first answer.
+	if r := w.post(t, w.ana1, id, 1, "hi", "m1", nil); r.Status != 200 {
+		t.Fatalf("replay: %s", r)
+	}
+}
+
+func TestGroupPostNotRefusedWithoutOtherDevices(t *testing.T) {
+	w := newWorld(t)
+	var g struct{ ConversationID string }
+	r := w.createGroup(t, w.ana1, w.bob1.AccountID)
+	r.Decode(t, &g)
+	if r.Status != 200 {
+		t.Fatalf("create: %s", r)
+	}
+	if r := w.post(t, w.ana1, g.ConversationID, 0, "hi", "g1", nil); r.Status != 200 {
+		t.Fatalf("group: %s", r)
+	}
+}

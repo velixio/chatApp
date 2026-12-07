@@ -119,6 +119,22 @@ func (m *Module) postMessage(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
+		// A direct conversation whose other account has no device left would
+		// take the message and lose it. Devices are removed from
+		// conversation_devices with the device (on delete cascade), so an empty
+		// peer list is the signal. Checked before blocks, which stay silent.
+		if kind == "direct" {
+			peer := false
+			for _, dv := range members {
+				if dv.account != p.AccountID {
+					peer = true
+					break
+				}
+			}
+			if !peer {
+				return httpx.Err("no_peer_device", "the other person has no device in this conversation")
+			}
+		}
 		blocked, err := m.blockersIn(ctx, kind, members, p.AccountID)
 		if err != nil {
 			return err

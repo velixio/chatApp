@@ -89,7 +89,8 @@ func TestMessageRacingAccountDeletion(t *testing.T) {
 		go func() { defer wg.Done(); p = w.post(t, w.ana1, id, 1, "hi", "m", nil) }()
 		go func() { defer wg.Done(); w.deleteAccount(t, w.bob1) }()
 		wg.Wait()
-		if p.Status != 200 {
+		// If the deletion wins, the peer has no device left: no_peer_device.
+		if p.Status != 200 && p.Code() != "no_peer_device" {
 			t.Fatalf("round %d: %s", i, p)
 		}
 		_ = core.Principal{}

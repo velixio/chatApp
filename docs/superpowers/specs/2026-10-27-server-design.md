@@ -161,6 +161,7 @@ JSON in and out. Authenticated endpoints need `Authorization: Bearer <session to
 | `owner_must_transfer` | 409 | `group_full` | 409 |
 | `calls_disabled` | 503 | `internal` | 500 |
 | `too_many` | 429 | `own_link` | 409 |
+| `no_peer_device` | 409 | | |
 
 `conflict` (409) is the admin API's answer when a change would break a rule, such as removing the last enabled admin.
 
