@@ -3,6 +3,7 @@
 package diagnostics
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -21,6 +22,7 @@ const (
 	maxBody       = 512 << 10
 	maxSamples    = 200
 	maxMetricKit  = 20
+	maxMKEntry    = 128 << 10
 	maxStringLen  = 64
 	retention     = 30 * 24 * time.Hour
 	maxFutureSkew = 24 * time.Hour
@@ -30,11 +32,12 @@ const (
 type Module struct {
 	d     core.Deps
 	limit *ratelimit.Limiter // uploads: 30/hour per device
+	mkLim *ratelimit.Limiter // uploads with metrickit entries: 4/day per device
 }
 
 // New returns the diagnostics module.
 func New(d core.Deps) *Module {
-	return &Module{d: d, limit: ratelimit.New(30, time.Hour, d.Now)}
+	return &Module{d: d, limit: ratelimit.New(30, time.Hour, d.Now), mkLim: ratelimit.New(4, 24*time.Hour, d.Now)}
 }
 
 // Routes registers the diagnostics endpoint.
@@ -47,13 +50,13 @@ func (m *Module) Run(ctx context.Context) {
 	t := time.NewTicker(24 * time.Hour)
 	defer t.Stop()
 	for {
+		if err := m.PurgeOnce(ctx); err != nil && ctx.Err() == nil {
+			m.d.Log.Error("diagnostics purge failed")
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if err := m.PurgeOnce(ctx); err != nil && ctx.Err() == nil {
-				m.d.Log.Error("diagnostics purge failed")
-			}
 		}
 	}
 }
@@ -126,9 +129,21 @@ func (m *Module) upload(w http.ResponseWriter, r *http.Request) error {
 		if err := json.Unmarshal(mk, &obj); err != nil || obj == nil {
 			return bad("metrickit entries must be objects")
 		}
+		if len(mk) > maxMKEntry {
+			return bad("a metrickit entry is over 128 KiB")
+		}
+		if bytes.Contains(mk, []byte(`\u0000`)) || bytes.IndexByte(mk, 0) >= 0 {
+			return bad("a metrickit entry contains a NUL character")
+		}
 		rows = append(rows, row{at: now, kind: "metrickit", data: mk})
 	}
 
+	if len(in.MetricKit) > 0 {
+		if ok, wait := m.mkLim.Allow(p.DeviceID); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+			return httpx.Err("rate_limited", "too many metrickit uploads; try again later")
+		}
+	}
 	if err := m.store(r.Context(), p.DeviceID, in, rows); err != nil {
 		return err
 	}
@@ -146,9 +161,9 @@ func (m *Module) store(ctx context.Context, deviceID string, in body, rows []row
 	defer func() { _ = tx.Rollback(ctx) }()
 	var b pgx.Batch
 	for _, rw := range rows {
-		b.Queue(`insert into device_metrics (device_id, at, kind, platform, model, os, app_version, data)
-			values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			deviceID, rw.at, rw.kind, in.Platform, in.Model, in.OS, in.AppVersion, rw.data)
+		b.Queue(`insert into device_metrics (device_id, at, kind, platform, model, os, app_version, app_build, data)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			deviceID, rw.at, rw.kind, in.Platform, in.Model, in.OS, in.AppVersion, in.AppBuild, rw.data)
 	}
 	br := tx.SendBatch(ctx, &b)
 	for range rows {

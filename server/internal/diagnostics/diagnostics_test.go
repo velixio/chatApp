@@ -108,6 +108,10 @@ func TestInvalidRejected(t *testing.T) {
 			}
 			b["samples"] = ss
 		},
+		"nul in metrickit": func(b, s map[string]any) { b["metrickit"] = []any{map[string]any{"a": "x\u0000y"}} },
+		"metrickit 129k": func(b, s map[string]any) {
+			b["metrickit"] = []any{map[string]any{"blob": strings.Repeat("a", 128*1024)}}
+		},
 		"empty": func(b, s map[string]any) { b["samples"] = []any{}; b["metrickit"] = []any{} },
 	}
 	for name, mut := range cases {
@@ -149,13 +153,19 @@ func TestUnauthenticated(t *testing.T) {
 func TestRateLimit(t *testing.T) {
 	e := newEnv(t)
 	for i := 0; i < 30; i++ {
-		if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", e.body(e.sample(e.d.Now()))); r.Status != 204 {
+		if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", e.samplesOnly()); r.Status != 204 {
 			t.Fatalf("call %d: %s", i, r)
 		}
 	}
-	if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", e.body(e.sample(e.d.Now()))); r.Status != 429 {
+	if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", e.samplesOnly()); r.Status != 429 {
 		t.Fatalf("31st: %s", r)
 	}
+}
+
+func (e env) samplesOnly() map[string]any {
+	b := e.body(e.sample(e.d.Now()))
+	b["metrickit"] = []any{}
+	return b
 }
 
 func TestPurgeDeletesOlderThan30Days(t *testing.T) {
@@ -174,5 +184,55 @@ func TestPurgeDeletesOlderThan30Days(t *testing.T) {
 	}
 	if n := e.count(t); n != 2 { // fresh sample and the metrickit row (at = now)
 		t.Fatalf("after purge rows = %d, want 2", n)
+	}
+}
+
+func TestMetricKitLimit4PerDay(t *testing.T) {
+	e := newEnv(t)
+	for i := 0; i < 4; i++ {
+		if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", e.body(e.sample(e.d.Now()))); r.Status != 204 {
+			t.Fatalf("call %d: %s", i, r)
+		}
+	}
+	if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", e.body(e.sample(e.d.Now()))); r.Status != 429 {
+		t.Fatalf("5th with metrickit: %s", r)
+	}
+	b := e.body(e.sample(e.d.Now()))
+	b["metrickit"] = []any{}
+	if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", b); r.Status != 204 {
+		t.Fatalf("samples only: %s", r)
+	}
+}
+
+func TestStoresAppBuild(t *testing.T) {
+	e := newEnv(t)
+	if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", e.body(e.sample(e.d.Now()))); r.Status != 204 {
+		t.Fatalf("status: %s", r)
+	}
+	var n int
+	if err := e.d.DB.QueryRow(context.Background(), `select count(*) from device_metrics where app_build = '12'`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("app_build rows = %d err %v", n, err)
+	}
+}
+
+func TestRunPurgesOnStart(t *testing.T) {
+	e := newEnv(t)
+	old := e.sample(e.d.Now().Add(-31 * 24 * time.Hour))
+	b := e.body(old)
+	b["metrickit"] = []any{}
+	if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", b); r.Status != 204 {
+		t.Fatalf("status: %s", r)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { e.m.Run(ctx); close(done) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for e.count(t) != 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if n := e.count(t); n != 0 {
+		t.Fatalf("rows = %d, want 0", n)
 	}
 }

@@ -7,6 +7,7 @@ create table device_metrics (
     model       text not null,
     os          text not null,
     app_version text not null,
+    app_build   text not null,
     data        jsonb not null
 );
 
