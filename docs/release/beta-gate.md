@@ -48,4 +48,4 @@ Each row is one item from [GOAL.md](../../GOAL.md) section 11 (Phase 1 deliverab
 
 ## Every release
 
-Bump `server/internal/serverinfo/VERSION` to the release number (without the leading `v`, for example `0.2.0`) together with `MARKETING_VERSION` in `apps/apple/project.yml`. Servers compare this number with the latest GitHub release to tell their admin and the apps that a newer version exists.
+Bump `server/internal/serverinfo/VERSION` to the release number (without the leading `v`, for example `0.2.0`) together with `MARKETING_VERSION` in `apps/apple/project.yml` (a server test fails if they differ; Android reads `VERSION` itself). Servers compare this number with the latest GitHub release to tell their admin and the apps that a newer version exists.
