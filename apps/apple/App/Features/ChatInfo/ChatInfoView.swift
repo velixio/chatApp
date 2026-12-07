@@ -30,6 +30,7 @@ struct ChatInfoView: View {
                 Section {
                     VStack(spacing: 8) {
                         Avatar(name: contact.displayName, colorKey: contact.id, size: 96)
+                            .opensProfilePhoto(model.profilePhoto(for: contact.id), name: contact.displayName, identifier: "chatinfo.photo")
                         Text(contact.displayName).font(.title.weight(.semibold)).multilineTextAlignment(.center)
                         if let handle = contact.handle {
                             Text(verbatim: handle).foregroundStyle(AppColor.textSecondary)

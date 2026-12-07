@@ -19,6 +19,21 @@ final class ProfilePhotoTests: XCTestCase {
         XCTAssertTrue(app.element("avatar.photo").waitToExist())
     }
 
+    /// Tapping the large photo in chat info opens it full screen; Close brings the chat info back.
+    func testTappingTheChatInfoPhotoOpensItFullScreen() {
+        let app = XCUIApplication.launched()
+        let row = app.element("chatlist.row.chat-riya")
+        XCTAssertTrue(row.waitToExist())
+        row.tap()
+        XCTAssertTrue(app.element("chat.header").waitToExist())
+        app.element("chat.header").tap()
+        XCTAssertTrue(app.element("chatinfo.photo").waitToExist())
+        app.element("chatinfo.photo").tap()
+        XCTAssertTrue(app.element("profilephoto.viewer").waitToExist())
+        app.element("profilephoto.close").tap()
+        XCTAssertTrue(app.element("chatinfo.photo").waitToExist())
+    }
+
     func testTheProfileScreenOffersChangePhoto() {
         let app = XCUIApplication.launched()
         app.tab("Settings").tap()

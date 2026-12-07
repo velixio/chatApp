@@ -107,6 +107,7 @@ struct GroupInfoView: View {
         Section {
             VStack(spacing: 8) {
                 GroupPhotoView(photo: info.photo, size: 96)
+                    .opensProfilePhoto(GroupScreenRules.displayablePhoto(info.photo), name: info.name ?? String(localized: "Group"), identifier: "groupinfo.photo.open")
                 Text(info.name ?? String(localized: "Group")).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
                     .accessibilityIdentifier("groupinfo.name")
                 Text("\(info.members.count) members").foregroundStyle(.secondary)

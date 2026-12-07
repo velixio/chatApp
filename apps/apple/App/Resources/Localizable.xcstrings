@@ -2721,6 +2721,17 @@
         }
       }
     },
+    "Opens the photo full screen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the photo full screen"
+          }
+        }
+      }
+    },
     "Opens it" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2838,6 +2849,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New poll"
+          }
+        }
+      }
+    },
+    "Profile photo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profile photo"
           }
         }
       }
