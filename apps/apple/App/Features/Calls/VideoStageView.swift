@@ -3,7 +3,7 @@ import CallMedia
 import SwiftUI
 @preconcurrency import WebRTC
 
-/// The video call picture: the other person full screen, you in a small tile that can be moved to any corner and
+/// The video call picture: the other person full screen (or you, until their video arrives), you in a small tile that can be moved to any corner and
 /// tapped to swap the two pictures.
 /// The contact's avatar shows until their first frame arrives and whenever their video is off.
 /// `session` is nil in the sample build, where the corner tile is a placeholder.
@@ -33,13 +33,15 @@ struct VideoStageView: View {
 
     /// Swapping only makes sense while your own camera is on.
     private var isSwapped: Bool { swapped && local }
+    /// Only your own camera is showing (the call is still ringing): it fills the screen, with no tile.
+    private var localOnly: Bool { local && !remote }
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                picture(isSwapped ? .local : .remote, tile: false)
+                picture(isSwapped || localOnly ? .local : .remote, tile: false)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if local {
+                if local && remote {
                     tile(in: geo.size)
                 }
             }

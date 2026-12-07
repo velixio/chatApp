@@ -43,6 +43,18 @@ struct CallView: View {
                             .padding(.top, 8)
                             .accessibilityIdentifier("call.cameraoff")
                     }
+                    if showsVideo, call.phase == .ringing || call.phase == .connecting {
+                        VStack(spacing: 4) {
+                            Text(call.contact.displayName).font(.title.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
+                            Text(call.statusText).font(.title3)
+                        }
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.5), radius: 4)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 48)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("call.ringing.title")
+                    }
                     Spacer()
                     #if DEBUG
                     if model.isSampleData { SimulateMenu(model: model).padding(.bottom, 8) }
@@ -143,6 +155,27 @@ private struct CallBackground: View {
     }
 }
 
+/// The line under the contact's name: ringing, connecting, the running time or why the call ended.
+private extension CallState {
+    var statusText: String {
+        switch phase {
+        case .connecting: String(localized: "Connecting…")
+        case .ringing: String(localized: "Ringing…")
+        case .incoming: String(localized: "Incoming call")
+        case .active, .reconnecting: elapsedText
+        case .ended(let reason):
+            switch reason {
+            case .hungUp: String(localized: "Call ended")
+            case .connectionLost: String(localized: "Call ended: connection lost")
+            case .declined: String(localized: "Call declined")
+            case .missed: String(localized: "No answer")
+            case .answeredElsewhere: String(localized: "Answered on another device")
+            case .failed: String(localized: "Call failed")
+            }
+        }
+    }
+}
+
 private struct AudioStage: View {
     let call: CallState
     let modeText: String
@@ -155,23 +188,7 @@ private struct AudioStage: View {
         }
     }
 
-    private var statusText: String {
-        switch call.phase {
-        case .connecting: String(localized: "Connecting…")
-        case .ringing: String(localized: "Ringing…")
-        case .incoming: String(localized: "Incoming call")
-        case .active, .reconnecting: call.elapsedText
-        case .ended(let reason):
-            switch reason {
-            case .hungUp: String(localized: "Call ended")
-            case .connectionLost: String(localized: "Call ended: connection lost")
-            case .declined: String(localized: "Call declined")
-            case .missed: String(localized: "No answer")
-            case .answeredElsewhere: String(localized: "Answered on another device")
-            case .failed: String(localized: "Call failed")
-            }
-        }
-    }
+    private var statusText: String { call.statusText }
 
     /// Spoken form: "04:12" reads badly as digits.
     private var statusAccessibility: String {

@@ -108,12 +108,18 @@ public struct CallSessionMachine: Sendable {
         state = CallState(contact: contact, phase: .ringing, isVideoCall: video, isVideoOn: videoOn,
                           isSpeakerOn: video, effectiveMode: ceiling, network: context.network)
         let policy = RelayDecision.policy(context.settings.ipHiding, isContact: context.isContact)
-        return [
-            .configureMedia(policy: policy, video: video),
+        var fx: [CallEffect] = [.configureMedia(policy: policy, video: video)]
+        // The camera starts while the call rings, so the caller sees their own picture. Nothing is sent: no
+        // offer exists yet (the callee makes it), and `closeMedia` stops the capture if the call ends unanswered.
+        if let tier = adaptor.currentTier {
+            fx.append(.setVideo(tier, ceiling: effectiveCeiling))   // lastSentCeiling stays nil: the first sync re-sends
+        }
+        fx += [
             .setNoiseSuppression(context.settings.noiseSuppression),
             .sendInvite(CallSignalPayload(kind: .ring, callID: id, video: video, ceiling: ceiling)),
             .publish(state),
         ]
+        return fx
     }
 
     private mutating func resetCall(_ id: String, outgoing isOutgoing: Bool) {
