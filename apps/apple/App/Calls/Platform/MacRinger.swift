@@ -38,17 +38,31 @@ final class MacRinger: NSObject, UNUserNotificationCenterDelegate {
     private var soundTask: Task<Void, Never>?
     private var capTask: Task<Void, Never>?
     private let panel: IncomingCallPresenting?
+    private let photo: (String) -> Data?
+    private var activeObservers: [NSObjectProtocol] = []
 
     /// - systemUI: false in UI tests: no notification, sound, Dock badge or floating panel, so no permission prompt or noise.
     /// - panel: the floating incoming-call panel; nil uses the real one when `systemUI` is true.
-    init(handler: MacRingHandling, systemUI: Bool = true, panel: IncomingCallPresenting? = nil) {
+    init(handler: MacRingHandling, systemUI: Bool = true, panel: IncomingCallPresenting? = nil,
+         photo: @escaping (String) -> Data? = { _ in nil }) {
         self.handler = handler
+        self.photo = photo
         self.panel = panel ?? (systemUI ? MacIncomingCallPresenter() : nil)
         self.plays = systemUI
         self.center = systemUI ? UNUserNotificationCenter.current() : nil
         super.init()
         guard let center else { return }
         center.delegate = self
+        // The floating panel shows only while the app is in the background; the in-app screen covers the rest.
+        let nc = NotificationCenter.default
+        activeObservers = [
+            nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.panel?.hide() }
+            },
+            nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.showPanelIfRinging() }
+            },
+        ]
         let answer = UNNotificationAction(identifier: Self.answerID, title: String(localized: "Answer"), options: [.foreground])
         let decline = UNNotificationAction(identifier: Self.declineID, title: String(localized: "Decline"), options: [.destructive])
         let category = UNNotificationCategory(identifier: Self.categoryID, actions: [answer, decline],
@@ -67,10 +81,7 @@ final class MacRinger: NSObject, UNUserNotificationCenterDelegate {
         guard plays else { return }
         NSApp.dockTile.badgeLabel = "1"
         startSound()
-        panel?.show(callerName: caller.displayName, colorKey: caller.id, video: video, onAnswer: { [weak self] in
-            self?.answerFromBanner()
-            NSApp.activate(ignoringOtherApps: true)
-        }, onDecline: { [weak self] in self?.declineFromBanner() })
+        if !NSApp.isActive { showPanelIfRinging() }
         // Monotonic sleep; the timer firing is the cap (no wall-clock re-check).
         let delay = tracker.capDelay(callID: callID, now: Date()) ?? CallNotificationText.staleAfter
         capTask = Task { [weak self] in
@@ -78,6 +89,14 @@ final class MacRinger: NSObject, UNUserNotificationCenterDelegate {
             guard !Task.isCancelled else { return }
             self?.capFired(callID: callID)
         }
+    }
+
+    private func showPanelIfRinging() {
+        guard plays, let r = ringing else { return }
+        panel?.show(callerName: r.caller.displayName, colorKey: r.caller.id, photo: photo(r.caller.id), video: r.video, onAnswer: { [weak self] in
+            self?.answerFromBanner()
+            NSApp.activate(ignoringOtherApps: true)
+        }, onDecline: { [weak self] in self?.declineFromBanner() })
     }
 
     /// The call ended (caller hung up, answered on another device, declined elsewhere).
