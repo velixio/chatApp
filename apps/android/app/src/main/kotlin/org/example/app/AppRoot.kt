@@ -609,7 +609,7 @@ fun AppRoot(
                 )
             }
             composable(PROFILE) {
-                val vm = viewModel<ProfileViewModel>(factory = factory { ProfileViewModel(graph.accountActions) { graph.chatStore.setMyPhoto(it) } })
+                val vm = viewModel<ProfileViewModel>(factory = factory { ProfileViewModel(graph.accountActions, { small, full -> graph.chatStore.setMyPhoto(small, full) }) { graph.chatStore.setMyPhoto(it) } })
                 val me = graph.chatStore.meState.collectAsStateWithLifecycle().value
                 ProfileScreen(me, vm, onBack = { nav.popBackStack() }, storedName = graph.chatStore.myStoredName, onMyQr = { nav.navigate(MY_QR) })
             }

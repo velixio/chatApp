@@ -170,6 +170,8 @@ class LiveChatStore(
     private val suspendedRetryMs: Long = 60_000L,
     /** True while the account is suspended (the client's signal). */
     private val accountSuspended: () -> Boolean = { false },
+    /** Where full-size profile photos are kept on the device (the app passes a folder inside the media folder). */
+    private val fullPhotoCache: org.example.app.messaging.media.FullPhotoCache? = null,
 ) : ChatStore, CallSignalSealer by sealer {
 
     /** Messages made one after the other keep their order, and the time never runs ahead of the device clock for long. */
@@ -183,6 +185,7 @@ class LiveChatStore(
     val receipts = Receipts(outbox, readReceiptsEnabled)
     val downloader = Downloader(server, dirs.blobDir, dirs.openDir, maxAttachmentBytes)
     private val uploader = Uploader(server, dirs.tempDir)
+    private val fullPhotos = org.example.app.messaging.media.FullPhotoTransfer(server, dirs.tempDir)
     private val blobDir = dirs.blobDir
     private val tempDir = dirs.tempDir
     /** Ids of the attachment messages this process is preparing or uploading; a "sending" row not in here was cut off. */
@@ -243,7 +246,9 @@ class LiveChatStore(
     @Volatile private var groupOnlyNames: Map<String, String> = emptyMap()
 
     private val profileSender = org.example.app.messaging.send.ProfileSender(repo, device.accountId, { runCatching { repo.contact(device.accountId)?.displayName }.getOrNull().orEmpty() }) { chatId, name, photo, ver ->
-        outbox.enqueueControl(chatId) { id, at -> ContentEnvelope.Profile(id, at, name, photo, ver) }
+        // The full-size copy goes with a version that has a photo, and only then.
+        val full = if (photo == null) null else org.example.app.messaging.media.FullPhotoStore.own(repo)
+        outbox.enqueueControl(chatId) { id, at -> ContentEnvelope.Profile(id, at, name, photo, ver, full = full) }
     }
 
     // Declared before the first `init` block: a flush can start while the store is still being built, and it calls this.
@@ -567,6 +572,53 @@ class LiveChatStore(
     override fun setMyPhoto(photo: ByteArray?) {
         if (photo != null && !org.example.app.core.people.ProfilePhotoRule.isAcceptable(photo)) return
         write { profileSender.setPhoto(photo); requestFlush() }
+        if (photo == null) removeProfilePhotoOnServer()
+    }
+
+    /** Uploads the full-size copy first, then stores the photo and publishes the profile with `full`. A failed upload still publishes the small photo. */
+    override suspend fun setMyPhoto(photo: ByteArray?, fullJpeg: ByteArray?) {
+        if (photo != null && !org.example.app.core.people.ProfilePhotoRule.isAcceptable(photo)) return
+        var ref: org.example.app.core.profile.FullPhotoRef? = null
+        if (photo != null && fullJpeg != null) {
+            ref = try { fullPhotos.upload(fullJpeg) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        }
+        fullPhotoCache?.remove(device.accountId)
+        write { profileSender.setPhoto(photo, ref); requestFlush() }
+        if (photo == null) removeProfilePhotoOnServer()
+    }
+
+    /** Asks the server to delete the full-size copy after the photo was removed. Best effort: a failure is ignored. */
+    private fun removeProfilePhotoOnServer() {
+        fullPhotoCache?.remove(device.accountId)
+        scope.launch { try { server.deleteProfileAttachment() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { } }
+    }
+
+    override fun fullPhotoSource(accountId: String): org.example.app.core.profile.FullPhotoSource? = runCatching {
+        if (accountId == device.accountId) {
+            val ver = profileSender.ver()
+            val ref = org.example.app.messaging.media.FullPhotoStore.own(repo)
+            if (ver >= 1 && profileSender.photo() != null && ref != null) org.example.app.core.profile.FullPhotoSource(accountId, ver, ref) else null
+        } else {
+            val (ver, ref) = org.example.app.messaging.media.FullPhotoStore.contact(repo, accountId) ?: return@runCatching null
+            val current = repo.profile(accountId)
+            if (current != null && current.ver == ver && current.photo != null) org.example.app.core.profile.FullPhotoSource(accountId, ver, ref) else null
+        }
+    }.getOrNull()
+
+    override fun cachedFullPhoto(source: org.example.app.core.profile.FullPhotoSource): ByteArray? = fullPhotoCache?.data(source.account, source.ver)
+
+    override suspend fun loadFullPhoto(source: org.example.app.core.profile.FullPhotoSource): ByteArray? {
+        cachedFullPhoto(source)?.let { return it }
+        val bytes = try {
+            fullPhotos.download(source.ref)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
+        // Kept for next time only while this is still the person's current version and the store is open (a sign-out wipe has begun otherwise).
+        if (!closed.get() && fullPhotoSource(source.account)?.ver == source.ver) fullPhotoCache?.store(bytes, source.account, source.ver)
+        return bytes
     }
 
     override fun announceProfile() = write { profileSender.announce(); requestFlush() }

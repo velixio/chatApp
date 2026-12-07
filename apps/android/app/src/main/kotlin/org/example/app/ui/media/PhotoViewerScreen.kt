@@ -284,7 +284,7 @@ private fun VideoPage(file: File, active: Boolean) {
 }
 
 @Composable
-private fun ZoomableImage(bitmap: Bitmap, description: String, onDrag: (Float) -> Unit = {}, onDragEnd: () -> Unit = {}) {
+internal fun ZoomableImage(bitmap: Bitmap, description: String, onDrag: (Float) -> Unit = {}, onDragEnd: () -> Unit = {}) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(Modifier.fillMaxSize()) {

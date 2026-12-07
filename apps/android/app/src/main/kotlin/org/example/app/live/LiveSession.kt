@@ -108,7 +108,9 @@ class LiveSession(
     val mls = platform.mls(device.identity, platform.mlsDir, secrets)
     val api = DeliveryApiImpl(client)
     private val membership: Membership = Membership(device, mls, realMemberKeys = (mls as? LiveMlsEngine)?.providesRealMemberKeys ?: false, clock = clock)
-    private val handler: IncomingHandler = IncomingHandler(device, clock, fold = TextFold::fold, log = { Log.w(TAG, it) }, photoDecodable = org.example.app.profile.ProfilePhoto::decodes)
+    /** Full-size profile photos: inside the media folder, so the sign-out wipe of that folder clears them with the chat media. */
+    private val fullPhotoCache = org.example.app.messaging.media.FullPhotoCache(File(platform.mediaDir, "full-profile")).also { it.sweep() }
+    private val handler: IncomingHandler = IncomingHandler(device, clock, fold = TextFold::fold, log = { Log.w(TAG, it) }, photoDecodable = org.example.app.profile.ProfilePhoto::decodes, fullPhotoCache = fullPhotoCache)
     private val escrowKeys = EscrowKeySource { ServerInfoApi(client).serverInfo().encryption.escrowKey }
     private val escrow = Escrow.sealer(device.accountId, hpke, escrowKeys)
     private lateinit var inboxRef: InboxProcessor
@@ -138,6 +140,7 @@ class LiveSession(
         mediaSweep = { MediaCache.sweep(context) },
         onEscrowRejected = { escrowKeys.invalidate() },
         accountSuspended = { client.suspended.value },
+        fullPhotoCache = fullPhotoCache,
     )
 
     /** What a push shows (D7). */

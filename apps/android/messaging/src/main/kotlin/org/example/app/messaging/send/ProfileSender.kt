@@ -3,6 +3,8 @@ package org.example.app.messaging.send
 import java.security.MessageDigest
 import org.example.app.core.people.ProfilePhotoRule
 import org.example.app.core.profile.DisplayNameRule
+import org.example.app.core.profile.FullPhotoRef
+import org.example.app.messaging.media.FullPhotoStore
 import org.example.app.messaging.ports.Repository
 
 /**
@@ -41,13 +43,27 @@ class ProfileSender(
      */
     fun envelope(id: String, at: Long): org.example.app.messaging.content.ContentEnvelope.Profile? = synchronized(lock) {
         val name = sendableName() ?: return@synchronized null
-        if (ver() == 0) bump(fingerprint(name, photo()))
-        org.example.app.messaging.content.ContentEnvelope.Profile(id, at, name, photo(), ver())
+        if (ver() == 0) bump(fingerprint(name, photo(), ownFull()))
+        org.example.app.messaging.content.ContentEnvelope.Profile(id, at, name, photo(), ver(), full = ownFull())
     }
 
+    /** The full-size copy of the own photo; null without a photo or a copy. */
+    fun ownFull(): FullPhotoRef? = if (photo() == null) null else FullPhotoStore.own(repo)
+
     /** Stores [jpeg] as the own photo (null removes it) and announces the change. */
-    fun setPhoto(jpeg: ByteArray?) {
-        synchronized(lock) { repo.set(PHOTO, jpeg ?: ByteArray(0)) }
+    fun setPhoto(jpeg: ByteArray?) = setPhoto(jpeg, null)
+
+    /**
+     * Stores [jpeg] and its full-size copy [full] together (one transaction: never one without the other), then announces.
+     * Removing the photo removes the full copy.
+     */
+    fun setPhoto(jpeg: ByteArray?, full: FullPhotoRef?) {
+        synchronized(lock) {
+            repo.transaction {
+                repo.set(PHOTO, jpeg ?: ByteArray(0))
+                FullPhotoStore.setOwn(repo, if (jpeg == null) null else full)
+            }
+        }
         announce()
     }
 
@@ -56,7 +72,7 @@ class ProfileSender(
         synchronized(lock) {
             val name = sendableName()
             if (name != null) {
-                val fp = fingerprint(name, photo())
+                val fp = fingerprint(name, photo(), ownFull())
                 if (repo.get(FP)?.decodeToString() != fp) bump(fp)
             }
             sync()
@@ -72,7 +88,7 @@ class ProfileSender(
     fun sync() {
         synchronized(lock) {
             val name = sendableName() ?: return
-            if (ver() == 0) bump(fingerprint(name, photo()))
+            if (ver() == 0) bump(fingerprint(name, photo(), ownFull()))
             val ver = ver()
             val photo = photo()
             for (chatId in targets(ver)) {
@@ -109,11 +125,13 @@ class ProfileSender(
         const val FP = "profile.fp"
         const val SENT = "profile-sent:"
 
-        private fun fingerprint(name: String, photo: ByteArray?): String {
+        /** A full-size copy changes the fingerprint (so a retried upload of the same small photo is announced); none leaves it as it was. */
+        private fun fingerprint(name: String, photo: ByteArray?, full: FullPhotoRef? = null): String {
             val digest = MessageDigest.getInstance("SHA-256")
             digest.update(name.encodeToByteArray())
             digest.update(0)
             photo?.let { digest.update(it) }
+            if (photo != null && full != null) { digest.update(1); digest.update(full.id.encodeToByteArray()) }
             return digest.digest().joinToString("") { "%02x".format(it) }
         }
 
@@ -122,13 +140,15 @@ class ProfileSender(
          * one (and a photo that passes the rule) it replaces the stored own profile (name, photo, published copy and own contact
          * name). Nothing is marked as sent: this device sends that version to its own pending chats. Returns whether it was taken.
          */
-        fun adopt(repo: Repository, ownAccountId: String, name: String, photo: ByteArray?, ver: Int): Boolean {
+        fun adopt(repo: Repository, ownAccountId: String, name: String, photo: ByteArray?, ver: Int, full: FullPhotoRef? = null): Boolean {
             if (ver <= (repo.get(VER)?.decodeToString()?.toIntOrNull() ?: 0)) return false
             if (photo != null && !ProfilePhotoRule.isAcceptable(photo)) return false
             if (DisplayNameRule.clean(name) != name) return false
+            val ownFull = if (photo == null) null else full
             repo.set(PHOTO, photo ?: ByteArray(0))
+            FullPhotoStore.setOwn(repo, ownFull)
             repo.set(VER, ver.toString().encodeToByteArray())
-            repo.set(FP, fingerprint(name, photo).encodeToByteArray())
+            repo.set(FP, fingerprint(name, photo, ownFull).encodeToByteArray())
             repo.contact(ownAccountId)?.let { repo.upsertContact(it.copy(displayName = name)) }
             return true
         }

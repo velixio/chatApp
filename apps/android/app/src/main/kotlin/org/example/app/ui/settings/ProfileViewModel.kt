@@ -89,6 +89,8 @@ class AccountActions(
 /** Shows [AccountActions] to the profile screen: its state is the graph's running action and the failure to show. */
 class ProfileViewModel(
     private val actions: AccountActions,
+    /** Takes the small JPEG of a new own photo and its full-size copy (null when that could not be made). Without it a new photo goes to [photoSink] alone. */
+    private val photoWithFullSink: (suspend (small: ByteArray, full: ByteArray?) -> Unit)? = null,
     /** Takes the prepared JPEG of the person's own photo, or null to remove it. */
     private val photoSink: (ByteArray?) -> Unit = {},
 ) : ViewModel() {
@@ -126,7 +128,14 @@ class ProfileViewModel(
         shownError.value = null
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             val jpeg = org.example.app.profile.ProfilePhoto.prepare(source)
-            if (jpeg == null) shownError.value = R.string.profile_photo_error else photoSink(jpeg)
+            if (jpeg == null) {
+                shownError.value = R.string.profile_photo_error
+            } else if (photoWithFullSink != null) {
+                // A full-size copy that cannot be made is not an error: the small photo is the profile photo.
+                photoWithFullSink.invoke(jpeg, org.example.app.profile.ProfilePhoto.prepareFull(source))
+            } else {
+                photoSink(jpeg)
+            }
         }
     }
 

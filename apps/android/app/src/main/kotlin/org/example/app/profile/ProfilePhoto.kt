@@ -10,6 +10,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import org.example.app.core.people.ProfilePhotoRule
+import org.example.app.core.profile.FullPhotoSizing
 
 /**
  * The person's profile photo, made with the platform's own image APIs: centre-cropped to a square, scaled to 256 px,
@@ -41,6 +42,72 @@ object ProfilePhoto {
         } catch (e: OutOfMemoryError) {
             null
         }
+    }
+
+    /**
+     * The full-size copy for the profile: the whole picture (not cropped), longest side 1,600 px, JPEG quality 85, the
+     * camera's rotation baked in, no metadata, at most 1,000,000 bytes. Quality steps down first, then the picture gets
+     * smaller ([FullPhotoSizing]); null when nothing fits or the picture cannot be read. Call it off the main thread.
+     */
+    fun prepareFull(image: ByteArray): ByteArray? {
+        if (image.isEmpty()) return null
+        return try {
+            val bounds = boundsOf(image)
+            val w = bounds.outWidth
+            val h = bounds.outHeight
+            if (w <= 0 || h <= 0 || w.toLong() * h > MAX_SOURCE_PIXELS) return null
+            var sample = 1
+            while (maxOf(w, h) / (sample * 2) >= FullPhotoSizing.SIDES.first()) sample *= 2
+            val decoded = BitmapFactory.decodeByteArray(image, 0, image.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+            val oriented = orient(decoded, orientation(image))
+            if (oriented !== decoded) decoded.recycle()
+            val flat = flatten(oriented)
+            if (flat !== oriented) oriented.recycle()
+            try {
+                encodeFull(flat)
+            } finally {
+                flat.recycle()
+            }
+        } catch (e: Exception) {
+            null
+        } catch (e: OutOfMemoryError) {
+            null
+        }
+    }
+
+    /** Steps quality, then side, until the JPEG fits [FullPhotoSizing.MAX_BYTES]; null when nothing does. */
+    private fun encodeFull(flat: Bitmap): ByteArray? {
+        var attempt = FullPhotoSizing.first
+        var scaled: Bitmap? = null
+        var scaledSide = 0
+        try {
+            while (true) {
+                if (scaledSide != attempt.side) {
+                    if (scaled != null && scaled !== flat) scaled.recycle()
+                    val (tw, th) = FullPhotoSizing.fit(flat.width, flat.height, attempt.side) ?: return null
+                    scaled = if (tw == flat.width && th == flat.height) flat else Bitmap.createScaledBitmap(flat, tw, th, true)
+                    scaledSide = attempt.side
+                }
+                val out = ByteArrayOutputStream()
+                if (!scaled!!.compress(Bitmap.CompressFormat.JPEG, attempt.quality, out)) return null
+                val bytes = out.toByteArray()
+                when (val d = FullPhotoSizing.decision(attempt, bytes.size)) {
+                    FullPhotoSizing.Decision.Accept -> return bytes.takeIf { org.example.app.core.people.JpegFrame.dimensions(it) != null }
+                    is FullPhotoSizing.Decision.Retry -> attempt = d.next
+                    FullPhotoSizing.Decision.GiveUp -> return null
+                }
+            }
+        } finally {
+            if (scaled != null && scaled !== flat) scaled.recycle()
+        }
+    }
+
+    /** Transparent pixels become white (a JPEG has no alpha). */
+    private fun flatten(src: Bitmap): Bitmap {
+        if (!src.hasAlpha()) return src
+        val flat = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        Canvas(flat).apply { drawColor(Color.WHITE); drawBitmap(src, 0f, 0f, null) }
+        return flat
     }
 
     /**

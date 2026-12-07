@@ -160,4 +160,25 @@ class DeliveryApiTest : ApiTestBase() {
         assertEquals("att1", ref.id)
         assertEquals("xyz", api.downloadAttachment("att1", 5).readBytes().decodeToString())
     }
+
+    @Test
+    fun profileAttachmentUploadRangeAndDelete() = runBlocking {
+        reply(body = """{"id":"prof1"}""")
+        val ref = api.uploadProfileAttachment(byteArrayOf(1, 2, 3).inputStream(), 3)
+        assertEquals("prof1", ref.id)
+        assertEquals(null, ref.expiresAt)
+        val up = next()
+        assertEquals("POST", up.method)
+        assertEquals("/v1/attachments?kind=profile", up.path)
+
+        server.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 0-2/3").setBody("xyz"))
+        assertEquals("xyz", api.downloadAttachmentRange("prof1", 0, 2).readBytes().decodeToString())
+        assertEquals("bytes=0-2", next().getHeader("Range"))
+
+        reply(code = 204)
+        api.deleteProfileAttachment()
+        val del = next()
+        assertEquals("DELETE", del.method)
+        assertEquals("/v1/attachments/profile", del.path)
+    }
 }

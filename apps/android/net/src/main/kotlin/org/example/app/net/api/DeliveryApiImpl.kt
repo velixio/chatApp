@@ -114,6 +114,12 @@ class DeliveryApiImpl(
 
     override suspend fun downloadAttachment(id: String, fromByte: Long): InputStream = attachments.download(id, fromByte)
 
+    override suspend fun uploadProfileAttachment(bytes: InputStream, length: Long): AttachmentRef = attachments.upload(bytes, length, kind = "profile")
+
+    override suspend fun downloadAttachmentRange(id: String, from: Long, toInclusive: Long): InputStream = attachments.downloadRange(id, from, toInclusive)
+
+    override suspend fun deleteProfileAttachment() = attachments.deleteProfile()
+
     /**
      * The member list is hostile input: at most 100 distinct accounts, a version of at least 0, a role this version does not
      * know read as `member` (the least it can be). Anything else is refused as `decoding`, like any reply that does not parse.

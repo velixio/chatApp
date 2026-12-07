@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -116,7 +117,22 @@ fun ChatInfoScreen(
         val mediaCount = chat.messages.count { it.content is MessageContent.Photo || it.content is MessageContent.File }
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Avatar(contact.displayName, size = 112.dp, colorKey = contact.id)
+                // A person with a photo: tapping it opens the photo full screen (the full-size copy downloads then, once per profile version).
+                val smallPhoto = org.example.app.profile.LocalProfilePhotos.current?.collectAsStateWithLifecycle()?.value?.get(contact.id)?.photo
+                var viewingPhoto by rememberSaveable { mutableStateOf(false) }
+                if (smallPhoto != null) {
+                    Box(Modifier.clickable(onClickLabel = stringResource(R.string.profile_photo_view), role = Role.Button) { viewingPhoto = true }) {
+                        Avatar(contact.displayName, size = 112.dp, colorKey = contact.id)
+                    }
+                } else {
+                    Avatar(contact.displayName, size = 112.dp, colorKey = contact.id)
+                }
+                if (viewingPhoto && smallPhoto != null) {
+                    org.example.app.ui.media.ProfilePhotoViewer(
+                        name = contact.displayName, small = smallPhoto, source = store.fullPhotoSource(contact.id),
+                        cached = store::cachedFullPhoto, load = { store.loadFullPhoto(it) }, onDismiss = { viewingPhoto = false },
+                    )
+                }
                 Text(contact.displayName, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 12.dp).semantics { heading() })
                 if (contact.username.isNotBlank()) Text(usernameText(contact.username), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
             }

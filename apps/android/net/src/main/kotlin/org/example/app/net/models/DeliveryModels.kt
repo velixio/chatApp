@@ -138,5 +138,5 @@ internal class DevicesWire(@SerialName("devices") val devices: List<DeviceWire>)
 @Serializable
 class UploadedAttachment(
     @SerialName("id") val id: String,
-    @SerialName("expiresAt") @Serializable(with = InstantSerializer::class) val expiresAt: Instant,
+    @SerialName("expiresAt") @Serializable(with = InstantSerializer::class) val expiresAt: Instant? = null,
 )
