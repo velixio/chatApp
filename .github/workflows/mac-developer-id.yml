@@ -162,14 +162,15 @@ jobs:
           trap 'rm -f "$key"' EXIT
           (umask 077 && printf '%s\n' "$ASC_KEY" > "$key")
           unset ASC_KEY
-          auth=(-allowProvisioningUpdates -authenticationKeyPath "$key"
-                -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          # Manual signing with the installed Developer ID identity and profiles: automatic signing would
+          # ask for development profiles and try to create a development certificate.
           # A tagged release carries the tag's version: the app compares it with the version the server offers.
           version_args=()
           if [[ -n "${RELEASE_VERSION:-}" ]]; then version_args+=("MARKETING_VERSION=$RELEASE_VERSION"); fi
           xcodebuild -project apps/apple/App.xcodeproj -scheme AppMac -configuration Release \
             -destination 'generic/platform=macOS' -archivePath "$work/App.xcarchive" \
-            "${auth[@]}" DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$MAC_SIGNING_IDENTITY" \
+            MAC_APP_PROFILE_SPECIFIER="$MAC_APP_PROFILE_UUID" MAC_NSE_PROFILE_SPECIFIER="$MAC_NSE_PROFILE_UUID" \
             ENABLE_HARDENED_RUNTIME=YES DEFAULT_SERVER_HOST="$SERVER_HOST" \
             ${CRASH_REPORT_DSN:+CRASH_REPORT_DSN="$CRASH_REPORT_DSN"} \
             PASSKEY_DOMAINS="$SERVER_HOST" ${version_args[@]+"${version_args[@]}"} archive 2>&1 | tee "$work/archive.log" \
