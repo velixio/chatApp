@@ -125,7 +125,7 @@ jobs:
             DEFAULT_SERVER_HOST="$SERVER_HOST" PASSKEY_DOMAINS="$SERVER_HOST" \
             "PUSH_GATEWAY_URL=$PUSH_GATEWAY_URL" "PUSH_GATEWAY_KEY=$PUSH_GATEWAY_KEY" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            "${version_args[@]}" archive
+            ${version_args[@]+"${version_args[@]}"} archive
 
       - name: Verify archive signature and version
         env:
