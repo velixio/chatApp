@@ -254,6 +254,9 @@ public actor FakeServer {
         case "POST /inbox/ack": return ack(me, body)
         case "POST /inbox/received": return received(me, body)
         case "GET /users/{}": return user(id)
+        case "GET /me":
+            guard let a = accounts[accountID] else { return failure(404, "not_found") }
+            return json(200, MeOut(accountID: accountID, username: a.username, email: "", displayName: a.displayName, findByEmail: false))
         case "GET /accounts/{}/profile":
             guard let a = accounts[id], !profileHidden.contains(id) else { return failure(404, "not_found") }
             return json(200, UserSummaryOut(accountID: id, username: a.username, displayName: a.displayName))
@@ -595,6 +598,7 @@ public actor FakeServer {
         return json(200, UserSummaryOut(accountID: id, username: a.username, displayName: a.displayName))
     }
 
+    private struct MeOut: Encodable { let accountID: String; let username: String; let email: String; let displayName: String; let findByEmail: Bool }
     private struct UserSummaryOut: Encodable { let accountID: String; let username: String; let displayName: String }
 
     private func report(_ body: Data) -> (Data, HTTPURLResponse) {

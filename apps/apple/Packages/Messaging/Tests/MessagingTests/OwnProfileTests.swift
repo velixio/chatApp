@@ -55,6 +55,29 @@ private let t0 = Int(testEpochDate.timeIntervalSince1970)
         return (ana, bob)
     }
 
+    @Test func anEmptyOwnUsernameIsFilledFromTheServer() async throws {
+        let (ana, _) = try await make()
+        #expect(ana.store.me.username == "")
+        await ana.store.syncInbox()
+        #expect(ana.store.me.username == "ana")
+        #expect(try ana.repo.contact(id: "acc-ana")?.username == "ana")
+        #expect(try ana.repo.contact(id: "acc-ana")?.displayName == "")   // the name is not filled: it would publish a profile
+    }
+
+    @Test func settingTheNameKeepsAStoredUsername() async throws {
+        let (ana, _) = try await make()
+        try ana.repo.upsertContact(ContactRecord(accountID: "acc-ana", username: "ana", displayName: "", isContact: false, addedAt: testEpochDate))
+        ana.store.refresh()
+        ana.store.setMyDisplayName("Ann")
+        #expect(ana.store.me.username == "ana")
+        #expect(try ana.repo.contact(id: "acc-ana")?.username == "ana")
+        // No row yet and the username not loaded: the name is stored, a later server fill supplies the username.
+        let (cy, _) = try await make()
+        cy.store.setMyDisplayName("Cy")
+        await cy.store.syncInbox()
+        #expect(cy.store.me.username == "ana")
+    }
+
     @Test func aNameChangeSendsOnceToEveryOneToOneChat() async throws {
         let (ana, _) = try await make()
         try ana.addLocalContact("acc-cy")

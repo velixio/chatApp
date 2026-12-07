@@ -98,6 +98,23 @@ public final class LiveChatStore: ChatStore {
         for (id, row) in contactRows where row.username.isEmpty { fillProfile(id) }
     }
 
+    /// A device that signs in (not signs up) has no own contact row, so the own username is empty. Asks the server
+    /// (`GET /v1/me`) in each inbox sync and fills only the username, and only while it is empty (a filled name would be published to every chat as a profile change).
+    private func fillOwnProfile() async {
+        guard !closed, contactRows[deps.me.accountID]?.username.isEmpty ?? true else { return }
+        guard let me = try? await deps.server.me(), !me.username.isEmpty else { return }
+        storeOwnProfile(me)
+    }
+
+    private func storeOwnProfile(_ me: Me) {
+        guard !closed else { return }
+        let id = deps.me.accountID
+        var row = ((try? repo.contact(id: id)) ?? nil)
+            ?? ContactRecord(accountID: id, username: me.username, displayName: "", isContact: false, addedAt: deps.now())
+        if row.username.isEmpty { row.username = me.username }
+        try? repo.upsertContact(row)
+    }
+
     /// Fetches and processes the inbox, then refreshes. For pull-to-refresh and for the app's launch sync.
     /// The push-driven `InboxProcessor.run(events:)` has no change callback: call `refresh()` after it reports.
     public func syncInbox() async {
@@ -108,6 +125,7 @@ public final class LiveChatStore: ChatStore {
         // A chat whose first commit's reply was lost is finished here, never started again (MLS profile, step 5).
         await conversations.resumePendingCreates()
         await PendingActions.run(repo: repo, server: deps.server, gate: pendingGate)
+        await fillOwnProfile()
         refresh()
     }
 
@@ -321,6 +339,7 @@ public final class LiveChatStore: ChatStore {
         let id = deps.me.accountID
         var row = contactRows[id] ?? ((try? repo.contact(id: id)) ?? nil)
             ?? ContactRecord(accountID: id, username: meContact.username, displayName: name, isContact: false, addedAt: deps.now())
+        if row.username.isEmpty { row.username = meContact.username }
         row.displayName = name
         guard (try? repo.upsertContact(row)) != nil else { return }
         refresh()
