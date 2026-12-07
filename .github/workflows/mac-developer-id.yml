@@ -1,8 +1,7 @@
 # The signed and notarized Mac disk image, from main or a release tag pointing into main.
 # Started by hand without a tag it only keeps the image as a build artifact. For a tagged release (the
 # `release` workflow) it also attaches the image to that GitHub Release as App-<tag>-mac.dmg,
-# the file the server offers to the Mac app as an update, and then publishes that release as
-# the full, latest release. Like ios-testflight.yml it runs on
+# keeping its prerelease status. Like ios-testflight.yml it runs on
 # main, where the signing environment is allowed, and checks out the tagged commit itself.
 
 name: Mac Developer ID
@@ -251,6 +250,3 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --output SHA256SUMS.old
           { grep -v -F "  $name" SHA256SUMS.old || true; sha256sum "$name"; } | sort -k2 > SHA256SUMS
           gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
-          # The release was published as a pre-release. With the notarized image attached it becomes the full,
-          # latest release: the one servers find and announce as an update.
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest

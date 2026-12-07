@@ -1,5 +1,5 @@
 # Tagged releases publish the Android APK, unsigned iPhone IPA and server binaries first.
-# mac-developer-id.yml attaches the verified, notarized Mac DMG and promotes the release.
+# mac-developer-id.yml attaches the verified, notarized Mac DMG to the prerelease.
 # ios-testflight.yml handles the signed iPhone upload.
 
 name: release
@@ -83,6 +83,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          # Published as a pre-release first: mac-developer-id.yml makes it the full, latest release once the
-          # notarized Mac image is attached, so servers never announce a release that has no Mac update file.
           gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes --prerelease
