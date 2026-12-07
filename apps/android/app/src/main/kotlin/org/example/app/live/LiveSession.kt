@@ -207,6 +207,12 @@ class LiveSession(
             if (e.status == 404) null else throw e
         }
 
+        override suspend fun profileOf(accountId: String): FoundUser? = try {
+            api.profile(accountId).let { FoundUser(it.accountID, it.username, it.displayName) }
+        } catch (e: ServerException) {
+            if (e.status == 404) null else throw e
+        }
+
         override suspend fun block(accountId: String) = api.block(accountId)
         override suspend fun unblock(accountId: String) = api.unblock(accountId)
 

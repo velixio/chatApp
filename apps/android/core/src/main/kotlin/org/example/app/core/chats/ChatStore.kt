@@ -53,6 +53,8 @@ interface ChatStore {
 
     fun chat(id: String): Chat?
     fun contact(id: String): Contact?
+    /** Fills a blank username and name of [accountId] from the server, once per process; a saved name is kept. */
+    fun ensureProfile(accountId: String) {}
 
     /**
      * The name to show for an account: a contact's, or in a group the member's own profile name. Null when nothing is

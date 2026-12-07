@@ -95,6 +95,8 @@ class ReportedLine(val sentAt: Long, val text: String)
 interface SocialPort {
     /** Null when there is no such user. */
     suspend fun lookUpUser(username: String): FoundUser?
+    /** The name of an account met without a lookup (a stranger's first message). Null when not allowed or unknown. */
+    suspend fun profileOf(accountId: String): FoundUser? = null
     suspend fun block(accountId: String)
     suspend fun unblock(accountId: String)
     suspend fun report(accountId: String, conversationId: String?, messages: List<ReportedLine>)
@@ -234,6 +236,7 @@ class LiveChatStore(
     private val _muted = MutableStateFlow<Set<String>>(emptySet())
     private val profilesFlow = MutableStateFlow<Map<String, org.example.app.core.people.Profile>>(emptyMap())
     override val profiles: StateFlow<Map<String, org.example.app.core.people.Profile>> = profilesFlow.asStateFlow()
+    private val profileAsked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile private var profileNames: Map<String, String> = emptyMap()
     /** Profile names of group members whose one-to-one chat is a message request: used for group lines only. */
     @Volatile private var groupOnlyNames: Map<String, String> = emptyMap()
@@ -389,6 +392,7 @@ class LiveChatStore(
         // An expired message is not counted before the sweep removes it.
         val expiredUnread = runCatching { repo.expiredUnread(nowMs(), device.accountId) }.getOrDefault(emptyMap())
         val records = runCatching { repo.chats() }.getOrDefault(emptyList())
+            .also { all -> for (r in all) if (!ChatID.isGroup(r.id)) fillProfile(r.id) }
             .map { it.copy(unread = maxOf(0, it.unread - (expiredUnread[it.id] ?: 0))) }
             .sortedByDescending { it.lastActivity }
         // Saved drafts, with the ones still waiting to be written laid over them so a reload cannot show an older text.
@@ -565,6 +569,37 @@ class LiveChatStore(
     }
 
     override fun announceProfile() = write { profileSender.announce(); requestFlush() }
+
+    /**
+     * An account with no username (a stranger's first message made the row) is asked about once per process: the
+     * server's username and name fill what is blank, and a name saved here is never replaced. A 404 or an error
+     * keeps the row as it is, and the account is not asked again.
+     */
+    private fun fillProfile(accountId: String) {
+        if (closed.get() || accountId.isBlank() || accountId == device.accountId || ChatID.isGroup(accountId)) return
+        if (contactRows[accountId]?.username?.isNotBlank() == true) return
+        if (!profileAsked.add(accountId)) return
+        inFlight.update { it + 1 }
+        scope.launch {
+            try {
+                val found = try { social.profileOf(accountId) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                if (found != null) {
+                    val username = found.username.trim().lowercase(Locale.ROOT)
+                    val name = found.displayName
+                    write {
+                        val row = repo.contact(accountId)
+                        val updated = if (row == null) ContactRecord(accountId, username, name, false, nowMs())
+                        else row.copy(username = row.username.ifBlank { username }, displayName = row.displayName.ifBlank { name })
+                        if (updated != row) repo.upsertContact(updated)
+                    }
+                }
+            } finally {
+                inFlight.update { it - 1 }
+            }
+        }
+    }
+
+    override fun ensureProfile(accountId: String) = fillProfile(accountId)
 
     private fun contactOf(row: ContactRecord) = Contact(row.accountId, nameOf(row) ?: "Unknown", row.username)
 
