@@ -121,6 +121,7 @@ class SettingsStore(
             .put("typingIndicator", s.typingIndicator)
             .put("onlineAndLastSeen", s.onlineAndLastSeen)
             .put("noiseSuppression", s.noiseSuppression.name)
+            .put("showVideoBeforeAnswering", s.showVideoBeforeAnswering)
             .put("appLock", s.appLock)
             .put("lockAfterSeconds", s.lockAfterSeconds)
 
@@ -144,6 +145,7 @@ class SettingsStore(
                 typingIndicator = bool("typingIndicator", d.typingIndicator),
                 onlineAndLastSeen = bool("onlineAndLastSeen", d.onlineAndLastSeen),
                 noiseSuppression = text("noiseSuppression")?.let { v -> NoiseSuppression.entries.firstOrNull { it.name == v } } ?: d.noiseSuppression,
+                showVideoBeforeAnswering = bool("showVideoBeforeAnswering", d.showVideoBeforeAnswering),
                 appLock = bool("appLock", d.appLock),
                 lockAfterSeconds = AppLockPolicy.validDelay((if (o.has("lockAfterSeconds")) o.opt("lockAfterSeconds") else null).let { (it as? Int) ?: d.lockAfterSeconds }),
             )

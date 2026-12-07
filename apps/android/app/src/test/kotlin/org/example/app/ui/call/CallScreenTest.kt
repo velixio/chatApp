@@ -8,7 +8,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -238,6 +241,26 @@ class CallScreenTest {
             val cd = n.config.getOrNullCd()
             assertTrue(!cd.isNullOrBlank(), "unlabelled clickable: ${n.config}")
         }
+    }
+
+    /** The screen tells the engine when a caller's video may be shown: while it is on screen, and not after. */
+    @Test
+    fun incomingScreenReportsItIsVisibleAndShowsNoPreviewWithoutOne() {
+        engine.simulateIncoming("riya", video = true)
+        val seen = mutableListOf<Boolean>()
+        val spy = object : org.example.app.core.calls.CallEngine by engine {
+            override fun setPreviewVisible(visible: Boolean) { seen += visible }
+        }
+        val vm = CallViewModel(spy, store, server, settings)
+        var shown by androidx.compose.runtime.mutableStateOf(true)
+        rule.setContent { AppTheme { if (shown) IncomingCallScreen(vm) } }
+        rule.waitForIdle()
+        assertEquals(true, seen.lastOrNull())
+        rule.onNodeWithTag("incoming_preview").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Answer").assertIsDisplayed()
+        shown = false
+        rule.waitForIdle()
+        assertEquals(false, seen.last())
     }
 
     @Test

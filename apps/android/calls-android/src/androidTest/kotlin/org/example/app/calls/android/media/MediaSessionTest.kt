@@ -74,7 +74,7 @@ class MediaSessionTest {
                         candidates.getOrPut(name) { CopyOnWriteArrayList() } += e.candidate
                         if (peer != null) relay.deliver(peer, e.candidate)
                     }
-                    is MediaEvent.RemoteVideo -> Unit
+                    is MediaEvent.RemoteVideo, is MediaEvent.PreviewCandidate, is MediaEvent.PreviewIce -> Unit
                 }
             }
         }
@@ -96,6 +96,7 @@ class MediaSessionTest {
         send: DataMode = DataMode.Balanced,
         peerReceive: DataMode = send,
         noise: NoiseSuppression = NoiseSuppression.Standard,
+        openAudio: Boolean = true,
     ): Pair<WebRtcMediaSession, WebRtcMediaSession> {
         val a = session(noise)
         val b = session(noise)
@@ -111,6 +112,10 @@ class MediaSessionTest {
         relay.remoteDescriptionSet("B")
         a.acceptAnswer(answer, send = p)
         relay.remoteDescriptionSet("A")
+        if (openAudio) {
+            a.setAudioOpen(true)
+            b.setAudioOpen(true)
+        }
         return a to b
     }
 
@@ -347,6 +352,21 @@ class MediaSessionTest {
         a.close()
         b.close()
         assertNotEquals(ufrag(first), ufrag(restart))
+    }
+
+    /** Audio is closed from configure: no outbound audio bytes until setAudioOpen(true) (early video, docs/protocol/calls.md). */
+    @Test
+    fun noAudioIsSentUntilItIsOpened() = runBlocking {
+        CaptureHook.tone = true
+        val (a, b) = connected(openAudio = false)
+        assertTrue(waitFor(5_000) { has("A", IceState.Connected) || has("A", IceState.Completed) }, "the call must connect")
+        delay(2_000)
+        assertEquals(0.0, audioOut(a.rawStatsForTesting(), "bytesSent"), "nothing is sent while audio is closed")
+        assertEquals(0.0, audioOut(b.rawStatsForTesting(), "bytesSent"))
+        a.setAudioOpen(true)
+        assertTrue(waitFor(5_000) { audioOut(a.rawStatsForTesting(), "bytesSent") > 0.0 }, "audio flows once it is opened")
+        a.close()
+        b.close()
     }
 
     private fun audioOut(stats: List<RawStat>, key: String): Double =

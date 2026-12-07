@@ -28,6 +28,8 @@ data class UserSettings(
     val onlineAndLastSeen: Boolean = true,
     val disappearingMessages: Double? = null,
     val noiseSuppression: NoiseSuppression = NoiseSuppression.Standard,
+    /** Early video (docs/protocol/calls.md): off means no preview is shown to you and none of your video is sent before the other person answers. */
+    val showVideoBeforeAnswering: Boolean = true,
     /** App lock (design 6.3): the phone's own authentication in front of the screen. Only this switch and the delay are stored. */
     val appLock: Boolean = false,
     /** One of `AppLockPolicy.DELAYS`; 0 is "Immediately". */

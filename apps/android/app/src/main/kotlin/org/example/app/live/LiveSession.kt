@@ -167,7 +167,8 @@ class LiveSession(
         peers = CallPeers { id ->
             repo.contact(id)?.let { CallPeer(Contact(it.accountId, it.displayName, it.username), it.isContact, repo.isBlocked(id)) }
         },
-        context = callContext,
+        context = { isContact -> callContext(isContact).copy(deviceID = device.deviceId) },
+        unlockedAndOn = { previewScreenReady(context) },
         controller = callController,
         history = CallHistory { summary, contactId, outgoing -> chatStore.recordCall(summary, contactId, outgoing, java.time.Instant.now()) },
         strangers = object : MissedCallRecorder {
@@ -241,4 +242,14 @@ class LiveSession(
             }
         }
     }
+}
+
+/**
+ * Early video: a caller's video is shown only on an unlocked phone with the screen on, never over the lock screen
+ * (owner decision, docs/superpowers/specs/2026-12-07-early-caller-video.md).
+ */
+internal fun previewScreenReady(context: Context): Boolean {
+    val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
+    val power = context.getSystemService(android.os.PowerManager::class.java)
+    return keyguard != null && power != null && !keyguard.isKeyguardLocked && power.isInteractive
 }

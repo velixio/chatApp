@@ -76,6 +76,32 @@ class CallVideoInstrumentedTest {
         return engine to CallViewModel(engine, store, server, CallSettings(), simulator = engine)
     }
 
+    /** Early video: the caller's feed is attached behind the buttons of the incoming screen, and released with it. */
+    @Test
+    fun incomingScreenShowsThePreviewBehindTheButtonsAndReleasesIt() {
+        val egl = EglBase.create()
+        try {
+            val feed = CountingFeed()
+            var shown by mutableStateOf(true)
+            rule.setContent {
+                AppTheme {
+                    if (shown) IncomingCallContent("Riya", onDecline = {}, onAnswer = {}, isVideo = true, previewFeed = feed, previewEgl = egl.eglBaseContext)
+                }
+            }
+            rule.waitForIdle()
+            assertEquals(1, feed.attaches)
+            rule.onNodeWithContentDescription("Video from the other person").assertIsDisplayed()
+            rule.onNodeWithContentDescription("Decline").assertIsDisplayed()
+            rule.onNodeWithContentDescription("Answer").assertIsDisplayed()
+            shown = false
+            rule.waitForIdle()
+            assertEquals(1, feed.detaches)
+            assertTrue(feed.attached.isEmpty())
+        } finally {
+            egl.release()
+        }
+    }
+
     @Test
     fun videoCallShowsTheStageAndNoFlipWithOneCamera() {
         val surface = FakeSurface(cameraCount = 1, fixedEgl = null)

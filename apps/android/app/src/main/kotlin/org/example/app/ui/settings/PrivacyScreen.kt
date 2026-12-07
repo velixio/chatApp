@@ -84,6 +84,10 @@ fun PrivacyScreen(
                 }
             }
         }
+        cardItem {
+            row { SwitchRow(stringResource(R.string.privacy_video_before_answer), current.showVideoBeforeAnswering) { v -> settings.update { it.copy(showVideoBeforeAnswering = v) } } }
+        }
+        item { FooterText(stringResource(R.string.privacy_video_before_answer_footer)) }
         item { SectionHeader(stringResource(R.string.privacy_find_title)) }
         cardItem {
           row {

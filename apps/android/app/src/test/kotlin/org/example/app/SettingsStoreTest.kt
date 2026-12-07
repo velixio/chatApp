@@ -36,6 +36,14 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun showVideoBeforeAnsweringIsOnByDefaultAndSurvivesARestart() {
+        prefs.edit().clear().commit()
+        assertEquals(true, SettingsStore(prefs).settings.value.showVideoBeforeAnswering)
+        SettingsStore(prefs).update { it.copy(showVideoBeforeAnswering = false) }
+        assertEquals(false, SettingsStore(prefs).settings.value.showVideoBeforeAnswering)
+    }
+
+    @Test
     fun crashReportsAreOffByDefaultAndSurviveARestartAndAReset() {
         prefs.edit().clear().commit()
         assertEquals(false, SettingsStore(prefs).crashReports.value)

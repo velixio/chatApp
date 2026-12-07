@@ -57,6 +57,21 @@ sealed interface CallEffect {
     data class SetVideo(val tier: VideoTier?, val ceiling: DataMode) : CallEffect
 
     data class SetMuted(val on: Boolean) : CallEffect
+
+    /** Attach the microphone and enable the incoming audio. Never before the answer (callee) or `call.answered` (caller). */
+    data object OpenAudio : CallEffect
+
+    /**
+     * Early video, caller: a preview connection for callee device `device`, answered with [CallEvent.LocalPreviewAnswer].
+     * Its video comes from the call's one camera source and goes at the lowest tier; it sends no audio.
+     */
+    data class PreviewAccept(val device: String, val sdp: String, val send: AudioProfile, val receive: AudioProfile) : CallEffect
+    data class PreviewAddCandidate(val device: String, val candidate: IceCandidate) : CallEffect
+    data class PreviewVideo(val device: String, val on: Boolean) : CallEffect
+    data class PreviewClose(val device: String) : CallEffect
+
+    /** The answering device's preview connection becomes the call's media session: no new answer is made. */
+    data class PreviewPromote(val device: String) : CallEffect
     data class SetNoiseSuppression(val mode: NoiseSuppression) : CallEffect
 
     /** The call is over: close the media. */
