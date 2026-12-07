@@ -430,6 +430,17 @@ public final class Repository: @unchecked Sendable {
         return try db.query(sql, args, row: msgRow)
     }
 
+    /// Remembers the seq the server gave a message this device sent.
+    public func setSentSeq(messageID: String, conversationID: String, seq: Int64) throws {
+        _ = try db.run("INSERT OR REPLACE INTO sent_seq(conversation_id, seq, message_id) SELECT ?, ?, id FROM messages WHERE id=?",
+                   [.text(conversationID), .int(seq), .text(messageID)])
+    }
+
+    /// The local message a conversation and seq name (a message this device sent), if any.
+    public func messageID(conversationID: String, seq: Int64) throws -> String? {
+        try db.query("SELECT message_id FROM sent_seq WHERE conversation_id=? AND seq=?", [.text(conversationID), .int(seq)]) { $0.text(0) }.first
+    }
+
     /// Never lowers a status along sending < sent < delivered < read. Other targets (e.g. "failed") are set unconditionally.
     public func updateStatus(ids: [String], to status: String) throws {
         guard !ids.isEmpty else { return }
