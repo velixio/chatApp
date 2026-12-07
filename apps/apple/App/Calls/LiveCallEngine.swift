@@ -24,6 +24,11 @@ final class LiveCallEngine {
     private var server: ServerPolicy
     private var settings: UserSettings
     private var network: NetworkType
+    /// This device's ID: a preview answer addressed to another device is dropped.
+    private let deviceID: String
+    /// Early video: the incoming screen (iPhone) or banner (Mac) is on screen, the app is active and not locked.
+    private var previewAvailable = false
+    private var lastPreviewing = false
 
     private var runner: CallRunner?
     private var eventsTask: Task<Void, Never>?
@@ -44,6 +49,8 @@ final class LiveCallEngine {
     var onStats: ((MediaStats?) -> Void)?
     /// A call was written to history: the chat list and call history should refresh.
     var onHistory: (() -> Void)?
+    /// An incoming call's preview video started or stopped (the Mac banner grows while it shows).
+    var onPreview: ((Bool) -> Void)?
 
     #if os(iOS)
     let audio = AudioSessionBridge()
@@ -60,10 +67,12 @@ final class LiveCallEngine {
 
     init(chat: any ChatStore, signaling: any CallSignaling, sealer: any CallSignalSealer,
          server: ServerPolicy, settings: UserSettings, network: NetworkType,
+         deviceID: String = "",
          clock: CallCore.Clock = SystemClock(),
          makeMedia: @escaping @MainActor () -> MediaSession = { LiveMedia.make() }) {
         self.chat = chat; self.signaling = signaling; self.sealer = sealer
         self.server = server; self.settings = settings; self.network = network
+        self.deviceID = deviceID
         self.clock = clock; self.makeMedia = makeMedia
         #if os(iOS)
         showsIncoming = true    // CallKit rings on iPhone; the call screen shows under it
@@ -100,7 +109,18 @@ final class LiveCallEngine {
 
     private func context(for contactID: String?) -> CallContext {
         let isContact = contactID.map { id in chat.contacts.contains { $0.id == id } } ?? true
-        return CallContext(server: server, settings: settings, network: network, isContact: isContact)
+        // Early video needs a strict answer: an unknown contact is never a contact here, and a blocked one is not either.
+        let saved = contactID.map { id in chat.contacts.contains { $0.id == id } && !chat.blockedIDs.contains(id) } ?? false
+        return CallContext(server: server, settings: settings, network: network, isContact: isContact,
+                           isSavedContact: saved, canShowPreview: previewAvailable, deviceID: deviceID)
+    }
+
+    /// Early video: whether this device can show the caller's video right now. The machine sends or withdraws its
+    /// preview offer when this changes.
+    func setPreviewAvailable(_ on: Bool) {
+        guard on != previewAvailable else { return }
+        previewAvailable = on
+        pushContext()
     }
 
     private func pushContext() {
@@ -132,6 +152,7 @@ final class LiveCallEngine {
         #endif
         reportedConnected = false
         reportedFailure = false
+        if lastPreviewing { lastPreviewing = false; onPreview?(false) }
         onStats?(nil)
         return r
     }
@@ -144,6 +165,7 @@ final class LiveCallEngine {
         state = shownToUI ? s : nil
         if shownToUI { onChange?(s) }
         guard let s else { return }
+        if s.isPreviewing != lastPreviewing { lastPreviewing = s.isPreviewing; onPreview?(s.isPreviewing) }
         #if os(iOS)
         if s.isVideoOn != sawVideoOn {
             sawVideoOn = s.isVideoOn

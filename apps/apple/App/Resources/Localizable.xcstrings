@@ -1962,6 +1962,28 @@
         }
       }
     },
+    "Show video before answering" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show video before answering"
+          }
+        }
+      }
+    },
+    "When a contact video calls you, see them while it rings. They can tell you're online, and may see your IP address unless you hide it. Turning this off also stops your video showing before others answer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When a contact video calls you, see them while it rings. They can tell you're online, and may see your IP address unless you hide it. Turning this off also stops your video showing before others answer."
+          }
+        }
+      }
+    },
     "Link this device?" : {
       "extractionState" : "manual",
       "localizations" : {

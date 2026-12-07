@@ -23,6 +23,9 @@ public struct UserSettings: Equatable, Codable, Sendable {
     /// Settings > Privacy > "Typing indicator" and "Online and last seen": off means nothing is sent and nothing is shown.
     public var typingIndicator = true
     public var onlineAndLastSeen = true
+    /// Settings > Privacy > "Show video before answering": see a contact's video while their call rings, and let them see
+    /// yours before they answer. Off stops both directions. On by default.
+    public var showVideoBeforeAnswering = true
     /// Settings > Privacy > Send crash reports. Off until the person turns it on; kept per device, not per account.
     public var sendCrashReports = false
     public var noiseSuppression: NoiseSuppression = .standard

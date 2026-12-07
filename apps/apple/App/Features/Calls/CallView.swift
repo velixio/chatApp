@@ -1,5 +1,6 @@
 import AppCore
 import AVFoundation
+import CallMedia
 import SwiftUI
 
 /// In-app call screen: audio or video, network and data pills, banners, controls.
@@ -22,7 +23,11 @@ struct CallView: View {
                     ZStack {
                         CallBackground(isVideo: false)
                         IncomingCallView(call: call, accept: { model.calls.answer(video: call.isVideoCall) },
-                                         decline: { model.calls.decline() })
+                                         decline: { model.calls.decline() },
+                                         previewSession: video.session, previewVideoOn: call.isPreviewing && video.remoteVideoOn)
+                            // Early video: the caller's picture may be shown only while this screen is up.
+                            .onAppear { model.setPreviewSurface(visible: true) }
+                            .onDisappear { model.setPreviewSurface(visible: false) }
                     }
                 } else {
                     // Video shows when either side has it on; `isVideoCall` only says how the call began.
@@ -190,16 +195,23 @@ struct IncomingCallView: View {
     let call: CallState
     let accept: () -> Void
     let decline: () -> Void
+    /// Early video: the call's media session and whether the caller's picture is arriving. Without a picture the
+    /// screen looks as it always did.
+    var previewSession: WebRTCMediaSession?
+    var previewVideoOn = false
 
     var body: some View {
         VStack(spacing: 6) {
             Spacer()
-            Avatar(name: call.contact.displayName, colorKey: call.contact.id, size: 140)
-                .background { PulseRings(active: true, size: 140) }
-                .padding(.bottom, 8)
-                .accessibilityHidden(true)
+            if !previewVideoOn {
+                Avatar(name: call.contact.displayName, colorKey: call.contact.id, size: 140)
+                    .background { PulseRings(active: true, size: 140) }
+                    .padding(.bottom, 8)
+                    .accessibilityHidden(true)
+            }
             Text(call.contact.displayName).font(.largeTitle.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
-            Text(call.statusText).font(.title3).foregroundStyle(.secondary)
+            Text(call.statusText).font(.title3)
+                .foregroundStyle(previewVideoOn ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.secondary))
                 .accessibilityIdentifier("call.incoming.subtitle")
             Spacer()
             HStack(spacing: 64) {
@@ -213,6 +225,9 @@ struct IncomingCallView: View {
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 14)
+        .background {
+            if previewVideoOn { IncomingPreviewBackdrop(session: previewSession).ignoresSafeArea() }
+        }
     }
 
     private func answerButton(_ title: LocalizedStringKey, _ symbol: String, tint: Color, id: String,

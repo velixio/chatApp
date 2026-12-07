@@ -53,6 +53,14 @@ struct PrivacyView: View {
                 }
             }
 
+            Section {
+                Toggle("Show video before answering", isOn: $model.settings.showVideoBeforeAnswering)
+                    .accessibilityLabel("Show video before answering")
+                    .accessibilityIdentifier("privacy.videobeforeanswer")
+            } footer: {
+                Text("When a contact video calls you, see them while it rings. They can tell you're online, and may see your IP address unless you hide it. Turning this off also stops your video showing before others answer.")
+            }
+
             Section("Who can find me") {
                 Toggle("By email", isOn: Binding(
                     get: { model.settings.findByEmail },

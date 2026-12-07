@@ -23,6 +23,9 @@ public final class CallRunner {
     private let statsEveryTicks: Int
 
     private var media: MediaSession?
+    /// Early video, caller: one preview connection per ringing callee device, with the task that feeds its events in.
+    private var previews: [String: (session: MediaSession, events: Task<Void, Never>)] = [:]
+    private var iceConfig: (servers: [IceServer], policy: IceTransportPolicy)?
     private var tail: Task<Void, Never>?
     private var ticker: Task<Void, Never>?
     private var mediaEvents: Task<Void, Never>?
@@ -202,7 +205,7 @@ public final class CallRunner {
 
     private func isCritical(_ e: CallEffect) -> Bool {
         switch e {
-        case .configureMedia, .makeOffer, .acceptOffer, .acceptAnswer, .sendInvite, .sendAnswer: true
+        case .configureMedia, .makeOffer, .acceptOffer, .acceptAnswer, .sendInvite, .sendAnswer, .previewPromote: true
         default: false
         }
     }
@@ -212,6 +215,7 @@ public final class CallRunner {
         case .publish, .recordHistory: break   // handled in `handle`
         case .configureMedia(let policy, let video):
             let servers = try await signaling.iceServers()
+            iceConfig = (servers, policy)
             let m = makeMedia()
             media = m
             mediaEvents?.cancel()
@@ -244,11 +248,70 @@ public final class CallRunner {
         case .closeMedia:
             ticker?.cancel(); ticker = nil
             mediaEvents?.cancel(); mediaEvents = nil
+            for task in previewPromoted.values { task.cancel() }
+            previewPromoted = [:]
             let m = media
             media = nil
+            await closeAllPreviews()
             await m?.close()
+        case .openAudio: await media?.setAudioOpen(true)
+        case .previewAccept(let device, let sdp): try await previewAccept(device, sdp)
+        case .previewAddCandidate(let device, let c): try? await previews[device]?.session.add(c)
+        case .previewVideo(let device, let on):
+            // 180p is the lowest tier; the caller already decided that video may start (`VideoLadder.startsOff`).
+            await previews[device]?.session.setVideo(on ? .p180 : nil, ceiling: .high)
+        case .previewClose(let device): await closePreview(device)
+        case .previewPromote(let device): try await previewPromote(device)
         }
     }
+
+    // MARK: - Early video
+
+    /// A new connection for one callee device: answers its `previewOffer` and sends nothing but video.
+    private func previewAccept(_ device: String, _ sdp: String) async throws {
+        guard previews[device] == nil, let primary = media, let config = iceConfig,
+              let p = await primary.makePreviewSession() else {
+            handle(.previewFailed(device: device))   // that device takes the normal path if it answers
+            return
+        }
+        let events = Task { [weak self] in
+            for await e in p.events { self?.handle(.previewMedia(device: device, e)) }
+        }
+        previews[device] = (p, events)
+        do {
+            try await p.configure(iceServers: config.servers, policy: config.policy, video: true)
+            let profile = AudioProfile.for(.balanced)
+            handle(.previewLocalAnswer(device: device, try await p.acceptOffer(sdp, send: profile, receive: profile)))
+        } catch {
+            // A preview that cannot start never fails the call: that device just shows the avatar.
+            log("preview connection failed: \(type(of: error))")
+            await closePreview(device)
+            handle(.previewFailed(device: device))
+        }
+    }
+
+    private func closePreview(_ device: String) async {
+        guard let entry = previews.removeValue(forKey: device) else { return }
+        entry.events.cancel()
+        await entry.session.close()
+    }
+
+    private func closeAllPreviews() async {
+        for device in previews.keys.sorted() { await closePreview(device) }
+    }
+
+    /// The answering device's preview connection becomes the call's media. It takes the camera first, so closing the
+    /// session it replaces does not stop the capture. Its events keep arriving as `.previewMedia` (the machine treats
+    /// the promoted device's events as the call's own).
+    private func previewPromote(_ device: String) async throws {
+        guard let entry = previews.removeValue(forKey: device), let old = media else { throw RunnerError.noMedia }
+        mediaEvents?.cancel(); mediaEvents = nil
+        media = entry.session
+        previewPromoted[device] = entry.events
+        await entry.session.adoptCamera(from: old)
+        await old.close()
+    }
+    private var previewPromoted: [String: Task<Void, Never>] = [:]
 
     enum RunnerError: Error { case noMedia }
 

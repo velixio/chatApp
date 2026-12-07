@@ -38,6 +38,7 @@ private final class HeldStatsMedia: MediaSession, @unchecked Sendable {
     func acceptAnswer(_ sdp: String, send: AudioProfile) async throws { try await base.acceptAnswer(sdp, send: send) }
     func rollback() async throws { try await base.rollback() }
     func add(_ candidate: IceCandidate) async throws { try await base.add(candidate) }
+    func setAudioOpen(_ open: Bool) async { await base.setAudioOpen(open) }
     func setAudioMaxBitrate(_ bps: Int) async { await base.setAudioMaxBitrate(bps) }
     func setVideo(_ tier: VideoTier?, ceiling: DataMode) async { await base.setVideo(tier, ceiling: ceiling) }
     func setMuted(_ on: Bool) async { await base.setMuted(on) }

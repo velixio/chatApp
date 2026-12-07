@@ -46,6 +46,11 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         set { lock.withLock { _noiseSuppressionHandler = newValue } }
     }
     private let prewarm: Bool
+    /// Early video: the call's camera source, when this is a preview connection that shares it (nil otherwise).
+    private let sharedSource: RTCVideoSource?
+    private let following: VideoController?
+    /// Nothing is captured, sent or played until the call is answered (`setAudioOpen`). Behind `lock`.
+    private var audioOpen = false
 
     /// Test hook: `maxBitrateBps` of the audio sender's first encoding.
     var audioMaxBitrateForTesting: Int? { lock.withLock { audioSender }?.parameters.encodings.first?.maxBitrateBps?.intValue }
@@ -123,8 +128,12 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         return pick?.receiver.track as? RTCVideoTrack
     }
 
-    public init(prewarm: Bool = false) {
+    public convenience init(prewarm: Bool = false) { self.init(prewarm: prewarm, sharedSource: nil, following: nil) }
+
+    private init(prewarm: Bool, sharedSource: RTCVideoSource?, following: VideoController?) {
         self.prewarm = prewarm
+        self.sharedSource = sharedSource
+        self.following = following
         (events, continuation) = AsyncStream.makeStream(of: MediaEvent.self)
         delegate.owner = self
     }
@@ -159,17 +168,19 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         let aSource = factory.audioSource(with: Self.emptyConstraints)
         let aTrack = factory.audioTrack(with: aSource, trackId: "audio0")
         let aSender = pc.add(aTrack, streamIds: ["call"])
+        aSender?.track = nil   // the line stays sendrecv; the microphone attaches in `setAudioOpen(true)`
 
         // Every call negotiates a video line, audio-only calls included (the `video` argument is kept for the
         // MediaSession protocol but does not change this), so video can be turned on mid-call without a new offer.
         // Nothing is captured or sent until `setVideo(tier)`: the track starts disabled and detached from the sender,
         // the same state `VideoController.setVideo(nil, ...)` leaves it in, and the capturer is not started.
-        let vSource = factory.videoSource()
+        let vSource = sharedSource ?? factory.videoSource()
         let vTrack = factory.videoTrack(with: vSource, trackId: "video0")
         vTrack.isEnabled = false
         let vSender = pc.add(vTrack, streamIds: ["call"])
         vSender?.track = nil   // the line stays sendrecv; no frames until setVideo turns the camera on
-        let cap = RTCCameraVideoCapturer(delegate: vSource)
+        // A preview connection shares the call's capturer and never owns one.
+        let cap: RTCCameraVideoCapturer? = sharedSource == nil ? RTCCameraVideoCapturer(delegate: vSource) : nil
         startRemoteVideoMonitor()
 
         // Local renderers added before the video track existed (the stage shows from ringing) attach now.
@@ -178,13 +189,62 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
             audioSource = aSource; audioTrack = aTrack; audioSender = aSender
             videoSource = vSource; videoTrack = vTrack; videoSender = vSender; capturer = cap
             if let vSender {
-                videoController = VideoController(source: vSource, track: vTrack, sender: vSender, capturer: cap)
+                videoController = VideoController(source: vSource, track: vTrack, sender: vSender, capturer: cap,
+                                                  following: following)
             }
             return localRenderers
         }
         for r in waiting { vTrack.add(r) }
         lock.withLock { localAttachments += waiting.count }
+        applyAudioGate()
     }
+
+    // MARK: Early video
+
+    /// A second connection that shares this session's camera, for one callee device. Video only until it is promoted.
+    public func makePreview() -> WebRTCMediaSession? {
+        let shared: (RTCVideoSource, VideoController?)? = lock.withLock { videoSource.map { ($0, videoController) } }
+        guard let shared else { return nil }
+        return WebRTCMediaSession(prewarm: false, sharedSource: shared.0, following: shared.1)
+    }
+
+    public func makePreviewSession() async -> MediaSession? { makePreview() }
+
+    /// This preview connection becomes the call: it takes the running camera from `other`, which is about to close.
+    public func adoptCamera(from other: MediaSession) async {
+        guard let other = other as? WebRTCMediaSession else { return }
+        let (cap, old) = other.lock.withLock { () -> (RTCCameraVideoCapturer?, VideoController?) in
+            let r = (other.capturer, other.videoController)
+            other.capturer = nil; other.videoController = nil   // so closing `other` does not stop the capture
+            return r
+        }
+        guard let cap else { return }
+        lock.withLock {
+            guard let vSource = videoSource, let vTrack = videoTrack, let vSender = videoSender else { return }
+            let controller = VideoController(source: vSource, track: vTrack, sender: vSender, capturer: cap)
+            controller.inherit(from: old)
+            videoController = controller
+            capturer = cap
+        }
+    }
+
+    public func setAudioOpen(_ open: Bool) async {
+        lock.withLock { audioOpen = open }
+        applyAudioGate()
+    }
+
+    /// Attaches the microphone and turns the other side's audio on, or the reverse, to match `audioOpen`. Safe to repeat.
+    /// Called again after every remote description, because the receivers appear then.
+    private func applyAudioGate() {
+        let (pc, sender, track, open): (RTCPeerConnection?, RTCRtpSender?, RTCAudioTrack?, Bool) =
+            lock.withLock { (self.pc, audioSender, audioTrack, audioOpen) }
+        sender?.track = open ? track : nil
+        guard let pc else { return }
+        for t in pc.transceivers where t.mediaType == .audio { t.receiver.track?.isEnabled = open }
+    }
+
+    /// Test hook: whether the audio sender has a microphone track attached.
+    var audioSenderHasTrackForTesting: Bool { lock.withLock { audioSender }?.track != nil }
 
     public func makeOffer(receive: AudioProfile, iceRestart: Bool) async throws -> String {
         let pc = try requirePC()
@@ -202,6 +262,7 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         // The remote offer's Opus parameters describe what we send; ours go in the answer.
         try await Self.setRemote(pc, RTCSessionDescription(type: .offer, sdp: SDPMunger.apply(send, to: sdp)))
         applySendProfile(send)
+        applyAudioGate()
         refreshRemoteRenderers()
         let answer = try await Self.answer(pc, Self.emptyConstraints)
         let munged = SDPMunger.apply(receive, to: answer)
@@ -213,6 +274,7 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         let pc = try requirePC()
         try await Self.setRemote(pc, RTCSessionDescription(type: .answer, sdp: SDPMunger.apply(send, to: sdp)))
         applySendProfile(send)
+        applyAudioGate()
         refreshRemoteRenderers()
     }
 

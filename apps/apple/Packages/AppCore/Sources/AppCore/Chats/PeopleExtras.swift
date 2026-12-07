@@ -25,13 +25,17 @@ public struct ComposerEditTracker: Equatable, Sendable {
     }
 }
 
-/// The three privacy switches that outlive a launch.
+/// The privacy switches that outlive a launch.
 public struct PrivacySwitches: Equatable, Sendable {
     public var typingIndicator: Bool
     public var onlineAndLastSeen: Bool
     public var readReceipts: Bool
+    /// Settings > Privacy > "Show video before answering" (early caller video). On by default.
+    public var showVideoBeforeAnswering: Bool
 
-    public init(typingIndicator: Bool = true, onlineAndLastSeen: Bool = true, readReceipts: Bool = true) {
+    public init(typingIndicator: Bool = true, onlineAndLastSeen: Bool = true, readReceipts: Bool = true,
+                showVideoBeforeAnswering: Bool = true) {
+        self.showVideoBeforeAnswering = showVideoBeforeAnswering
         self.typingIndicator = typingIndicator
         self.onlineAndLastSeen = onlineAndLastSeen
         self.readReceipts = readReceipts
@@ -43,6 +47,7 @@ public struct PrivacySwitchesStore {
     public static let typingKey = "privacy.typingIndicator"
     public static let presenceKey = "privacy.onlineAndLastSeen"
     public static let receiptsKey = "privacy.readReceipts"
+    public static let videoBeforeAnswerKey = "privacy.showVideoBeforeAnswering"
     private let defaults: UserDefaults
 
     public init(defaults: UserDefaults) { self.defaults = defaults }
@@ -51,13 +56,15 @@ public struct PrivacySwitchesStore {
         PrivacySwitches(
             typingIndicator: defaults.object(forKey: Self.typingKey) as? Bool ?? true,
             onlineAndLastSeen: defaults.object(forKey: Self.presenceKey) as? Bool ?? true,
-            readReceipts: defaults.object(forKey: Self.receiptsKey) as? Bool ?? true)
+            readReceipts: defaults.object(forKey: Self.receiptsKey) as? Bool ?? true,
+            showVideoBeforeAnswering: defaults.object(forKey: Self.videoBeforeAnswerKey) as? Bool ?? true)
     }
 
     public func save(_ switches: PrivacySwitches) {
         defaults.set(switches.typingIndicator, forKey: Self.typingKey)
         defaults.set(switches.onlineAndLastSeen, forKey: Self.presenceKey)
         defaults.set(switches.readReceipts, forKey: Self.receiptsKey)
+        defaults.set(switches.showVideoBeforeAnswering, forKey: Self.videoBeforeAnswerKey)
     }
 }
 

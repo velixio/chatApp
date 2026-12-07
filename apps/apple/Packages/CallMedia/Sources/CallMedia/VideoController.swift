@@ -12,14 +12,30 @@ final class VideoController: @unchecked Sendable {
     private let source: RTCVideoSource
     private let track: RTCVideoTrack
     private let sender: RTCRtpSender
-    private let capturer: RTCCameraVideoCapturer
+    /// Nil for an early-video preview connection: it shares the call's camera and never starts or stops capture.
+    private let capturer: RTCCameraVideoCapturer?
+    /// The controller that owns the camera this one shares (preview connections only). Its capture size decides how far
+    /// this connection's encoder scales the picture down, because the shared source cannot be resized per connection.
+    private let following: VideoController?
     private let lock = NSLock()
     private var position: AVCaptureDevice.Position = .front   // behind `lock`
     private var running: Int?                                  // fps of the running capture; nil when stopped (behind `lock`)
 
-    init(source: RTCVideoSource, track: RTCVideoTrack, sender: RTCRtpSender, capturer: RTCCameraVideoCapturer) {
+    init(source: RTCVideoSource, track: RTCVideoTrack, sender: RTCRtpSender, capturer: RTCCameraVideoCapturer?,
+         following: VideoController? = nil) {
         self.source = source; self.track = track; self.sender = sender; self.capturer = capturer
+        self.following = following
     }
+
+    /// A preview connection that becomes the call's media keeps the camera state of the controller it replaces.
+    func inherit(from other: VideoController?) {
+        guard let other else { return }
+        let (p, r, t) = other.lock.withLock { (other.position, other.running, other.lastTierStore) }
+        lock.withLock { position = p; running = r; lastTierStore = t }
+    }
+
+    /// The height the camera is capturing at, from the last tier started.
+    var capturedHeight: Int? { lastTier.map { MediaLogic.videoParameters($0).height } }
 
     /// True when the device has a front and a back camera (iPhone). Always false on a Mac.
     static var canSwitchCamera: Bool {
@@ -45,20 +61,27 @@ final class VideoController: @unchecked Sendable {
         guard let tier = MediaLogic.effectiveTier(requested, ceiling: ceiling) else {
             track.isEnabled = false
             sender.track = nil   // no frames, so the peer sees the video stop
-            await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in capturer.stopCapture { k.resume() } }
+            if let capturer {
+                await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in capturer.stopCapture { k.resume() } }
+            }
             lock.withLock { running = nil }
             return
         }
         let p = MediaLogic.videoParameters(tier)
         let params = sender.parameters
+        // A preview connection cannot resize the shared source (that would change the call's own picture), so its
+        // encoder scales down from whatever the camera captures.
+        let scale = capturer == nil ? max(1.0, Double(following?.capturedHeight ?? p.height) / Double(p.height)) : 1.0
         for e in params.encodings {
             e.maxBitrateBps = NSNumber(value: p.maxBitrate)
             e.maxFramerate = NSNumber(value: p.fps)
+            e.scaleResolutionDownBy = NSNumber(value: scale)
         }
         sender.parameters = params
-        source.adaptOutputFormat(toWidth: Int32(p.width), height: Int32(p.height), fps: Int32(p.fps))
+        if capturer != nil { source.adaptOutputFormat(toWidth: Int32(p.width), height: Int32(p.height), fps: Int32(p.fps)) }
         track.isEnabled = true
         sender.track = track
+        guard capturer != nil else { return }
         await startCapture(tier: tier, fps: p.fps, position: lock.withLock { position })
     }
 
@@ -79,6 +102,7 @@ final class VideoController: @unchecked Sendable {
         let devices = RTCCameraVideoCapturer.captureDevices()
         guard let device = devices.first(where: { $0.position == wanted }) ?? devices.first,
               let format = Self.format(for: tier, available: RTCCameraVideoCapturer.supportedFormats(for: device)) else { return }
+        guard let capturer else { return }
         do {
             try await capturer.startCapture(with: device, format: format, fps: fps)
             lock.withLock { position = device.position; running = fps; lastTierStore = tier }

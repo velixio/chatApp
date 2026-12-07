@@ -113,6 +113,26 @@ struct VideoStageView: View {
     }
 }
 
+/// Early video: the caller's live picture behind an incoming call, full-bleed, under a scrim so that the name, status and
+/// the Decline and Accept buttons stay readable on any picture. The caller's own screens decide when to show it
+/// (only once frames arrive); until then today's look stays.
+struct IncomingPreviewBackdrop: View {
+    let session: WebRTCMediaSession?
+
+    var body: some View {
+        ZStack {
+            RendererView(kind: .remote, session: session)
+                .accessibilityLabel(Text("Video from the other person"))
+                .accessibilityIdentifier("call.incoming.preview")
+            // Darker at the top (name) and at the bottom (buttons) than in the middle, where the picture shows.
+            LinearGradient(colors: [.black.opacity(0.55), .black.opacity(0.2), .black.opacity(0.65)],
+                           startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 /// Hosts WebRTC's Metal video view and registers it with the call's session; removes it when the view goes away,
 /// so a finished call leaves no renderer behind.
 private struct RendererView {

@@ -12,6 +12,9 @@ import Testing
         "No password to remember. Your passkey is saved in iCloud Keychain, so your other Apple devices can sign in too.",
         // Crash reports (docs/superpowers/plans/2026-12-07-crash-reports.md): the owner-approved footnote under the switch.
         "Sends technical details about crashes and errors to the developers. Never your messages, contacts or keys.",
+        // Early caller video (docs/superpowers/specs/2026-12-07-early-caller-video.md, copy deck): the owner-approved footer
+        // under "Show video before answering".
+        "When a contact video calls you, see them while it rings. They can tell you're online, and may see your IP address unless you hide it. Turning this off also stops your video showing before others answer.",
         // The notification extension's catalog is not in this pass (it needs the owner).
         "%@ can now read your new messages. If this wasn't you, remove it in Settings > Linked devices.",
     ]

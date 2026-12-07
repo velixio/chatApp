@@ -7,6 +7,8 @@ public struct CallSessionMachine: Sendable {
     static let maxEarlyDevices = 8
     static let maxEarlyCandidatesPerDevice = 64
     static let maxPendingLocalCandidates = 64
+    /// Early video: how many callee devices the caller streams a preview to at once.
+    static let maxPreviewDevices = 4
 
     public private(set) var state: CallState?
 
@@ -52,6 +54,23 @@ public struct CallSessionMachine: Sendable {
     private var lastSentTier: VideoTier?
     private var lastSentCeiling: DataMode?   // the ceiling the media layer last got with a `.setVideo`
 
+    // Early video (docs/protocol/calls.md "Early video").
+    private struct PreviewPeer {
+        var fingerprint: String
+        var answerSent = false
+        var pending: [IceCandidate] = []   // our candidates before the previewAnswer went out
+        var iceUp = false
+        var stopped = false               // the callee sent previewStop: never turn its video back on
+        var ceiling: DataMode?            // its data ceiling, applied if it becomes the call
+    }
+    private var previews: [String: PreviewPeer] = [:]   // caller: one connection per callee device
+    private var promotedDevice: String?                 // caller: the preview connection that became the call
+    private var ringOfferedPreview = false              // caller: our ring carried `preview`
+    private var ringHadPreview = false                  // callee: the ring carried `preview`
+    private var previewSent = false                     // callee: we sent a previewOffer
+    private var previewStopped = false                  // callee: we sent a previewStop (never resumes)
+    private var previewIceUp = false                    // callee: the preview connection is connected
+
     public init(context: CallContext, clock: Clock) {
         self.context = context
         self.clock = clock
@@ -77,6 +96,11 @@ public struct CallSessionMachine: Sendable {
             guard let answering = answeringDevice, device == answering else { return [] }
             return end(.failed, notifyServer: true)
         case .media(let e): return media(e)
+        case .previewMedia(let device, let e): return previewMedia(device, e)
+        case .previewLocalAnswer(let device, let sdp): return previewLocalAnswer(device, sdp)
+        case .previewFailed(let device):
+            if device != promotedDevice { previews[device] = nil }   // the device takes the normal path if it answers
+            return []
         case .localOffer(let sdp): return localOffer(sdp)
         case .localAnswer(let sdp): return localAnswer(sdp)
         case .stats(let s): return stats(s)
@@ -108,6 +132,8 @@ public struct CallSessionMachine: Sendable {
         state = CallState(contact: contact, phase: .ringing, isVideoCall: video, isVideoOn: videoOn,
                           isSpeakerOn: video, effectiveMode: ceiling, network: context.network)
         let policy = RelayDecision.policy(context.settings.ipHiding, isContact: context.isContact)
+        // Early video: only a video call that really starts with video, to a saved contact, with the setting on.
+        ringOfferedPreview = video && videoOn && context.isSavedContact && context.settings.showVideoBeforeAnswering
         var fx: [CallEffect] = [.configureMedia(policy: policy, video: video)]
         // The camera starts while the call rings, so the caller sees their own picture. Nothing is sent: no
         // offer exists yet (the callee makes it), and `closeMedia` stops the capture if the call ends unanswered.
@@ -116,7 +142,8 @@ public struct CallSessionMachine: Sendable {
         }
         fx += [
             .setNoiseSuppression(context.settings.noiseSuppression),
-            .sendInvite(CallSignalPayload(kind: .ring, callID: id, video: video, ceiling: ceiling)),
+            .sendInvite(CallSignalPayload(kind: .ring, callID: id, video: video, ceiling: ceiling,
+                                          preview: ringOfferedPreview ? true : nil)),
             .publish(state),
         ]
         return fx
@@ -134,6 +161,8 @@ public struct CallSessionMachine: Sendable {
         activeSince = nil; ringingSince = nil; setupSince = nil
         everActive = false; lastSentMode = nil; lastSentTier = nil; lastSentCeiling = nil
         reconnect = ReconnectPolicy(isCaller: isOutgoing)
+        previews = [:]; promotedDevice = nil; ringOfferedPreview = false
+        ringHadPreview = false; previewSent = false; previewStopped = false; previewIceUp = false
     }
 
     private mutating func incoming(_ id: String, _ contact: Contact, _ device: String, _ ring: CallSignalPayload) -> [CallEffect] {
@@ -143,6 +172,7 @@ public struct CallSessionMachine: Sendable {
         ringingSince = clock.now
         answeringDevice = device              // the exchange is bound to the caller's device from the ring
         peerCeiling = ring.ceiling
+        ringHadPreview = ring.preview == true
         let video = ring.video ?? false
         let ceiling = ownCeiling
         videoStartsOff = VideoLadder.startsOff(ceiling: effectiveCeiling, network: context.network, settings: context.settings.call)
@@ -171,7 +201,19 @@ public struct CallSessionMachine: Sendable {
         update { $0.phase = .connecting; $0.isVideoOn = tier != nil; $0.isSpeakerOn = on }
         var fx: [CallEffect] = []
         if let sdp = localOfferSDP { fx += sendAnswer(sdp) }
-        if isLive { fx.append(.publish(state)) }
+        guard isLive else { return fx }
+        // Nothing was captured or played before this point: open the microphone and the other side's audio now.
+        fx.append(.openAudio)
+        update { $0.isPreviewing = false }
+        if remoteDescriptionSet {
+            // The preview connection is already negotiated: no answer to wait for, and its video choice is made now.
+            if previewIceUp {
+                markActive()
+                update { $0.phase = .active }
+            }
+            fx += syncMedia()
+        }
+        fx.append(.publish(state))
         return fx
     }
 
@@ -205,7 +247,37 @@ public struct CallSessionMachine: Sendable {
             setupSince = clock.now
             // Keep only the answering device's buffered candidates.
             earlyRemoteCandidates = earlyRemoteCandidates.filter { $0.key == device }
-            return []
+            // Early video: every other preview closes at once; the answering device's keeps going when it has one.
+            var fx: [CallEffect] = []
+            for other in previews.keys.sorted() where other != device || !(previews[device]?.answerSent ?? false) {
+                fx.append(.previewClose(device: other))
+                previews[other] = nil
+            }
+            if let peer = previews[device], peer.answerSent {
+                if let c = peer.ceiling { setPeerCeiling(c) }
+                fx.append(.previewPromote(device: device))
+                promotedDevice = device
+                remoteDescriptionSet = true
+                answerSent = true   // the previewAnswer is our answer
+                pinnedFingerprint = peer.fingerprint
+                negotiatedSend = .for(.balanced)   // what the preview connection was negotiated with
+                update { $0.phase = .connecting }
+                if peer.iceUp {
+                    markActive()
+                    update { $0.phase = .active }
+                }
+            }
+            fx.append(.openAudio)   // never before call.answered
+            if promotedDevice != nil {
+                // The preview connection sent video at 180p (or none, or had been stopped): send the call's real video now.
+                let tier = adaptor.currentTier
+                lastSentTier = tier
+                lastSentCeiling = effectiveCeiling
+                fx.append(.setVideo(tier, ceiling: effectiveCeiling))
+                fx += syncMedia()
+                fx.append(.publish(state))
+            }
+            return fx
         case .ended(let id, let reason):
             guard id == callID, isLive else { return [] }
             return end(Self.reason(reason), notifyServer: false)
@@ -219,7 +291,10 @@ public struct CallSessionMachine: Sendable {
         switch p.kind {
         case .candidate:
             guard let c = p.candidate else { return [] }
+            // Early video: a caller candidate addressed to another callee device is not ours.
+            if !outgoing, let to = p.toDeviceID, to != context.deviceID { return [] }
             guard let answering = answeringDevice else {
+                if previews[device] != nil { return [.previewAddCandidate(device: device, c)] }
                 bufferEarly(c, from: device)   // before call.answered: per device, capped
                 return []
             }
@@ -228,6 +303,17 @@ public struct CallSessionMachine: Sendable {
             bufferEarly(c, from: answering)
             return []
         case .offer:
+            if outgoing, promotedDevice != nil, device == answeringDevice {
+                // The answering device's preview connection is already the call: this offer must be the one it made.
+                guard FingerprintCheck.isValid(sdp: p.sdp, claimed: p.dtlsFingerprint, pinned: pinnedFingerprint, requirePin: true) else {
+                    return end(.failed, notifyServer: true)
+                }
+                if let c = p.ceiling { setPeerCeiling(c) }
+                let tier = adaptor.currentTier
+                lastSentTier = tier
+                lastSentCeiling = effectiveCeiling
+                return [.setVideo(tier, ceiling: effectiveCeiling), .publish(state)]
+            }
             guard outgoing, let answering = answeringDevice, !remoteDescriptionSet, device == answering else { return [] }
             guard let sdp = p.sdp, let claimed = p.dtlsFingerprint,
                   FingerprintCheck.isValid(sdp: sdp, claimed: claimed) else {
@@ -263,6 +349,14 @@ public struct CallSessionMachine: Sendable {
             fx += syncMedia()   // the peer's ceiling may be lower than ours: clamp video now
             fx.append(.publish(state))
             return fx
+        case .previewOffer:
+            return previewOffer(p, device)
+        case .previewAnswer:
+            return previewAnswerReceived(p, device)
+        case .previewStop:
+            guard outgoing, answeringDevice == nil, previews[device] != nil else { return [] }
+            previews[device]?.stopped = true
+            return [.previewVideo(device: device, on: false)]
         case .renegotiate:
             guard device == answeringDevice, remoteDescriptionSet, answerSent else { return [] }
             // `renegotiate` without an SDP is a restart REQUEST from the callee: only the caller acts on it, and it
@@ -346,7 +440,7 @@ public struct CallSessionMachine: Sendable {
             // Callee: our prewarmed offer. It goes out only once the user answers.
             guard isLive, localOfferSDP == nil else { return [] }
             localOfferSDP = sdp
-            return answerRequested ? sendAnswer(sdp) + [.publish(state)] : []
+            return answerRequested ? sendAnswer(sdp) + [.publish(state)] : previewOfferEffects()
         }
         // After the answer, either side: an offer we asked for (ICE restart or mode change).
         guard isLive, answerSent, renegotiateOutstanding else { return [] }
@@ -359,12 +453,17 @@ public struct CallSessionMachine: Sendable {
         guard isLive else { return [] }
         switch e {
         case .localCandidate(let c):
-            if answerSent { return [.sendSignal(CallSignalPayload(kind: .candidate, callID: callID, candidate: c))] }
+            if answerSent || previewSent { return [.sendSignal(CallSignalPayload(kind: .candidate, callID: callID, candidate: c))] }
             if pendingLocalCandidates.count < Self.maxPendingLocalCandidates { pendingLocalCandidates.append(c) }
             return []
         case .remoteVideo:
             return []
         case .iceState(let s):
+            if !outgoing, state?.phase == .incoming {
+                // Early video: the preview connection. Losing it never fails or restarts a call that is only ringing.
+                previewIceUp = s == .connected || s == .completed
+                return []
+            }
             let actions = reconnect.ice(s, at: clock.now)
             var fx = reconnectActions(actions)
             if (s == .connected || s == .completed), state?.phase == .connecting || state?.phase == .ringing {
@@ -509,7 +608,12 @@ public struct CallSessionMachine: Sendable {
         lastSentTier = tier
         lastSentCeiling = effectiveCeiling
         update { $0.isVideoOn = tier != nil }
-        return [.setVideo(tier, ceiling: effectiveCeiling), .publish(state)]
+        var fx: [CallEffect] = [.setVideo(tier, ceiling: effectiveCeiling), .publish(state)]
+        // Early video: every preview follows our camera, except the ones whose callee asked us to stop.
+        if outgoing, answeringDevice == nil {
+            for d in previews.keys.sorted() where !(previews[d]?.stopped ?? true) { fx.append(.previewVideo(device: d, on: tier != nil)) }
+        }
+        return fx
     }
 
     private mutating func contextChanged(_ c: CallContext) -> [CallEffect] {
@@ -522,7 +626,7 @@ public struct CallSessionMachine: Sendable {
         var fx = syncMedia()
         if ownCeiling != before { fx += modeChangeSignal() }
         fx.append(.publish(state))
-        return fx + renegotiationIfNeeded()
+        return fx + renegotiationIfNeeded() + previewTransition()
     }
 
     /// A ringing callee failing on its own must not decline: that would end the call on the caller and every
@@ -537,6 +641,112 @@ public struct CallSessionMachine: Sendable {
         guard isLive else { return [] }
         if !outgoing, state?.phase == .incoming { return decline() }
         return end(.hungUp, notifyServer: true)
+    }
+
+    // MARK: - Early video
+
+    /// Callee: every condition for showing the caller's video before Accept holds right now.
+    private var previewAllowed: Bool {
+        !outgoing && state?.phase == .incoming && !answerRequested && ringHadPreview && (state?.isVideoCall ?? false)
+            && context.settings.showVideoBeforeAnswering && context.isSavedContact && context.canShowPreview
+    }
+
+    /// Callee: the ringing acknowledgement. It carries the offer we prepared while ringing and the candidates gathered
+    /// so far; the same SDP goes out again with `call.answer` on Accept.
+    private mutating func previewOfferEffects() -> [CallEffect] {
+        guard isLive, previewAllowed, !previewSent, !previewStopped, let sdp = localOfferSDP,
+              let fingerprint = SDPMunger.fingerprint(in: sdp) else { return [] }
+        previewSent = true
+        var fx: [CallEffect] = [.sendSignal(CallSignalPayload(kind: .previewOffer, callID: callID, sdp: sdp,
+                                                             dtlsFingerprint: fingerprint, ceiling: ownCeiling))]
+        for c in pendingLocalCandidates { fx.append(.sendSignal(CallSignalPayload(kind: .candidate, callID: callID, candidate: c))) }
+        pendingLocalCandidates = []
+        return fx
+    }
+
+    /// Callee: the device became able to show the preview (offer now), or unable (stop; it does not resume,
+    /// because the caller has already detached its video).
+    private mutating func previewTransition() -> [CallEffect] {
+        guard isLive, !outgoing, state?.phase == .incoming, !answerRequested else { return [] }
+        if previewAllowed { return previewOfferEffects() }
+        guard previewSent, !previewStopped else { return [] }
+        previewStopped = true
+        update { $0.isPreviewing = false }
+        return [.sendSignal(CallSignalPayload(kind: .previewStop, callID: callID)), .publish(state)]
+    }
+
+    /// Callee: the caller's answer to our `previewOffer`, addressed to this device.
+    private mutating func previewAnswerReceived(_ p: CallSignalPayload, _ device: String) -> [CallEffect] {
+        guard !outgoing, previewSent, !remoteDescriptionSet, let bound = answeringDevice, !bound.isEmpty, device == bound,
+              !context.deviceID.isEmpty, p.toDeviceID == context.deviceID else { return [] }
+        guard let sdp = p.sdp, let claimed = p.dtlsFingerprint, FingerprintCheck.isValid(sdp: sdp, claimed: claimed) else {
+            return end(.failed, notifyServer: true)
+        }
+        if let c = p.ceiling { setPeerCeiling(c) }
+        remoteDescriptionSet = true
+        pinnedFingerprint = claimed
+        negotiatedSend = .for(state?.effectiveMode ?? ownCeiling)
+        var fx: [CallEffect] = [.acceptAnswer(sdp: sdp, send: .for(state?.effectiveMode ?? ownCeiling))]
+        for c in earlyRemoteCandidates.removeValue(forKey: device) ?? [] { fx.append(.addCandidate(c)) }
+        if answerRequested {
+            fx += syncMedia()   // accepted while the answer was on its way: this is the normal answer now
+        } else if !previewStopped {
+            update { $0.isPreviewing = true }
+        }
+        fx.append(.publish(state))
+        return fx
+    }
+
+    /// Caller: a callee device's `previewOffer`. Each gets its own connection, up to `maxPreviewDevices`.
+    private mutating func previewOffer(_ p: CallSignalPayload, _ device: String) -> [CallEffect] {
+        guard outgoing, ringOfferedPreview, answeringDevice == nil, !device.isEmpty, previews[device] == nil,
+              previews.count < Self.maxPreviewDevices else { return [] }
+        guard let sdp = p.sdp, let claimed = p.dtlsFingerprint, FingerprintCheck.isValid(sdp: sdp, claimed: claimed) else {
+            return end(.failed, notifyServer: true)
+        }
+        previews[device] = PreviewPeer(fingerprint: claimed, ceiling: p.ceiling)
+        var fx: [CallEffect] = [.previewAccept(device: device, sdp: sdp)]
+        for c in earlyRemoteCandidates.removeValue(forKey: device) ?? [] { fx.append(.previewAddCandidate(device: device, c)) }
+        // Video only; audio opens after call.answered. Nothing is sent while our camera is off.
+        if adaptor.currentTier != nil { fx.append(.previewVideo(device: device, on: true)) }
+        return fx
+    }
+
+    /// Caller: our answer to one device's preview offer, addressed to that device.
+    private mutating func previewLocalAnswer(_ device: String, _ sdp: String) -> [CallEffect] {
+        guard outgoing, isLive, var peer = previews[device], !peer.answerSent,
+              answeringDevice == nil || device == promotedDevice,
+              let fingerprint = SDPMunger.fingerprint(in: sdp) else { return [] }
+        peer.answerSent = true
+        var fx: [CallEffect] = [.sendSignal(CallSignalPayload(kind: .previewAnswer, callID: callID, sdp: sdp,
+                                                             dtlsFingerprint: fingerprint, ceiling: ownCeiling, toDeviceID: device))]
+        for c in peer.pending {
+            fx.append(.sendSignal(CallSignalPayload(kind: .candidate, callID: callID, candidate: c, toDeviceID: device)))
+        }
+        peer.pending = []
+        previews[device] = peer
+        return fx
+    }
+
+    /// Caller: an event from one preview connection. Once a connection is promoted its events are the call's own.
+    /// A preview that fails to connect never fails the call.
+    private mutating func previewMedia(_ device: String, _ e: MediaEvent) -> [CallEffect] {
+        guard outgoing, isLive else { return [] }
+        if device == promotedDevice { return media(e) }
+        guard var peer = previews[device] else { return [] }
+        switch e {
+        case .localCandidate(let c):
+            if peer.answerSent {
+                return [.sendSignal(CallSignalPayload(kind: .candidate, callID: callID, candidate: c, toDeviceID: device))]
+            }
+            if peer.pending.count < Self.maxPendingLocalCandidates { peer.pending.append(c) }
+        case .iceState(let s):
+            peer.iceUp = s == .connected || s == .completed
+        case .remoteVideo:
+            break
+        }
+        previews[device] = peer
+        return []
     }
 
     // MARK: - Helpers
@@ -598,6 +808,10 @@ public struct CallSessionMachine: Sendable {
         renegotiateOutstanding = false
         var fx: [CallEffect] = []
         if notifyServer { fx.append(.sendHangup) }
+        // Early video: every connection that is not the call's own closes with it.
+        for d in previews.keys.sorted() where d != promotedDevice { fx.append(.previewClose(device: d)) }
+        previews = [:]; promotedDevice = nil
+        update { $0.isPreviewing = false }
         fx.append(.closeMedia)
         if reason != .answeredElsewhere { fx.append(.recordHistory(summary, outgoing: outgoing)) }
         fx.append(.publish(state))
