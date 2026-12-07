@@ -333,7 +333,7 @@ public final class LiveChatStore: ChatStore {
     public func chats(in folder: ChatFolder) -> [Chat] {
         // `allChats` is in activity order; pinned chats move to the front, the newest pin first.
         ChatListOrder.pinnedFirst(allChats.filter { chat in
-            guard !chat.isRequest, !chat.archived else { return false }
+            guard !chat.archived else { return false }   // a request is an ordinary row until it is accepted
             switch folder.kind {
             case .all: return true
             case .unread: return chat.unreadCount > 0
@@ -353,11 +353,6 @@ public final class LiveChatStore: ChatStore {
     }
 
     public var messageRequests: [Chat] { allChats.filter(\.isRequest) }
-
-    public var messageRequestsRowTitle: String? {
-        let count = messageRequests.count
-        return count > 0 ? "Message requests · \(count)" : nil
-    }
 
     public var blockedIDs: Set<String> { Set((try? repo.blockedIDs()) ?? []) }
 
@@ -422,6 +417,7 @@ public final class LiveChatStore: ChatStore {
 
     private func enqueue(_ body: ContentEnvelope.Body, chatID: String, preview: LinkPreview? = nil) {
         guard ensureChatRow(chatID) != nil else { return }
+        accept(requestID: chatID)   // replying accepts a request, exactly like Add
         let at = stamp()
         let envelope = ContentEnvelope(
             id: freshID(), at: Int64((at.timeIntervalSince1970 * 1000).rounded()), body: body, ttl: currentTTL(chatID), preview: preview)
@@ -494,6 +490,7 @@ public final class LiveChatStore: ChatStore {
                            consumeSource: Bool = false, then: (@MainActor (_ staged: Bool) -> Void)? = nil) {
         let dropSource = { if consumeSource { try? FileManager.default.removeItem(at: fileURL) } }
         guard attachments != nil, !closed, ensureChatRow(chatID) != nil else { dropSource(); then?(false); return }
+        accept(requestID: chatID)   // replying accepts a request, exactly like Add
         let id = freshID()
         guard let folder = pendingFolder(id) else { dropSource(); then?(false); return }
         let kindName: String

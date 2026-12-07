@@ -300,7 +300,7 @@ struct MacRootView: View {
         case .chat(let id):
             selectedChatID = id
             detailPath = []
-        case .requests, .info, .archive:
+        case .info, .archive:
             detailPath = [route]
         }
     }

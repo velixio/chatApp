@@ -27,7 +27,7 @@ struct CallRecord: Identifiable {
 extension AppModel {
     /// Calls recorded in chats, newest first.
     var callHistory: [CallRecord] {
-        (everyChat + messageRequests)
+        everyChat
             .flatMap { chat in
                 chat.messages.compactMap { message -> CallRecord? in
                     guard let contactID = chat.contactID, case .call(let summary) = message.content else { return nil }

@@ -96,7 +96,7 @@ struct ChatView: View {
     /// A drop is taken only where the composer shows and the chat is live.
     private var dropEnabled: Bool {
         guard let chat else { return false }
-        return !chat.isRequest && !chat.myGroupState.isReadOnly && !model.isSampleData && editing == nil
+        return !chat.myGroupState.isReadOnly && !model.isSampleData && editing == nil
     }
 
     /// Typing, online or last seen; a group shows how many members it has when nobody is typing.
@@ -119,12 +119,10 @@ struct ChatView: View {
             if let chat {
                 messages(chat)
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        if searching { searchBar }
+                        if searching { searchBar } else if chat.isRequest { RequestActionsBar(chat: chat, model: model) }
                     }
                     .safeAreaInset(edge: .bottom) {
-                        if chat.isRequest {
-                            RequestActionsBar(chat: chat, model: model)
-                        } else if chat.myGroupState.isReadOnly {
+                        if chat.myGroupState.isReadOnly {
                             GroupReadOnlyBar()
                         } else {
                             ComposerWithPreview(previews: previews) {
@@ -1105,7 +1103,7 @@ private struct ForwardPickerView: View {
     }
 }
 
-/// Accept, Block, or Report a message request.
+/// A first message from someone who is not a contact: Add, Block or Report. Replying also adds them.
 struct RequestActionsBar: View {
     let chat: Chat
     let model: AppModel
@@ -1113,39 +1111,37 @@ struct RequestActionsBar: View {
     @State private var confirmReport = false
 
     var body: some View {
-        VStack(spacing: 10) {
-            Text("Not in your contacts. Calls won't ring until you accept.")
+        HStack(spacing: 8) {
+            Text("Not in your contacts")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            HStack(spacing: 10) {
-                Button(role: .destructive) {
-                    if let contactID = chat.contactID { model.block(contactID: contactID) }
-                    dismiss()
-                } label: { Text("Block").frame(maxWidth: .infinity) }
-                    .accessibilityIdentifier("requests.block")
-                Button {
-                    confirmReport = true
-                } label: { Text("Report").frame(maxWidth: .infinity) }
-                    .accessibilityIdentifier("requests.report")
-                Button {
-                    model.accept(requestID: chat.id)
-                } label: { Text("Accept").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("requests.accept")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Add") { model.accept(requestID: chat.id) }
+                .buttonStyle(.borderedProminent)
+                .accessibilityLabel("Add to contacts")
+                .accessibilityIdentifier("request.add")
+            Button("Block", role: .destructive) {
+                if let contactID = chat.contactID { model.block(contactID: contactID) }
+                dismiss()
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
+            .accessibilityLabel("Block")
+            .accessibilityIdentifier("request.block")
+            Button("Report") { confirmReport = true }
+                .accessibilityLabel("Report")
+                .accessibilityIdentifier("request.report")
         }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
         .confirmationDialog("Report this chat?", isPresented: $confirmReport, titleVisibility: .visible) {
             Button("Report", role: .destructive) { model.report(chatID: chat.id) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The last 10 messages go to the server admin.")
         }
-        .padding()
-        .glassBackground(in: RoundedRectangle(cornerRadius: 24))
-        .padding(.horizontal, 10)
-        .padding(.bottom, 6)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("request.bar")
     }
 }

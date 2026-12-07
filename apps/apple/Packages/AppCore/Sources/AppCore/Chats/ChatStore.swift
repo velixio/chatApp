@@ -25,7 +25,6 @@ public protocol ChatStore: PeopleStore, GroupStore, GroupMessageStore {
     func chats(in folder: ChatFolder) -> [Chat]
     func folderChipTitle(_ folder: ChatFolder) -> String
     var messageRequests: [Chat] { get }
-    var messageRequestsRowTitle: String? { get }
     /// Account IDs this device has blocked (Settings > Privacy).
     var blockedIDs: Set<String> { get }
     /// Chats this device archived, in list order. They are left out of `chats(in:)`.

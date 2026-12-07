@@ -15,7 +15,7 @@ import Testing
         let store = stores(sampleData: false).chatStore
         #expect(!(store is SampleChatStore))
         #expect(store.contacts.isEmpty)
-        #expect(store.messageRequests.isEmpty && store.messageRequestsRowTitle == nil)
+        #expect(store.messageRequests.isEmpty)
         for folder in store.folders { #expect(store.chats(in: folder).isEmpty) }
         #expect(store.chats(in: .all).isEmpty)
         #expect(store.searchMessages("a", limit: 50).isEmpty)
