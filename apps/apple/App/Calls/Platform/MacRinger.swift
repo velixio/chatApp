@@ -37,10 +37,13 @@ final class MacRinger: NSObject, UNUserNotificationCenterDelegate {
     private var ringing: Ringing?
     private var soundTask: Task<Void, Never>?
     private var capTask: Task<Void, Never>?
+    private let panel: IncomingCallPresenting?
 
-    /// - systemUI: false in UI tests: no notification, sound or Dock badge, so no permission prompt or noise.
-    init(handler: MacRingHandling, systemUI: Bool = true) {
+    /// - systemUI: false in UI tests: no notification, sound, Dock badge or floating panel, so no permission prompt or noise.
+    /// - panel: the floating incoming-call panel; nil uses the real one when `systemUI` is true.
+    init(handler: MacRingHandling, systemUI: Bool = true, panel: IncomingCallPresenting? = nil) {
         self.handler = handler
+        self.panel = panel ?? (systemUI ? MacIncomingCallPresenter() : nil)
         self.plays = systemUI
         self.center = systemUI ? UNUserNotificationCenter.current() : nil
         super.init()
@@ -64,6 +67,10 @@ final class MacRinger: NSObject, UNUserNotificationCenterDelegate {
         guard plays else { return }
         NSApp.dockTile.badgeLabel = "1"
         startSound()
+        panel?.show(callerName: caller.displayName, colorKey: caller.id, video: video, onAnswer: { [weak self] in
+            self?.answerFromBanner()
+            NSApp.activate(ignoringOtherApps: true)
+        }, onDecline: { [weak self] in self?.declineFromBanner() })
         // Monotonic sleep; the timer firing is the cap (no wall-clock re-check).
         let delay = tracker.capDelay(callID: callID, now: Date()) ?? CallNotificationText.staleAfter
         capTask = Task { [weak self] in
@@ -95,6 +102,7 @@ final class MacRinger: NSObject, UNUserNotificationCenterDelegate {
         ringing = nil
         soundTask?.cancel(); soundTask = nil
         capTask?.cancel(); capTask = nil
+        panel?.hide()
         handler?.macRingSetCaller(nil)
         if plays { NSApp.dockTile.badgeLabel = nil }
     }

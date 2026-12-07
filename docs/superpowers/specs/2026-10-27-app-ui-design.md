@@ -146,7 +146,7 @@ Opened by tapping the header pill. Photo, name, username; buttons for audio call
 - `NavigationSplitView` with three columns: **sidebar** (Chats with folders, Calls, Contacts, Settings), **chat list**, **conversation**.
 - Glass toolbar on macOS 26+, standard materials on older versions.
 - Calls open in a separate, resizable window with the same controls as the iPhone call screen.
-- Incoming calls appear as a notification with Accept/Decline (no CallKit on macOS).
+- Incoming calls show a floating panel with Answer/Decline above all apps and Spaces, plus a notification with the same buttons (no CallKit on macOS).
 - Settings in the standard macOS Settings window.
 
 ## 7. Visual style
