@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -39,9 +40,14 @@ func NewRouter(v core.SessionVerifier, log *slog.Logger) *Router {
 // Public registers a route that needs no session.
 func (rt *Router) Public(pattern string, h HandlerFunc) {
 	rt.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-		if err := h(w, r); err != nil {
-			rt.fail(w, r, err)
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w}
+		acc := &accessInfo{}
+		r = r.WithContext(context.WithValue(r.Context(), accessKey{}, acc))
+		if err := h(rec, r); err != nil {
+			rt.fail(rec, r, err, acc)
 		}
+		rt.logAccess(r, rec, acc, start)
 	})
 }
 
@@ -54,7 +60,7 @@ func (rt *Router) Authed(pattern string, h HandlerFunc) {
 // ServeHTTP implements http.Handler.
 func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) { rt.mux.ServeHTTP(w, r) }
 
-func (rt *Router) fail(w http.ResponseWriter, r *http.Request, err error) {
+func (rt *Router) fail(w http.ResponseWriter, r *http.Request, err error, acc *accessInfo) {
 	var e *Error
 	if errors.Is(err, core.ErrSuspended) {
 		err = Err("account_suspended", "this account is suspended")
@@ -65,6 +71,7 @@ func (rt *Router) fail(w http.ResponseWriter, r *http.Request, err error) {
 		rt.log.Error("request failed", "route", r.Pattern, "errType", fmt.Sprintf("%T", err), "status", http.StatusInternalServerError)
 		e = Err("internal", "internal error")
 	}
+	acc.code = e.Code
 	writeError(w, e)
 }
 

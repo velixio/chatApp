@@ -83,7 +83,9 @@ func (m *Module) postReceived(w http.ResponseWriter, r *http.Request) error {
 			return httpx.Err("bad_request", "conversationID must be a conversation ID")
 		}
 	}
+	receipts := 0
 	err := m.inTx(r.Context(), func(ctx context.Context, tx pgx.Tx) error {
+		receipts = 0
 		// Resolve every entry first, then deliver in sorted sender-device
 		// order, so concurrent batches lock device rows in the same order.
 		type hit struct {
@@ -132,6 +134,7 @@ func (m *Module) postReceived(w http.ResponseWriter, r *http.Request) error {
 			payload, _ := json.Marshal(struct {
 				ClientMsgID string `json:"clientMsgID,omitempty"`
 			}{clientMsgID})
+			receipts++
 			s := h.seq
 			// Stored for the sending device only, with no push.
 			if err := m.deliverPush(ctx, tx, []string{h.dev}, InboxItem{
@@ -146,6 +149,7 @@ func (m *Module) postReceived(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	m.d.Log.Info("delivered receipts", "dev", core.ShortID(p.DeviceID), "reported", len(in.Messages), "receipts_sent", receipts)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

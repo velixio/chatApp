@@ -155,6 +155,8 @@ On the admin port (`127.0.0.1:9090`):
 
 Logs go to stdout (`docker compose logs appserver`). The server never logs tokens, codes, email addresses, push handles, message data or client addresses.
 
+Each request, WebSocket connection, frame, call step, inbox fetch and push result gets one log line with short account and device IDs (`acct`, `dev`, first 8 characters). Set `APP_LOG_LEVEL` in `.env` to `debug`, `info` (default), `warn` or `error`; `debug` adds call signal frames. Under systemd, read them with `journalctl -u <service> -g 'call'`.
+
 ## Admin dashboard
 
 A small web page on the admin port for the operator. It is plain HTML served by the server itself, with no outside scripts or fonts.

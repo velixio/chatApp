@@ -3,6 +3,7 @@ package realtime
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -28,6 +29,8 @@ type conn struct {
 	hub  *hub
 	// cancel cancels the context frame handlers run with; close calls it.
 	cancel context.CancelFunc
+	// reason is why the server closed the connection, for the log.
+	reason atomic.Pointer[string]
 }
 
 // hub holds at most one connection per device.
@@ -93,6 +96,7 @@ func (h *hub) closeAll(code int, reason string) {
 // close stops the connection once, sending a close frame with code.
 func (c *conn) close(code int, reason string) {
 	c.once.Do(func() {
+		c.reason.Store(&reason)
 		close(c.done)
 		if c.cancel != nil {
 			c.cancel()

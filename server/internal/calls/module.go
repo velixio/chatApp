@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
@@ -101,7 +102,9 @@ func (m *Module) tick(ctx context.Context) {
 		}
 		m.mu.Lock()
 		if m.calls[du.id] == du.e && du.e.call.State == Ringing {
-			m.deliver(ctx, du.e, du.e.call.Tick(devs, m.d.Now()))
+			targets, delivered := m.deliver(ctx, du.e, du.e.call.Tick(devs, m.d.Now()))
+			m.logCall(slog.LevelInfo, "timeout", du.e.call, du.e.call.CallerDevice,
+				"target_devices", targets, "delivered", delivered, "ring_push_sent", false)
 		}
 		m.mu.Unlock()
 	}
@@ -162,15 +165,24 @@ func (m *Module) invite(ctx context.Context, from core.Principal, data json.RawM
 		CalleeAccount: f.To, Video: f.Video, State: Ringing, Started: now, Changed: now}
 	m.calls[f.CallID] = &entry{call: c, blocked: blocked}
 	if blocked {
+		m.logCall(slog.LevelInfo, "invite", c, from.DeviceID, "video", c.Video,
+			"target_devices", 0, "delivered", 0, "ring_push_sent", false)
 		return nil, nil // the caller learns only by the timeout
 	}
 	ring := map[string]any{"callID": c.ID, "fromAccountID": c.CallerAccount,
 		"fromDeviceID": c.CallerDevice, "video": c.Video, "payload": httpx.Bytes(f.Payload)}
+	targets, delivered, pushed := 0, 0, 0
 	for _, dev := range slices.Compact(slices.Clone(devs)) {
-		if !m.frames.Send(dev, "call.ring", ring) {
+		targets++
+		if m.frames.Send(dev, "call.ring", ring) {
+			delivered++
+		} else {
+			pushed++
 			m.pushRing(dev, f.Payload)
 		}
 	}
+	m.logCall(slog.LevelInfo, "invite", c, from.DeviceID, "video", c.Video,
+		"target_devices", targets, "delivered", delivered, "ring_push_sent", pushed > 0)
 	return nil, nil
 }
 
@@ -193,7 +205,7 @@ func (m *Module) pushRing(dev string, payload []byte) {
 // account device of the callee gets not_found. Directory lookups happen
 // outside m.mu (a slow database must not stall other calls); the entry is
 // looked up again under the lock before anything changes.
-func (m *Module) op(ctx context.Context, from core.Principal, data json.RawMessage,
+func (m *Module) op(ctx context.Context, action string, from core.Principal, data json.RawMessage,
 	fn func(e *entry, devs []string, now time.Time) ([]Output, error)) (any, error) {
 	f, err := decode(data)
 	if err != nil {
@@ -205,6 +217,7 @@ func (m *Module) op(ctx context.Context, from core.Principal, data json.RawMessa
 	e := m.lookup(f.CallID, m.d.Now())
 	if e == nil || !m.mayAct(e, from) {
 		m.mu.Unlock()
+		m.d.Log.Info("call "+action, "call", core.ShortID(f.CallID), "from_dev", core.ShortID(from.DeviceID), "result", "not_found")
 		return nil, notFound
 	}
 	calleeAccount, callerDevice, answered := e.call.CalleeAccount, e.call.CallerDevice, e.call.State == Answered
@@ -228,18 +241,28 @@ func (m *Module) op(ctx context.Context, from core.Principal, data json.RawMessa
 		return nil, notFound // forgotten while we looked
 	}
 	if m.reap(ctx, e, devs, callerGone, now) {
+		m.logCall(slog.LevelInfo, action, e.call, from.DeviceID, "result", "bad_request", "note", "peer device revoked")
 		return nil, httpx.Err("bad_request", "call is no longer active")
 	}
+	before := e.call.State
 	outs, err := fn(e, devs, now)
 	switch {
 	case errors.Is(err, ErrNotParticipant):
+		m.logCall(slog.LevelInfo, action, e.call, from.DeviceID, "result", "not_found")
 		return nil, notFound
 	case errors.Is(err, ErrWrongState):
+		m.logCall(slog.LevelInfo, action, e.call, from.DeviceID, "result", "bad_request", "note", "wrong state")
 		return nil, httpx.Err("bad_request", "call is not in a state that allows this")
 	case err != nil:
 		return nil, err
 	}
-	m.deliver(ctx, e, outs)
+	targets, delivered := m.deliver(ctx, e, outs)
+	lvl := slog.LevelInfo
+	if action == "signal" {
+		lvl = slog.LevelDebug
+	}
+	m.logCall(lvl, action, e.call, from.DeviceID, "was", before.String(), "result", "ok",
+		"target_devices", targets, "delivered", delivered, "ring_push_sent", false)
 	return nil, nil
 }
 
@@ -255,6 +278,7 @@ func (m *Module) reap(ctx context.Context, e *entry, devs []string, callerGone b
 		return false
 	}
 	m.deliver(ctx, e, c.end(ReasonFailed, devs, now))
+	m.logCall(slog.LevelInfo, "ended", c, c.AnsweredBy, "note", "device revoked")
 	return true
 }
 
@@ -277,15 +301,29 @@ func (m *Module) mayAct(e *entry, from core.Principal) bool {
 
 // deliver sends the machine's outputs. A blocked call's outputs go to the
 // caller only.
-func (m *Module) deliver(_ context.Context, e *entry, outs []Output) {
+func (m *Module) deliver(_ context.Context, e *entry, outs []Output) (targets, delivered int) {
 	for _, o := range outs {
 		for _, dev := range o.To {
 			if e.blocked && dev != e.call.CallerDevice {
 				continue
 			}
-			m.frames.Send(dev, o.Type, wirePayload(o.Data))
+			targets++
+			if m.frames.Send(dev, o.Type, wirePayload(o.Data)) {
+				delivered++
+			}
 		}
 	}
+	return targets, delivered
+}
+
+// logCall writes one call line. It holds only short IDs, counts and states:
+// never the payload, the SDP or any key material.
+func (m *Module) logCall(level slog.Level, action string, c *Call, fromDev string, attrs ...any) {
+	base := []any{"call", core.ShortID(c.ID), "from_dev", core.ShortID(fromDev), "state", c.State.String()}
+	if c.State == Ended {
+		base = append(base, "reason", c.Reason)
+	}
+	m.d.Log.Log(context.Background(), level, "call "+action, append(base, attrs...)...)
 }
 
 func (m *Module) answer(ctx context.Context, from core.Principal, data json.RawMessage) (any, error) {
@@ -293,7 +331,7 @@ func (m *Module) answer(ctx context.Context, from core.Principal, data json.RawM
 	if err != nil {
 		return nil, err
 	}
-	return m.op(ctx, from, data, func(e *entry, devs []string, now time.Time) ([]Output, error) {
+	return m.op(ctx, "answer", from, data, func(e *entry, devs []string, now time.Time) ([]Output, error) {
 		return e.call.Answer(from.DeviceID, devs, f.Payload, now)
 	})
 }
@@ -303,19 +341,19 @@ func (m *Module) signal(ctx context.Context, from core.Principal, data json.RawM
 	if err != nil {
 		return nil, err
 	}
-	return m.op(ctx, from, data, func(e *entry, devs []string, _ time.Time) ([]Output, error) {
+	return m.op(ctx, "signal", from, data, func(e *entry, devs []string, _ time.Time) ([]Output, error) {
 		return e.call.Signal(from.DeviceID, devs, f.Payload)
 	})
 }
 
 func (m *Module) decline(ctx context.Context, from core.Principal, data json.RawMessage) (any, error) {
-	return m.op(ctx, from, data, func(e *entry, devs []string, now time.Time) ([]Output, error) {
+	return m.op(ctx, "decline", from, data, func(e *entry, devs []string, now time.Time) ([]Output, error) {
 		return e.call.Decline(from.DeviceID, devs, now)
 	})
 }
 
 func (m *Module) hangup(ctx context.Context, from core.Principal, data json.RawMessage) (any, error) {
-	return m.op(ctx, from, data, func(e *entry, devs []string, now time.Time) ([]Output, error) {
+	return m.op(ctx, "hangup", from, data, func(e *entry, devs []string, now time.Time) ([]Output, error) {
 		return e.call.Hangup(from.DeviceID, devs, now)
 	})
 }
@@ -329,8 +367,10 @@ func (m *Module) status(_ context.Context, from core.Principal, data json.RawMes
 	defer m.mu.Unlock()
 	e := m.lookup(f.CallID, m.d.Now())
 	if e == nil || !m.mayAct(e, from) {
+		m.d.Log.Info("call status", "call", core.ShortID(f.CallID), "from_dev", core.ShortID(from.DeviceID), "result", "not_found")
 		return nil, httpx.Err("not_found", "no such call")
 	}
+	m.logCall(slog.LevelInfo, "status", e.call, from.DeviceID, "result", "ok")
 	out := map[string]any{"state": e.call.State.String()}
 	if e.call.State == Ended {
 		out["reason"] = e.call.Reason

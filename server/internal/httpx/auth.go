@@ -51,6 +51,9 @@ func authenticate(v core.SessionVerifier, h HandlerFunc) HandlerFunc {
 				rec.RecordAppVersion(r.Context(), p.DeviceID, hv)
 			}
 		}
+		if h := accessFrom(r.Context()); h != nil {
+			h.p = p
+		}
 		ctx := context.WithValue(r.Context(), principalKey{}, p)
 		return h(w, r.WithContext(ctx))
 	}

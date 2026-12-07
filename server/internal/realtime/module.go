@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -173,6 +175,9 @@ func (m *Module) serveWS(w http.ResponseWriter, r *http.Request) error {
 		ws.Close(websocket.StatusGoingAway, "server shutting down")
 		return nil
 	}
+	connectedAt := time.Now()
+	dev8 := core.ShortID(p.DeviceID)
+	m.d.Log.Info("ws connected", "acct", core.ShortID(p.AccountID), "dev", dev8)
 	go c.writeLoop(ctx)
 	go c.pingLoop(ctx, m.pingEvery)
 	// A revoke that ran between the token check and hub.add found no socket to
@@ -202,6 +207,15 @@ func (m *Module) serveWS(w http.ResponseWriter, r *http.Request) error {
 		// finish, but dispatch drops every frame.
 		_, b, err := ws.Read(ctx)
 		if err != nil {
+			reason := "read_error"
+			if r := c.reason.Load(); r != nil {
+				reason = "server_closed: " + *r
+			} else if cs := websocket.CloseStatus(err); cs != -1 {
+				reason = "client_closed " + strconv.Itoa(int(cs))
+			} else if errors.Is(err, context.Canceled) {
+				reason = "canceled"
+			}
+			m.d.Log.Info("ws disconnected", "dev", dev8, "duration_ms", time.Since(connectedAt).Milliseconds(), "reason", reason)
 			return nil
 		}
 		m.dispatch(hctx, c, p, b)
@@ -216,6 +230,7 @@ func (m *Module) dispatch(ctx context.Context, c *conn, p core.Principal, b []by
 	}
 	typ, id, data, err := decodeFrame(b)
 	if err != nil {
+		m.logFrame("?", c.dev, "bad_request")
 		m.reply(c, "error", id, map[string]string{"code": "bad_request"})
 		return
 	}
@@ -223,6 +238,7 @@ func (m *Module) dispatch(ctx context.Context, c *conn, p core.Principal, b []by
 	h := m.handlers[typ]
 	m.mu.RUnlock()
 	if h == nil {
+		m.logFrame("unknown", c.dev, "bad_request")
 		m.reply(c, "error", id, map[string]string{"code": "bad_request"})
 		return
 	}
@@ -237,9 +253,11 @@ func (m *Module) dispatch(ctx context.Context, c *conn, p core.Principal, b []by
 			// an operator where to look.
 			m.d.Log.Error("frame handler failed", "frame", typ, "errType", fmt.Sprintf("%T", err))
 		}
+		m.logFrame(typ, c.dev, code)
 		m.reply(c, "error", id, map[string]string{"code": code})
 		return
 	}
+	m.logFrame(typ, c.dev, "ok")
 	if id == "" {
 		return // nothing to acknowledge
 	}
@@ -253,4 +271,14 @@ func (m *Module) reply(c *conn, typ, id string, data any) {
 	if b, err := encodeFrame(typ, id, data); err == nil {
 		c.enqueue(b)
 	}
+}
+
+// logFrame records one incoming frame: its type and result, never its data.
+// Calls log their own detail; call.signal is frequent, so it logs at Debug.
+func (m *Module) logFrame(typ, dev, result string) {
+	lvl := slog.LevelInfo
+	if typ == "call.signal" && result == "ok" {
+		lvl = slog.LevelDebug
+	}
+	m.d.Log.Log(context.Background(), lvl, "ws frame", "dev", core.ShortID(dev), "frame", typ, "result", result)
 }
