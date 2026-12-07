@@ -47,6 +47,12 @@ extension IncomingHandler: IncomingApplying {
 /// `InboxProcessor` conforms (below).
 public protocol InboxSyncing: Sendable {
     func syncOnce(maxItems: Int) async throws -> Int
+    /// Report-only: tells the server which stored messages this device holds. Processes, stores, acks and sends nothing.
+    func reportStored() async
+}
+
+extension InboxSyncing {
+    public func reportStored() async {}
 }
 
 /// Every user-visible string the processor produces. The extension builds this from its String
@@ -236,10 +242,10 @@ public struct NotificationProcessor: Sendable {
             return (incoming, result) as (Incoming, AppliedIncoming)?
         }
         guard let (incoming, result) = applied else { return .drop }
-        // The push never carries the conversation or seq the server wants for the delivered tick: fetch the item,
-        // which reports it before acknowledging it. Best effort (the stored message is already safe).
+        // The push carries no conversation or seq: a report-only read of the inbox names the stored message to the server.
+        // It never decrypts, stores, acks or sends (the extension sends no MLS message).
         if case .stored(let message) = result, message.senderAccount != deps.me.accountID, !message.undecryptable {
-            _ = try? await inbox.syncOnce(maxItems: 20)
+            await inbox.reportStored()
         }
         return try decide(incoming: incoming, result: result)
     }

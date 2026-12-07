@@ -53,15 +53,19 @@ import MessagingTestKit
         return Setup(ana: a, bob: b, server: server, conversation: conversation, sent: sent, notification: notification)
     }
 
-    @Test func aBackgroundReceiveReportsBeforeTheAckAndTheSenderGetsDelivered() async throws {
+    @Test func aBackgroundReceiveReportsOnlyAndTheSenderGetsDelivered() async throws {
         let s = try await setup()
         #expect(s.sent.status != .delivered)
+        let before = await s.server.requests()
+        let cursorBefore = try s.bob.repo.get(InboxProcessor.cursorKey)
         _ = await s.receive()
         #expect(try s.bob.repo.message(id: s.sent.id) != nil)
-        let log = await s.server.requests()
-        let reported = try #require(log.lastIndex(of: "POST /v1/inbox/received"))
-        #expect(log[(reported + 1)...].contains("POST /v1/inbox/ack"))
-        // Only the server's item can say it: the extension sent no encrypted receipt.
+        let added = Array(await s.server.requests().dropFirst(before.count))
+        #expect(added.contains("POST /v1/inbox/received"))
+        // No ack and no encrypted message (receipt) from the extension path.
+        #expect(!added.contains("POST /v1/inbox/ack"))
+        #expect(!added.contains { $0.hasSuffix("/messages") || $0.hasSuffix("/commits") })
+        #expect(try s.bob.repo.get(InboxProcessor.cursorKey) == cursorBefore)
         await s.ana.store.syncInbox()
         await s.ana.store.settle()
         let after = try #require(s.ana.store.messages(in: "acc-bob", before: nil, limit: 20).first { $0.id == s.sent.id })
@@ -69,17 +73,25 @@ import MessagingTestKit
         #expect(s.ana.store.messages(in: "acc-bob", before: nil, limit: 20).count == 2)
     }
 
-    @Test func aFailedReportStillAcksAndKeepsTheMessage() async throws {
+    @Test func aFailedReportStillAcksInTheForegroundDrain() async throws {
         let s = try await setup()
         let reportsBefore = await s.server.requests().filter { $0 == "POST /v1/inbox/received" }.count
         let acksBefore = await s.server.requests().filter { $0 == "POST /v1/inbox/ack" }.count
         await s.server.failNextRequests("POST /v1/inbox/received")
-        _ = await s.receive()
+        await s.bob.store.syncInbox()
+        await s.bob.store.settle()
         #expect(try s.bob.repo.message(id: s.sent.id) != nil)
         let log = await s.server.requests()
         #expect(log.filter { $0 == "POST /v1/inbox/received" }.count == reportsBefore)
         #expect(log.filter { $0 == "POST /v1/inbox/ack" }.count == acksBefore + 1)
-        #expect(try s.bob.repo.rawItems(limit: 10).isEmpty)
+    }
+
+    @Test func theForegroundDrainReportsBeforeTheAck() async throws {
+        let s = try await setup()
+        await s.bob.store.syncInbox()
+        let log = await s.server.requests()
+        let reported = try #require(log.lastIndex(of: "POST /v1/inbox/received"))
+        #expect(log[(reported + 1)...].contains("POST /v1/inbox/ack"))
     }
 
     @Test func readIsNeverLoweredToDelivered() async throws {

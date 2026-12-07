@@ -159,6 +159,21 @@ public actor InboxProcessor {
 
     /// Tells the server which messages from other accounts this device now holds (the sender's delivered tick). Best
     /// effort: a failure never holds up the acknowledgement or the messages. No content, no MLS: a plain HTTPS call.
+    /// For the notification extension: reads the inbox from the stored cursor and reports the `message` items from other
+    /// accounts whose payload this device already processed (the push stored them). Nothing is stored, decrypted,
+    /// acknowledged or sent; the foreground drain later fetches and acknowledges as usual. Best effort.
+    public func reportStored() async {
+        guard var after = try? storedCursor() else { return }
+        for _ in 0..<5 {
+            guard let page = try? await deps.server.inbox(after: after, limit: Self.pageSize),
+                  let last = page.items.map(\.cursor).max() else { return }
+            let held = page.items.filter { ((try? deps.repo.isProcessed(hash: PortableSHA256.hash($0.payload))) ?? false) }
+            await reportReceived(held)
+            if !page.more { return }
+            after = last
+        }
+    }
+
     private func reportReceived(_ items: [InboxItem]) async {
         let held = items.compactMap { item -> (conversationID: String, seq: Int64)? in
             guard item.kind == "message", item.senderAccountID != deps.me.accountID, let seq = item.seq else { return nil }
