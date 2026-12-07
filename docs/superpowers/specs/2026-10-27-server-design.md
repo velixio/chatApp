@@ -339,7 +339,7 @@ Besides the codes of section 7, the gateway also answers `conflict` (409, a repl
 | Method and path | Auth | Request → response |
 |---|---|---|
 | `GET /v1/users/{username}` | ✓ | exact match only → `{accountID, username, displayName}`; `not_found`. 60 per hour per account |
-| `GET /v1/accounts/{accountID}/profile` | ✓ | only for the caller or an account that shares a conversation with the caller and is not blocked either way → `{accountID, username, displayName}`; every other case is the same `not_found`. 60 per hour per account |
+| `GET /v1/accounts/{accountID}/profile` | ✓ | only for the caller or an account that has sent into a conversation the caller belongs to, and is not blocked either way → `{accountID, username, displayName}`; every other case is the same `not_found`. 60 per hour per account |
 | `POST /v1/discover/email` | ✓ | `{email}` → the same shape, only if that account has `findByEmail` on; otherwise `not_found`. 20 per day per account |
 | `PATCH /v1/me/settings` | ✓ | `{displayName?, findByEmail?}` → `204`. The display name is 1 to 40 code points after trimming, with at least one visible character, and no control, line-break, direction or other format characters (U+200C, U+200D and the emoji tag characters are allowed); unassigned code points count as visible. The same rule runs on the server and both apps (`server/internal/vectors/display_names.json`) |
 | `PUT /v1/blocks/{accountID}` / `DELETE …` | ✓ | → `204` |
