@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "note": "Plain JSON of the `p` object of a callsig MessageBody (calls.md, Early video). TEST ONLY. SDP is shortened. callID b2c4e8a0-31d5-4f6a-8e07-9a1b3c5d7e2f; fromDeviceID is set by the server and is not part of p.",
+  "cases": [
+    {
+      "name": "ring with preview",
+      "frame": "call.invite",
+      "p": {"kind": "ring", "callID": "b2c4e8a0-31d5-4f6a-8e07-9a1b3c5d7e2f", "video": true, "ceiling": "balanced", "preview": true}
+    },
+    {
+      "name": "ring without preview (old caller, or audio call)",
+      "frame": "call.invite",
+      "p": {"kind": "ring", "callID": "b2c4e8a0-31d5-4f6a-8e07-9a1b3c5d7e2f", "video": true, "ceiling": "balanced"}
+    },
+    {
+      "name": "previewOffer",
+      "frame": "call.signal",
+      "sender": "callee device",
+      "p": {"kind": "previewOffer", "callID": "b2c4e8a0-31d5-4f6a-8e07-9a1b3c5d7e2f", "sdp": "v=0\r\na=fingerprint:sha-256 AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89\r\n", "dtlsFingerprint": "sha-256 AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89", "ceiling": "balanced"}
+    },
+    {
+      "name": "previewAnswer",
+      "frame": "call.signal",
+      "sender": "caller",
+      "p": {"kind": "previewAnswer", "callID": "b2c4e8a0-31d5-4f6a-8e07-9a1b3c5d7e2f", "toDeviceID": "d5e6f708-1a2b-4c3d-9e4f-5a6b7c8d9e0f", "sdp": "v=0\r\na=fingerprint:sha-256 11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00\r\n", "dtlsFingerprint": "sha-256 11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00", "ceiling": "balanced"}
+    },
+    {
+      "name": "candidate from caller with toDeviceID (before call.answered)",
+      "frame": "call.signal",
+      "sender": "caller",
+      "p": {"kind": "candidate", "callID": "b2c4e8a0-31d5-4f6a-8e07-9a1b3c5d7e2f", "toDeviceID": "d5e6f708-1a2b-4c3d-9e4f-5a6b7c8d9e0f", "candidate": {"sdp": "candidate:1 1 udp 2122260223 192.0.2.10 54321 typ host", "sdpMid": "0", "sdpMLineIndex": 0}}
+    },
+    {
+      "name": "previewStop",
+      "frame": "call.signal",
+      "sender": "callee device",
+      "p": {"kind": "previewStop", "callID": "b2c4e8a0-31d5-4f6a-8e07-9a1b3c5d7e2f"}
+    }
+  ]
+}
