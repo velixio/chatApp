@@ -314,7 +314,8 @@ final class AppModel {
         sampleCalls?.onChange = { [weak self] state in self?.callStateChanged(state) }
         Task { await refreshDevices() }
         #if os(macOS)
-        macRinger = MacRinger(handler: self, systemUI: !launch.isUITesting)
+        macRinger = MacRinger(handler: self, systemUI: !launch.isUITesting,
+                              photo: { [weak self] id in self?.profilePhoto(for: id) })
         updater.enabled = !sampleData && !launch.isUITesting
         updater.fetch = { [weak self] in
             guard let client = self?.live?.client else { throw CancellationError() }
