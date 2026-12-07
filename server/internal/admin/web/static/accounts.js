@@ -11,6 +11,7 @@ let next = null;
 let query = "";
 
 let latest = "";
+let loaded = false;
 
 // appsCell lists the app versions an account's devices run, e.g.
 // "iPhone 0.4.3 · Mac 0.4.2", and "Unknown" for devices that report none.
@@ -65,6 +66,7 @@ async function load(append) {
     const data = await api("GET", "/admin/api/accounts?" + params.toString());
     rows = append ? rows.concat(data.accounts || []) : data.accounts || [];
     next = data.next || null;
+    loaded = true;
     render();
   } catch (err) {
     if (append) notice(err.message, true);
@@ -96,5 +98,8 @@ await ready;
 if (new URLSearchParams(window.location.search).get("deleted") === "1") {
   notice("Account deleted.");
 }
-latest = await latestRelease();
+latestRelease().then((v) => {
+  latest = v;
+  if (v && loaded) render();
+});
 await load(false);

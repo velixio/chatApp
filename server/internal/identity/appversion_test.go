@@ -97,3 +97,40 @@ func TestAppVersionNoWriteWhenUnchanged(t *testing.T) {
 		t.Fatalf("change not stored: %+v", r)
 	}
 }
+
+func TestAppVersionLandsOnCallingDeviceOnly(t *testing.T) {
+	e := newSignupEnv(t)
+	d1, _ := e.signUp(t, "ana")
+	d2 := e.emailSignIn(t, "ana@example.org")
+	if r := e.c.DoHeader(d2.SessionToken, "GET", "/v1/me", nil, "X-App-Version", "macos/0.4.2"); r.Status != 200 {
+		t.Fatal(r)
+	}
+	if r := appOf(t, e, d1.DeviceID); r.plat != nil || r.seen != nil {
+		t.Fatalf("other device changed: %+v", r)
+	}
+	if r := appOf(t, e, d2.DeviceID); r.plat == nil || *r.plat != "macos" || r.build != nil {
+		t.Fatalf("calling device: %+v", r)
+	}
+}
+
+func TestAppVersionNotRecordedOnUnauthorized(t *testing.T) {
+	e := newSignupEnv(t)
+	d, _ := e.signUp(t, "ana")
+	if r := e.c.DoHeader("not-a-token", "GET", "/v1/me", nil, "X-App-Version", "ios/0.4.3 (57)"); r.Status != 401 {
+		t.Fatal(r)
+	}
+	if r := appOf(t, e, d.DeviceID); r.plat != nil {
+		t.Fatalf("recorded on 401: %+v", r)
+	}
+}
+
+func TestAppVersionDBErrorKeepsResponse(t *testing.T) {
+	e := newSignupEnv(t)
+	d, _ := e.signUp(t, "ana")
+	if _, err := e.d.DB.Exec(context.Background(), `alter table devices rename column app_build to app_build_x`); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.c.DoHeader(d.SessionToken, "GET", "/v1/me", nil, "X-App-Version", "ios/0.4.3 (57)"); r.Status != 200 {
+		t.Fatalf("recorder error leaked: %s", r)
+	}
+}

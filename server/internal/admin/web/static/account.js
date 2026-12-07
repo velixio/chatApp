@@ -94,12 +94,14 @@ async function liftSuspension(acc, button) {
 }
 
 let latest = "";
+let current = null;
 
 function appCell(d) {
   return d.appVersion ? appVersionText(d.appPlatform, d.appVersion, d.appBuild, latest) : "Unknown";
 }
 
 function render(acc) {
+  current = acc;
   clear(root);
   root.removeAttribute("aria-busy");
   document.title = acc.username + " - Server admin";
@@ -182,6 +184,9 @@ if (!id) {
   clear(root);
   notice("No account chosen.", true);
 } else {
-  latest = await latestRelease();
+  latestRelease().then((v) => {
+    latest = v;
+    if (v && current) render(current);
+  });
   await load();
 }
