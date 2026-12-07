@@ -1,0 +1,37 @@
+name: Build the Apple MLS engine
+description: Reuse the XCFramework and its generated Swift bindings for identical build inputs.
+runs:
+  using: composite
+  steps:
+    - name: Download the tested MLS release
+      id: release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/download.sh"
+
+    - name: Identify the native toolchain
+      if: steps.release.outputs.installed != 'true'
+      id: toolchain
+      shell: bash
+      working-directory: apps/apple/Packages/SecureMessaging/mlsffi
+      run: |
+        set -euo pipefail
+        versions=$(rustc -vV && cargo -V && xcodebuild -version && xcrun clang --version && xcodebuild -showsdks)
+        echo "digest=$(printf '%s' "$versions" | shasum -a 256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+    - name: Cache compiled framework and bindings
+      if: steps.release.outputs.installed != 'true'
+      id: engine
+      uses: actions/cache@v4
+      with:
+        path: |
+          apps/apple/Packages/SecureMessaging/Artifacts/MLSFFI.xcframework
+          apps/apple/Packages/SecureMessaging/Sources/MLSFFIBindings/mlsffi.swift
+        key: apple-mls-v1-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-${{ hashFiles('apps/apple/Packages/SecureMessaging/mlsffi/**', 'apps/apple/Packages/SecureMessaging/scripts/build-mlsffi.sh', '.github/actions/apple-mls-engine/action.yml') }}
+
+    - name: Compile framework and generate bindings
+      if: steps.release.outputs.installed != 'true' && steps.engine.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: apps/apple/Packages/SecureMessaging
+      run: scripts/build-mlsffi.sh

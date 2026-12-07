@@ -6,12 +6,14 @@ on:
     branches-ignore: [feat/server]
     paths:
       - "apps/apple/Packages/SecureMessaging/**"
+      - "scripts/apple-mls-release-tag.sh"
       - "mlsffi/**"
       - "apps/apple/Prototypes/NSEPrototype/**"
       - ".github/workflows/mls.yml"
   pull_request:
     paths:
       - "apps/apple/Packages/SecureMessaging/**"
+      - "scripts/apple-mls-release-tag.sh"
       - "mlsffi/**"
       - "apps/apple/Prototypes/NSEPrototype/**"
       - ".github/workflows/mls.yml"
@@ -33,6 +35,9 @@ jobs:
         run: cargo test --locked
 
   apple:
+    outputs:
+      artifact_id: ${{ steps.framework.outputs.artifact-id }}
+      artifact_digest: ${{ steps.framework.outputs.artifact-digest }}
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -90,7 +95,8 @@ jobs:
         run: |
           brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
           ./run-sim-push.sh
-      - uses: actions/upload-artifact@v4
+      - id: framework
+        uses: actions/upload-artifact@v4
         with:
           name: MLSFFI-xcframework
           path: apps/apple/Packages/SecureMessaging/Artifacts/MLSFFI.xcframework
@@ -106,3 +112,32 @@ jobs:
       - name: SecureMessagingCore tests
         working-directory: apps/apple/Packages/SecureMessaging
         run: swift test
+
+  publish-apple-engine:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [apple, rust-linux, swift-linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish the tested Apple MLS framework
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.apple.outputs.artifact_id }}
+          ARTIFACT_DIGEST: ${{ needs.apple.outputs.artifact_digest }}
+        run: |
+          set -euo pipefail
+          tag=$(scripts/apple-mls-release-tag.sh)
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "MLS release $tag already exists"
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > MLSFFI-apple.zip
+          printf '%s  MLSFFI-apple.zip\n' "${ARTIFACT_DIGEST#sha256:}" | sha256sum -c -
+          gh release create "$tag" MLSFFI-apple.zip --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Apple MLS engine (${GITHUB_SHA:0:8})" \
+            --notes "Tested in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID." --prerelease

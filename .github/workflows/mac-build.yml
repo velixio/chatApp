@@ -44,8 +44,7 @@ jobs:
 
       # Not committed. Without it the app builds but has no messaging engine.
       - name: Build the MLS engine
-        working-directory: apps/apple/Packages/SecureMessaging
-        run: scripts/build-mlsffi.sh
+        uses: ./.github/actions/apple-mls-engine
 
       - name: Fetch the noise model
         run: apps/apple/Packages/CallMedia/scripts/fetch-rnnoise-model.sh
