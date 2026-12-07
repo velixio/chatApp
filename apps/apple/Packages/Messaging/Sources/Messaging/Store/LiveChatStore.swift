@@ -56,6 +56,8 @@ public final class LiveChatStore: ChatStore {
     private var closed = false
     var isClosed: Bool { closed }
     private var rebaselined: Set<String> = []
+    /// Accounts whose profile was asked for in this run: one request each, kept after a failure until the next run.
+    private var profileAsked: Set<String> = []
     /// Messages whose attachment upload is running now. A second "Try again" while one runs does nothing.
     private var uploading: Set<String> = []
     /// How far each running upload has come (0...1), shown as the ring on the bubble.
@@ -93,6 +95,7 @@ public final class LiveChatStore: ChatStore {
     public func refresh() {
         reload()
         onChange?()
+        for (id, row) in contactRows where row.username.isEmpty { fillProfile(id) }
     }
 
     /// Fetches and processes the inbox, then refreshes. For pull-to-refresh and for the app's launch sync.
@@ -360,7 +363,28 @@ public final class LiveChatStore: ChatStore {
 
     public func contact(id: String) -> Contact? {
         if id == deps.me.accountID { return meContact }
+        if contactRows[id]?.username.isEmpty == true { fillProfile(id) }
         return contactRows[id].map(contact(from:))
+    }
+
+    /// A stranger's first message stores a contact with no names. Asks the server once per run and fills only
+    /// the fields that are still empty, so a name saved or received meanwhile is never replaced.
+    func fillProfile(_ id: String) {
+        guard !closed, id != deps.me.accountID, !ChatID.isGroup(id), !profileAsked.contains(id) else { return }
+        profileAsked.insert(id)
+        let server = deps.server
+        _ = background { [weak self] in
+            guard let profile = try? await server.profile(accountID: id), !profile.username.isEmpty else { return }
+            await MainActor.run { self?.storeProfile(id, profile) }
+        }
+    }
+
+    private func storeProfile(_ id: String, _ profile: UserSummary) {
+        guard !closed, var row = (try? repo.contact(id: id)) ?? nil else { return }
+        var changed = false
+        if row.username.isEmpty { row.username = profile.username; changed = true }
+        if row.displayName.isEmpty { row.displayName = profile.displayName; changed = true }
+        if changed { try? repo.upsertContact(row) }
     }
 
     public func messages(in chatID: String, before messageID: String?, limit: Int) -> [Message] {

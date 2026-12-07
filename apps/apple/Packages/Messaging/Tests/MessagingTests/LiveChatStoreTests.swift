@@ -385,7 +385,8 @@ private func text(_ message: Message?) -> String? {
         #expect(store.safetyNumber(for: "acc-bob")?.isVerified == false)
         #expect(try rig.ana.repo.safety(chatID: "acc-bob")?.verified == nil)
         await store.settle()
-        #expect(await rig.server.requests().count == requestsBefore)
+        // The one-time profile lookup for the new row is expected; nothing else may be sent.
+        #expect(await rig.server.requests().filter { !$0.hasPrefix("GET /v1/accounts/") }.count == requestsBefore)
     }
 
     @Test func systemLineMapping() async throws {
