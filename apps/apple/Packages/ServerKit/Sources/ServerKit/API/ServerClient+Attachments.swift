@@ -16,6 +16,13 @@ extension ServerClient {
         if let range { headers["Range"] = "bytes=\(range.lowerBound)-\(range.upperBound)" }
         let escaped = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
         let (data, _) = try await requestRaw("GET", "/v1/attachments/\(escaped)", headers: headers, auth: .session)
+        // A server (or anything in between) that sends more than was asked for is not believed.
+        if let range, data.count > range.count { throw ServerError.decoding() }
         return data
+    }
+
+    /// Removes the account's full-size profile photo (rows and blobs) on the server.
+    public func deleteProfileAttachment() async throws(ServerError) {
+        try await requestNoContent("DELETE", "/v1/attachments/profile", auth: .session)
     }
 }

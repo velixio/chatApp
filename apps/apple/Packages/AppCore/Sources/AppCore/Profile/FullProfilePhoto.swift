@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(ImageIO)
+import ImageIO
+#endif
 
 /// Where to fetch, and how to open, the full-size copy of a profile photo (the optional `full` field of the profile
 /// message). The server only holds the ciphertext; the key travels inside the end-to-end encrypted message.
@@ -128,9 +131,10 @@ public enum FullPhotoCachePlan {
     }
 }
 
-/// The full-photo cache on disk (Application Support on iPhone and Mac). "Viewed" is the file's modification time,
+/// The full-photo cache on disk (`media/full-profile/` in the app-group container, so a sign-out wipe of `media/` clears it). "Viewed" is the file's modification time,
 /// refreshed on every read.
 public final class FullPhotoCache: @unchecked Sendable {
+    public static let folderName = "full-profile"
     private let directory: URL
     private let now: @Sendable () -> Date
     private let capBytes: Int
@@ -140,6 +144,23 @@ public final class FullPhotoCache: @unchecked Sendable {
         self.directory = directory
         self.capBytes = capBytes
         self.now = now
+    }
+
+    /// Complete file protection on iOS: the photo is readable only while the device is unlocked.
+    static var writeOptions: Data.WritingOptions {
+        #if os(iOS)
+        [.atomic, .completeFileProtection]
+        #else
+        [.atomic]
+        #endif
+    }
+
+    /// Keeps the folder (and so its files) out of backups, like the rest of the decrypted media.
+    static func excludeFromBackup(_ url: URL) {
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var u = url
+        try? u.setResourceValues(values)
     }
 
     public func data(account: String, ver: Int) -> Data? {
@@ -159,7 +180,8 @@ public final class FullPhotoCache: @unchecked Sendable {
         let fm = FileManager.default
         do {
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-            try data.write(to: directory.appendingPathComponent(name), options: .atomic)
+            try data.write(to: directory.appendingPathComponent(name), options: Self.writeOptions)
+            Self.excludeFromBackup(directory)
             try fm.setAttributes([.modificationDate: now()], ofItemAtPath: directory.appendingPathComponent(name).path)
         } catch { return false }
         let names = (try? fm.contentsOfDirectory(atPath: directory.path)) ?? []
@@ -214,5 +236,28 @@ public struct FullPhotoLoader: Sendable {
         guard let data = await fetch(source.ref) else { return nil }
         cache.store(data, account: source.account, ver: source.ver)
         return data
+    }
+}
+
+/// The pixel size check made before a full-size photo is decoded (a small file can still expand to a huge bitmap):
+/// each side at most 4,096 px and equal to what the profile said.
+public enum FullPhotoPixels {
+    public static let maxSide = 4_096
+
+    public static func isAcceptable(_ jpeg: Data, ref: FullPhotoRef) -> Bool {
+        guard let (w, h) = pixelSize(jpeg) else { return false }
+        return w >= 1 && h >= 1 && w <= maxSide && h <= maxSide && w == ref.w && h == ref.h
+    }
+
+    static func pixelSize(_ jpeg: Data) -> (Int, Int)? {
+        #if canImport(ImageIO)
+        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int
+        else { return nil }
+        return (w, h)
+        #else
+        JPEGFrame.size(of: jpeg).map { ($0.width, $0.height) }
+        #endif
     }
 }

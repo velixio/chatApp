@@ -124,7 +124,11 @@ struct ProfilePhotoViewer: View {
         loading = true
         defer { loading = false }
         let data = await access.loader.load(access.source)
-        let decoded = await Task.detached(priority: .userInitiated) { data.flatMap(Self.decode) }.value
+        let ref = access.source.ref
+        // Pixel size is checked before any decode: a small file can expand to a huge bitmap.
+        let decoded = await Task.detached(priority: .userInitiated) {
+            data.flatMap { FullPhotoPixels.isAcceptable($0, ref: ref) ? Self.decode($0) : nil }
+        }.value
         if let decoded { fullImage = Image(decorative: decoded.cgImage, scale: 1) } else if !Task.isCancelled { failed = true }
     }
 

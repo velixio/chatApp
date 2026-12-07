@@ -156,3 +156,18 @@ private final class TickClock: @unchecked Sendable {
     private var t = 1_000_000.0
     func next() -> Date { t += 10; return Date(timeIntervalSince1970: t) }
 }
+
+@Suite struct FullPhotoPixelsTests {
+    static let ref = FullPhotoRef(id: "abc", key: Data(repeating: 7, count: 32),
+                                  sha256: String(repeating: "ab", count: 32), size: 100, w: 5000, h: 5000)
+
+    @Test func garbageIsRejected() { #expect(!FullPhotoPixels.isAcceptable(Data([1, 2, 3]), ref: Self.ref)) }
+
+    @Test func oversizeSideIsRejectedEvenWhenTheProfileSaysSo() {
+        // SOF0 header claiming 5000 x 5000 px: over 4,096 whatever the profile message says.
+        let sof: [UInt8] = [0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, 0x13, 0x88, 0x13, 0x88, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xFF, 0xD9]
+        #expect(!FullPhotoPixels.isAcceptable(Data(sof), ref: Self.ref))
+    }
+
+    @Test func cacheFolderIsNextToChatMedia() { #expect(FullPhotoCache.folderName == "full-profile") }
+}

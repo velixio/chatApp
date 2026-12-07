@@ -30,8 +30,20 @@ extension LiveChatStore {
         if let photo, !ProfilePhotoRule.isAcceptable(photo) { return false }
         var ref: FullPhotoRef?
         if photo != nil, let fullJPEG { ref = try? await FullPhotoTransfer.upload(fullJPEG, deps: deps) }
-        guard (try? OwnProfile.setOwnFull(ref, repo: deps.repo)) != nil else { return false }
-        return setMyPhoto(photo)
+        // The photo and its `full` reference are written in one transaction: no state with one but not the other.
+        let repo = deps.repo
+        let wrote = try? repo.transaction { () throws -> Void in
+            try repo.set(OwnProfile.photoKey, photo ?? Data())
+            try OwnProfile.setOwnFull(photo == nil ? nil : ref, repo: repo)
+        }
+        guard wrote != nil else { return false }
+        refresh()
+        return true
+    }
+
+    /// Asks the server to delete the full-size copy after the photo was removed. Best effort: a failure is ignored.
+    public func removeProfilePhotoOnServer() async {
+        try? await deps.server.deleteProfileAttachment()
     }
 
     /// Where the full-size copy of this person's current photo is, with the profile version it belongs to.

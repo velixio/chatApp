@@ -10,7 +10,10 @@ extension AppModel {
     func profilePhoto(for accountID: String) -> Data? { _ = revision; return chatStore.profilePhoto(for: accountID) }
     var myPhoto: Data? { _ = revision; return chatStore.myPhoto }
     @discardableResult func setMyPhoto(_ photo: Data?) -> Bool {
-        if photo == nil { Self.fullPhotoCache.remove(account: me.id) }
+        if photo == nil {
+            Self.fullPhotoCache?.remove(account: me.id)
+            Task { await chatStore.removeProfilePhotoOnServer() }   // best effort; the profile no longer points at it
+        }
         return chatStore.setMyPhoto(photo)
     }
     /// Uploads the full-size copy, then keeps the photo and publishes the profile with it.
@@ -18,16 +21,23 @@ extension AppModel {
         await chatStore.setMyPhoto(photo, fullJPEG: fullJPEG)
     }
 
-    /// The full-size photos downloaded so far, in Application Support (never backed up as user data is, never shared).
-    static let fullPhotoCache = FullPhotoCache(directory: FileManager.default
-        .urls(for: .applicationSupportDirectory, in: .userDomainMask).first!.appendingPathComponent("FullProfilePhotos", isDirectory: true))
+    /// The full-size photos downloaded so far: `media/full-profile/` in the app-group container, next to chat media
+    /// (complete file protection, not backed up, wiped with `media/` on sign-out). `nil` with sample data.
+    static let fullPhotoCache: FullPhotoCache? = {
+        // Earlier builds kept the cache in Application Support; it goes.
+        if let old = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("FullProfilePhotos", isDirectory: true) { try? FileManager.default.removeItem(at: old) }
+        return LiveMessaging.container.map {
+            FullPhotoCache(directory: MessagingLocations.mediaURL(in: $0).appendingPathComponent(FullPhotoCache.folderName, isDirectory: true))
+        }
+    }()
 
     /// What the full-screen viewer needs to show the full-size photo of this person; `nil` when they have none.
     func fullPhotoAccess(for accountID: String) -> FullPhotoAccess? {
         _ = revision
-        guard let source = chatStore.fullPhotoSource(for: accountID) else { return nil }
+        guard let cache = Self.fullPhotoCache, let source = chatStore.fullPhotoSource(for: accountID) else { return nil }
         let store = chatStore
-        return FullPhotoAccess(source: source, loader: FullPhotoLoader(cache: Self.fullPhotoCache, fetch: { ref in
+        return FullPhotoAccess(source: source, loader: FullPhotoLoader(cache: cache, fetch: { ref in
             await store.downloadFullPhoto(ref)
         }))
     }
