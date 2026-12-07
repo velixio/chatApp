@@ -17,6 +17,7 @@ The words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Where a docume
 | [Device linking](device-linking.md) | How a new device joins an account, and what the sealed link snapshot holds |
 | [Calls](calls.md) | What the call signaling payloads hold, the fingerprint check, relay policy, TURN credentials, ICE restarts |
 | [Push](push.md) | The sealed push handle, padding, the server-to-gateway signature, what the notification extension does |
+| [Delivered](delivered.md) | The server-relayed "delivered" tick: the received report and the `delivered` inbox item |
 | [Escrow](escrow.md) | The escrow copy in server-readable conversations |
 | [Versioning](versioning.md) | The `protocol` number, what a client does with an unknown one, federation-ready identifiers |
 

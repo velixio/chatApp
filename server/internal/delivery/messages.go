@@ -204,6 +204,7 @@ func (m *Module) PruneOnce(ctx context.Context) error {
 	del(`delete from inbox where expires_at <= $1`, now)
 	del(`delete from escrow where expires_at <= $1`, now)
 	del(`delete from client_messages where created_at < $1`, now.Add(-clientMsgTTL))
+	del(`delete from delivered_receipts where created_at < $1`, now.Add(-clientMsgTTL))
 	del(`delete from contact_links where expires_at <= $1`, now)
 	return errors.Join(errs...)
 }
