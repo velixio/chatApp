@@ -9,7 +9,28 @@ extension AppModel {
     /// The photo for an account ID: a contact's (from their profile) or the own one. `nil` shows the coloured letter.
     func profilePhoto(for accountID: String) -> Data? { _ = revision; return chatStore.profilePhoto(for: accountID) }
     var myPhoto: Data? { _ = revision; return chatStore.myPhoto }
-    @discardableResult func setMyPhoto(_ photo: Data?) -> Bool { chatStore.setMyPhoto(photo) }
+    @discardableResult func setMyPhoto(_ photo: Data?) -> Bool {
+        if photo == nil { Self.fullPhotoCache.remove(account: me.id) }
+        return chatStore.setMyPhoto(photo)
+    }
+    /// Uploads the full-size copy, then keeps the photo and publishes the profile with it.
+    @discardableResult func setMyPhoto(_ photo: Data?, fullJPEG: Data?) async -> Bool {
+        await chatStore.setMyPhoto(photo, fullJPEG: fullJPEG)
+    }
+
+    /// The full-size photos downloaded so far, in Application Support (never backed up as user data is, never shared).
+    static let fullPhotoCache = FullPhotoCache(directory: FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask).first!.appendingPathComponent("FullProfilePhotos", isDirectory: true))
+
+    /// What the full-screen viewer needs to show the full-size photo of this person; `nil` when they have none.
+    func fullPhotoAccess(for accountID: String) -> FullPhotoAccess? {
+        _ = revision
+        guard let source = chatStore.fullPhotoSource(for: accountID) else { return nil }
+        let store = chatStore
+        return FullPhotoAccess(source: source, loader: FullPhotoLoader(cache: Self.fullPhotoCache, fetch: { ref in
+            await store.downloadFullPhoto(ref)
+        }))
+    }
 }
 
 /// The first section of the profile screen: the photo, "Change photo" (the system photo picker, and the camera on an
@@ -38,7 +59,8 @@ struct ProfilePhotoSection: View {
             HStack(spacing: 16) {
                 if let photo = model.myPhoto {
                     Avatar(name: model.me.displayName, colorKey: model.me.id, size: 72)
-                        .opensProfilePhoto(photo, name: model.me.displayName, identifier: "profile.photo")
+                        .opensProfilePhoto(photo, name: model.me.displayName, identifier: "profile.photo",
+                                           full: model.fullPhotoAccess(for: model.me.id))
                 } else {
                     Avatar(name: model.me.displayName, colorKey: model.me.id, size: 72)
                         .accessibilityElement(children: .ignore)
@@ -111,8 +133,10 @@ struct ProfilePhotoSection: View {
     private func use(_ data: Data) async {
         working = true
         defer { working = false }
-        let jpeg = await Task.detached(priority: .userInitiated) { ProfilePhotoEncoder.jpeg(from: data) }.value
-        guard let jpeg, model.setMyPhoto(jpeg) else { failed = true; return }
+        let (jpeg, full) = await Task.detached(priority: .userInitiated) {
+            (ProfilePhotoEncoder.jpeg(from: data), ProfilePhotoEncoder.fullJPEG(from: data))
+        }.value
+        guard let jpeg, await model.setMyPhoto(jpeg, fullJPEG: full) else { failed = true; return }
         failed = false
     }
 

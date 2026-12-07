@@ -1,3 +1,5 @@
+import AppCore
+import ImageIO
 import SwiftUI
 
 /// A profile photo to show large, with the person's or group's name as the title.
@@ -5,15 +7,23 @@ struct ProfilePhotoRequest: Identifiable {
     let id = UUID()
     let name: String
     let photo: Data
+    /// Where the full-size copy is, when the person has one.
+    var full: FullPhotoAccess?
+}
+
+/// The full-size photo of one person: which version, where it is on the server, and the cache and download.
+struct FullPhotoAccess {
+    let source: FullPhotoSource
+    let loader: FullPhotoLoader
 }
 
 extension View {
     /// Makes this view (an avatar) open its photo full screen (a sheet on the Mac) when tapped. Does nothing when
     /// there is no photo, so the initials circle stays plain.
     @ViewBuilder
-    func opensProfilePhoto(_ photo: Data?, name: String, identifier: String) -> some View {
+    func opensProfilePhoto(_ photo: Data?, name: String, identifier: String, full: FullPhotoAccess? = nil) -> some View {
         if let photo {
-            ProfilePhotoTapTarget(photo: photo, name: name, identifier: identifier) { self }
+            ProfilePhotoTapTarget(photo: photo, name: name, identifier: identifier, full: full) { self }
         } else {
             self
         }
@@ -24,11 +34,12 @@ private struct ProfilePhotoTapTarget<Content: View>: View {
     let photo: Data
     let name: String
     let identifier: String
+    var full: FullPhotoAccess?
     @ViewBuilder let content: () -> Content
     @State private var request: ProfilePhotoRequest?
 
     var body: some View {
-        Button { request = ProfilePhotoRequest(name: name, photo: photo) } label: { content() }
+        Button { request = ProfilePhotoRequest(name: name, photo: photo, full: full) } label: { content() }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Profile photo")
@@ -52,11 +63,85 @@ struct ProfilePhotoViewer: View {
     @State private var baseScale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var baseOffset: CGSize = .zero
+    @State private var fullImage: Image?
+    @State private var loading = false
+    @State private var failed = false
+    @State private var attempt = 0
 
     var body: some View {
         NavigationStack {
-            ProfilePhotoImage(data: request.photo) { image in
-                image
+            Group {
+                if let fullImage {
+                    zoomable(fullImage)
+                } else {
+                    ProfilePhotoImage(data: request.photo) { zoomable($0) } fallback: { ProgressView() }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay { if loading { ProgressView().controlSize(.large).tint(.white).accessibilityLabel(Text("Loading the full photo")) } }
+            .overlay(alignment: .bottom) { if failed { failureBar } }
+            .task(id: attempt) { await loadFull() }
+            .background(Color.black.ignoresSafeArea())
+            .navigationTitle(request.name)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.black, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                        .accessibilityLabel("Close")
+                        .accessibilityIdentifier("profilephoto.close")
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        #if os(macOS)
+        .frame(minWidth: 420, idealWidth: 560, minHeight: 460, idealHeight: 600)
+        #endif
+        .accessibilityIdentifier("profilephoto.viewer")
+    }
+
+    private var failureBar: some View {
+        VStack(spacing: 8) {
+            Text("Couldn't load the full photo").font(.subheadline)
+            Button("Try again") { failed = false; attempt += 1 }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("profilephoto.retry")
+        }
+        .padding()
+        .frame(maxWidth: .infinity)
+        .background(.ultraThinMaterial)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("profilephoto.failed")
+    }
+
+    /// The cached full photo at once; otherwise the small photo stays on screen with a spinner while it downloads.
+    private func loadFull() async {
+        guard let access = request.full, fullImage == nil else { return }
+        loading = true
+        defer { loading = false }
+        let data = await access.loader.load(access.source)
+        let decoded = await Task.detached(priority: .userInitiated) { data.flatMap(Self.decode) }.value
+        if let decoded { fullImage = Image(decorative: decoded.cgImage, scale: 1) } else if !Task.isCancelled { failed = true }
+    }
+
+    /// A bounded ImageIO decode (at most 2,048 pixels on the long side, orientation applied).
+    private nonisolated static func decode(_ data: Data) -> DecodedImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 2_048,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map(DecodedImage.init)
+    }
+
+    private func zoomable(_ image: Image) -> some View {
+        image
                     .resizable()
                     .scaledToFit()
                     .scaleEffect(scale)
@@ -95,31 +180,6 @@ struct ProfilePhotoViewer: View {
                     .accessibilityLabel(Text(request.name))
                     .accessibilityAddTraits(.isImage)
                     .accessibilityHint(Text("Double-tap to zoom"))
-            } fallback: {
-                ProgressView()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black.ignoresSafeArea())
-            .navigationTitle(request.name)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.black, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                        .accessibilityLabel("Close")
-                        .accessibilityIdentifier("profilephoto.close")
-                }
-            }
-        }
-        .preferredColorScheme(.dark)
-        #if os(macOS)
-        .frame(minWidth: 420, idealWidth: 560, minHeight: 460, idealHeight: 600)
-        #endif
-        .accessibilityIdentifier("profilephoto.viewer")
     }
 
     private func resetZoom() {

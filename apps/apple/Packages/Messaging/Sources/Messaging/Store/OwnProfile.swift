@@ -12,6 +12,34 @@ enum OwnProfile {
     static let photoKey = "profile.photo"
     static let publishedPhotoKey = "profile.photo.published"
     static let sentPrefix = "profile.sent:"
+    /// The full-size copy of the own photo (JSON `FullPhotoRef`; empty = none).
+    static let fullKey = "profile.full"
+    /// The full-size copy a contact's current profile version points to (JSON `VersionedFull`; empty = none).
+    static let contactFullPrefix = "profile.full:"
+
+    struct VersionedFull: Codable, Equatable { var ver: Int; var full: FullPhotoRef }
+
+    static func ownFull(_ repo: Repository) -> FullPhotoRef? {
+        guard let data = (try? repo.get(fullKey)) ?? nil, !data.isEmpty,
+              let ref = try? JSONDecoder().decode(FullPhotoRef.self, from: data), ref.isValid else { return nil }
+        return ref
+    }
+
+    static func setOwnFull(_ ref: FullPhotoRef?, repo: Repository) throws {
+        try repo.set(fullKey, ref.flatMap { try? JSONEncoder().encode($0) } ?? Data())
+    }
+
+    static func contactFull(_ repo: Repository, account: String) -> VersionedFull? {
+        guard let data = (try? repo.get(contactFullPrefix + account)) ?? nil, !data.isEmpty,
+              let stored = try? JSONDecoder().decode(VersionedFull.self, from: data), stored.full.isValid else { return nil }
+        return stored
+    }
+
+    /// Remembers the full-size copy of the profile version `ver` (`nil` clears it: the version has no full copy).
+    static func setContactFull(_ ref: FullPhotoRef?, ver: Int, account: String, repo: Repository) throws {
+        let value = ref.flatMap { try? JSONEncoder().encode(VersionedFull(ver: ver, full: $0)) } ?? Data()
+        try repo.set(contactFullPrefix + account, value)
+    }
 
     static func sentKey(_ chatID: String) -> String { sentPrefix + chatID }
 
@@ -25,7 +53,7 @@ enum OwnProfile {
     /// after the photo rule) only with a strictly higher version. This device then sends the adopted version to its own
     /// chats that have not had it (`sendOwnProfileIfNeeded`), because the other device may not reach them.
     @discardableResult
-    static func adopt(name: String, photo: Data?, ver: Int, repo: Repository, me: String) throws -> Bool {
+    static func adopt(name: String, photo: Data?, ver: Int, full: FullPhotoRef? = nil, repo: Repository, me: String) throws -> Bool {
         guard DisplayNameRule.clean(name) == name, photo.map(ProfilePhotoRule.isAcceptable) ?? true,
               ProfileMerge.accept(current: storedVersion(repo) == 0 ? nil : storedVersion(repo), incoming: ver) else { return false }
         try repo.transaction {
@@ -33,6 +61,7 @@ enum OwnProfile {
             try repo.set(nameKey, Data(name.utf8))
             try repo.set(photoKey, photo ?? Data())
             try repo.set(publishedPhotoKey, photo ?? Data())
+            try setOwnFull(photo == nil ? nil : full, repo: repo)
             if var row = try repo.contact(id: me) {
                 row.displayName = name
                 try repo.upsertContact(row)

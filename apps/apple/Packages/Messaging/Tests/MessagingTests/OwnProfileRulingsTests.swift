@@ -102,6 +102,36 @@ private let t0 = Int(testEpochDate.timeIntervalSince1970)
         #expect(try bob.repo.profile(for: "acc-ana") == nil)
     }
 
+    @Test func theFullPhotoPointerFollowsTheProfileVersion() async throws {
+        let (ana, bob, _) = try await make()
+        try bob.addLocalContact("acc-ana")
+        let full = FullPhotoRef(id: "att_1", key: Data(repeating: 3, count: 32), sha256: String(repeating: "0f", count: 32),
+                                size: 1000, w: 1600, h: 900)
+        try await ana.sendRaw(ContentEnvelope(id: "p1", at: 1, body: .profile(name: "Ana", photo: jpeg, ver: 5), full: full), to: "acc-bob")
+        await bob.store.syncInbox()
+        await bob.store.settle()
+        #expect(bob.store.fullPhotoSource(for: "acc-ana") == FullPhotoSource(account: "acc-ana", ver: 5, ref: full))
+        // An old app's profile (no `full`) with a newer version: no pointer, the small photo only.
+        try await ana.sendRaw(ContentEnvelope(id: "p2", at: 2, body: .profile(name: "Ana", photo: jpeg, ver: 6)), to: "acc-bob")
+        await bob.store.syncInbox()
+        await bob.store.settle()
+        #expect(bob.store.fullPhotoSource(for: "acc-ana") == nil)
+    }
+
+    @Test func theOwnProfileCarriesTheFullPhotoOnlyWithAPhoto() async throws {
+        let (ana, _, _) = try await make()
+        ana.store.setMyDisplayName("Ana")
+        let full = FullPhotoRef(id: "att_2", key: Data(repeating: 4, count: 32), sha256: String(repeating: "0f", count: 32),
+                                size: 1000, w: 1600, h: 900)
+        try OwnProfile.setOwnFull(full, repo: ana.repo)
+        ana.store.setMyPhoto(jpeg)
+        ana.store.sendOwnProfileIfNeeded()
+        let queued = try ana.repo.dueOutbox(at: .distantFuture).map { ContentEnvelope.decode($0.envelope) }
+        #expect(queued.contains { $0.full == full })
+        ana.store.setMyPhoto(nil)
+        #expect(OwnProfile.ownFull(ana.repo) == nil)
+    }
+
     @Test func aProfileFromARequestIsKeptButNotShownUntilAccepted() async throws {
         let (ana, bob, _) = try await make()
         try bob.addLocalContact("acc-ana", isContact: false)

@@ -165,6 +165,13 @@ public protocol PeopleStore: AnyObject {
     @discardableResult func setMyPhoto(_ photo: Data?) -> Bool
     /// The photo to draw for this person (the own account included), or `nil` for the coloured letter.
     func profilePhoto(for accountID: String) -> Data?
+    /// Like `setMyPhoto`, and first uploads the full-size copy `fullJPEG` so the new profile carries it (`full`).
+    /// A failed upload still publishes the small photo.
+    @discardableResult func setMyPhoto(_ photo: Data?, fullJPEG: Data?) async -> Bool
+    /// Where the full-size copy of this person's current photo is (the own account included); `nil` when there is none.
+    func fullPhotoSource(for accountID: String) -> FullPhotoSource?
+    /// Downloads, checks and decrypts a full-size photo; `nil` on any failure.
+    func downloadFullPhoto(_ ref: FullPhotoRef) async -> Data?
 }
 
 extension PeopleStore {
@@ -177,6 +184,9 @@ extension PeopleStore {
     public var myPhoto: Data? { nil }
     @discardableResult public func setMyPhoto(_ photo: Data?) -> Bool { false }
     public func profilePhoto(for accountID: String) -> Data? { nil }
+    @discardableResult public func setMyPhoto(_ photo: Data?, fullJPEG: Data?) async -> Bool { setMyPhoto(photo) }
+    public func fullPhotoSource(for accountID: String) -> FullPhotoSource? { nil }
+    public func downloadFullPhoto(_ ref: FullPhotoRef) async -> Data? { nil }
 }
 
 extension ChatStore {
