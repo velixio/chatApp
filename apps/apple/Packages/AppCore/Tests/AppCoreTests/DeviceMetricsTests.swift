@@ -10,12 +10,14 @@ import Testing
                      charging: false, lowPower: false, cpuMs: 10, memMb: 120)
     }
 
+    #if canImport(Darwin)
     @Test func thermalMapping() {
         #expect(DeviceMetrics.thermal(.nominal) == 0)
         #expect(DeviceMetrics.thermal(.fair) == 1)
         #expect(DeviceMetrics.thermal(.serious) == 2)
         #expect(DeviceMetrics.thermal(.critical) == 3)
     }
+    #endif
 
     @Test func activity() {
         #expect(DeviceMetrics.activity(foreground: false, call: nil) == .idle)
