@@ -181,4 +181,29 @@ class DeliveryApiTest : ApiTestBase() {
         assertEquals("DELETE", del.method)
         assertEquals("/v1/attachments/profile", del.path)
     }
+
+    @Test
+    fun myPhotoPutSendsRawJpegAndDeleteRemovesIt() = runBlocking {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1, 2)
+        reply(code = 204)
+        api.putMyPhoto(jpeg)
+        val put = next()
+        assertEquals("PUT", put.method)
+        assertEquals("/v1/me/photo", put.path)
+        assertEquals("image/jpeg", put.getHeader("Content-Type"))
+        assertEquals(jpeg.toList(), put.body.readByteArray().toList())
+
+        reply(code = 204)
+        api.deleteMyPhoto()
+        val del = next()
+        assertEquals("DELETE", del.method)
+        assertEquals("/v1/me/photo", del.path)
+    }
+
+    @Test
+    fun myPhotoPutFailureIsThrown() = runBlocking {
+        reply(code = 413, body = """{"error":{"code":"too_large","message":"x"}}""")
+        val e = runCatching { api.putMyPhoto(byteArrayOf(1)) }.exceptionOrNull()
+        assertEquals(org.example.app.contracts.ServerException::class, e!!::class)
+    }
 }

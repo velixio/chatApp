@@ -92,6 +92,13 @@ fun ProfileScreen(
                 }
                 TextButton(onClick = { choosingPhoto = true }, enabled = !busy) { Text(stringResource(R.string.profile_change_photo)) }
                 if (hasPhoto) TextButton(onClick = { viewModel.removePhoto() }, enabled = !busy) { Text(stringResource(R.string.profile_remove_photo)) }
+                Text(
+                    stringResource(R.string.profile_photo_visible_to_operator),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
             }
         }
         cardItem {
