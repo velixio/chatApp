@@ -12,6 +12,7 @@ import (
 
 	"github.com/drag0n-flyer/myApp/server/internal/core"
 	"github.com/drag0n-flyer/myApp/server/internal/httpx"
+	"github.com/jackc/pgx/v5"
 )
 
 // Module is the attachments module.
@@ -49,6 +50,15 @@ func (m *Module) upload(w http.ResponseWriter, r *http.Request) error {
 	if size > limits.AttachmentBytes {
 		return httpx.Err("too_large", "attachment is over the size limit")
 	}
+	// The kind rides in the query string, as other endpoints take theirs; the
+	// body is raw bytes. A missing kind is message, so old clients keep working.
+	kind := r.URL.Query().Get("kind")
+	if kind == "" {
+		kind = kindMessage
+	}
+	if kind != kindMessage && kind != kindProfile {
+		return httpx.Err("bad_request", "kind must be message or profile")
+	}
 	me := httpx.PrincipalFrom(r.Context()).AccountID
 	now := m.d.Now()
 
@@ -57,7 +67,7 @@ func (m *Module) upload(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	expires := now.Add(time.Duration(m.d.Policy.Retention.AttachmentDays) * 24 * time.Hour)
-	if err := m.reserve(r.Context(), id, me, size, now, expires); err != nil {
+	if err := m.reserve(r.Context(), id, me, kind, size, now, expires); err != nil {
 		var e *httpx.Error
 		if errors.As(err, &e) && e.Code == "rate_limited" {
 			w.Header().Set("Retry-After", "3600")
@@ -82,10 +92,56 @@ func (m *Module) upload(w http.ResponseWriter, r *http.Request) error {
 		}
 		return err // disk or I/O failure: 500
 	}
-	httpx.JSON(w, http.StatusOK, struct {
-		ID        string    `json:"id"`
-		ExpiresAt time.Time `json:"expiresAt"`
-	}{id, expires.UTC()})
+	out := struct {
+		ID        string     `json:"id"`
+		ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	}{ID: id}
+	if kind == kindMessage {
+		e := expires.UTC()
+		out.ExpiresAt = &e
+	} else if err := m.replaceProfile(r.Context(), id, me); err != nil {
+		m.release(id)
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, out)
+	return nil
+}
+
+const (
+	kindMessage = "message"
+	kindProfile = "profile"
+)
+
+// replaceProfile makes id the account's only profile attachment: every other
+// profile row goes, then its blob. It runs after the new blob is complete, so
+// a failed upload leaves the previous photo in place. A profile never expires,
+// so its row stores expires_at = infinity.
+func (m *Module) replaceProfile(ctx context.Context, id, account string) error {
+	tx, err := m.d.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1))`, account); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx,
+		`delete from attachments where account_id = $1 and kind = 'profile' and id <> $2 returning id`, account, id)
+	if err != nil {
+		return err
+	}
+	old, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	for _, o := range old {
+		if err := m.store.Delete(ctx, o); err != nil {
+			m.d.Log.Error("old profile blob not deleted")
+		}
+	}
 	return nil
 }
 
@@ -94,7 +150,7 @@ var errShort = errors.New("attachments: short body")
 // reserve takes the account's quota for size bytes by inserting the row before
 // any byte is streamed. An advisory lock per account serializes the check and
 // the insert; it is held only for this short transaction.
-func (m *Module) reserve(ctx context.Context, id, account string, size int64, now, expires time.Time) error {
+func (m *Module) reserve(ctx context.Context, id, account, kind string, size int64, now, expires time.Time) error {
 	tx, err := m.d.DB.Begin(ctx)
 	if err != nil {
 		return err
@@ -113,8 +169,9 @@ func (m *Module) reserve(ctx context.Context, id, account string, size int64, no
 		return httpx.Err("rate_limited", "daily attachment quota used up")
 	}
 	if _, err := tx.Exec(ctx,
-		`insert into attachments (id, account_id, size, created_at, expires_at) values ($1, $2, $3, $4, $5)`,
-		id, account, size, now, expires); err != nil {
+		`insert into attachments (id, account_id, size, created_at, expires_at, kind)
+		 values ($1, $2, $3, $4, case when $6 = 'profile' then 'infinity'::timestamptz else $5::timestamptz end, $6)`,
+		id, account, size, now, expires, kind); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -137,7 +194,7 @@ func (m *Module) download(w http.ResponseWriter, r *http.Request) error {
 	}
 	var live bool
 	if err := m.d.DB.QueryRow(r.Context(),
-		`select exists (select 1 from attachments where id = $1 and expires_at > $2)`,
+		`select exists (select 1 from attachments where id = $1 and (kind = 'profile' or expires_at > $2))`,
 		id, m.d.Now()).Scan(&live); err != nil {
 		return err
 	}
@@ -160,7 +217,7 @@ func (m *Module) download(w http.ResponseWriter, r *http.Request) error {
 
 // PruneOnce deletes every expired attachment, file first, then row.
 func (m *Module) PruneOnce(ctx context.Context) error {
-	rows, err := m.d.DB.Query(ctx, `select id from attachments where expires_at <= $1 order by id`, m.d.Now())
+	rows, err := m.d.DB.Query(ctx, `select id from attachments where kind = 'message' and expires_at <= $1 order by id`, m.d.Now())
 	if err != nil {
 		return err
 	}

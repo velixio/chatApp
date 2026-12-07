@@ -14,6 +14,7 @@ import (
 
 	"github.com/drag0n-flyer/myApp/server/internal/attachments"
 	"github.com/drag0n-flyer/myApp/server/internal/core"
+	"github.com/drag0n-flyer/myApp/server/internal/identity"
 	"github.com/drag0n-flyer/myApp/server/internal/testkit"
 )
 
@@ -249,5 +250,93 @@ func TestPruneContinuesPastOneFailure(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("%d rows left, want only the stuck one", n)
+	}
+}
+
+func kindOf(t *testing.T, x *fx, id string) string {
+	t.Helper()
+	var k string
+	if err := x.d.DB.QueryRow(context.Background(), `select kind from attachments where id = $1`, id).Scan(&k); err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func rows(t *testing.T, d core.Deps) int {
+	t.Helper()
+	var n int
+	if err := d.DB.QueryRow(context.Background(), `select count(*) from attachments`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestKindDefaultsToMessage(t *testing.T) {
+	x := setup(t)
+	var a, b uploaded
+	x.c.Do(&x.me, "POST", "/v1/attachments", []byte("a")).Decode(t, &a)
+	x.c.Do(&x.me, "POST", "/v1/attachments?kind=message", []byte("b")).Decode(t, &b)
+	if kindOf(t, x, a.ID) != "message" || kindOf(t, x, b.ID) != "message" {
+		t.Fatal("kind is not message")
+	}
+	if res := x.c.Do(&x.me, "POST", "/v1/attachments?kind=other", []byte("c")); res.Status != 400 {
+		t.Fatalf("bad kind: %s", res)
+	}
+}
+
+func TestProfileNotPurged(t *testing.T) {
+	x := setup(t)
+	var p, m uploaded
+	x.c.Do(&x.me, "POST", "/v1/attachments?kind=profile", []byte("photo")).Decode(t, &p)
+	x.c.Do(&x.me, "POST", "/v1/attachments", []byte("msg")).Decode(t, &m)
+	x.f.Clock.Advance(400 * 24 * time.Hour)
+	if err := x.m.PruneOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if res := x.c.Do(&x.me, "GET", "/v1/attachments/"+p.ID, nil); res.Status != 200 {
+		t.Fatalf("profile after retention: %s", res)
+	}
+	if res := x.c.Do(&x.me, "GET", "/v1/attachments/"+m.ID, nil); res.Status != 404 {
+		t.Fatalf("message after retention: %s", res)
+	}
+}
+
+func TestProfileReplaceDeletesPrevious(t *testing.T) {
+	x := setup(t)
+	var p1, p2 uploaded
+	x.c.Do(&x.me, "POST", "/v1/attachments?kind=profile", []byte("one")).Decode(t, &p1)
+	x.c.Do(&x.me, "POST", "/v1/attachments?kind=profile", []byte("two")).Decode(t, &p2)
+	if res := x.c.Do(&x.me, "GET", "/v1/attachments/"+p1.ID, nil); res.Status != 404 {
+		t.Fatalf("old profile: %s", res)
+	}
+	if res := x.c.Do(&x.me, "GET", "/v1/attachments/"+p2.ID, nil); res.Status != 200 {
+		t.Fatalf("new profile: %s", res)
+	}
+	if n := rows(t, x.d); n != 1 {
+		t.Fatalf("%d rows", n)
+	}
+	if n := len(files(t, x.root)); n != 1 {
+		t.Fatalf("%d files", n)
+	}
+}
+
+func TestAccountDeleteRemovesProfile(t *testing.T) {
+	root := t.TempDir()
+	d, _ := testkit.NewDeps(t, func(d *core.Deps) { d.Config.DataDir = root })
+	me := testkit.Account(t, d, "bo")
+	c := testkit.Serve(t, d, attachments.New(d), identity.New(d))
+	var p uploaded
+	c.Do(&me, "POST", "/v1/attachments?kind=profile", []byte("photo")).Decode(t, &p)
+	if len(files(t, root)) != 1 {
+		t.Fatal("no blob")
+	}
+	if res := c.Do(&me, "DELETE", "/v1/me", nil); res.Status != 204 {
+		t.Fatalf("delete: %s", res)
+	}
+	if n := rows(t, d); n != 0 {
+		t.Fatalf("%d rows", n)
+	}
+	if n := len(files(t, root)); n != 0 {
+		t.Fatalf("%d blobs left", n)
 	}
 }
