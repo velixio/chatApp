@@ -70,14 +70,15 @@ class ChatStoreTest {
         assertTrue(s.chats(ChatFolder.All).any { it.contactId == "stranger2" })
         assertTrue(s.chats(ChatFolder.Unread).any { it.contactId == "stranger2" })
         assertEquals(5, s.unreadChatCount())
+        val requestsBefore = s.requests.value.size
         s.accept(request.id)
         assertFalse(s.chat(request.id)!!.isRequest)
         assertTrue(s.requests.value.none { it.contactId == "stranger2" })
         assertTrue(s.chats(ChatFolder.All).any { it.contactId == "stranger2" })
-        assertTrue(s.chats(ChatFolder.Unread).none { it.contactId == "stranger2" })
-        assertEquals(4, s.unreadChatCount())
-        assertEquals(2, s.requests.value.size)
-        assertNull(s.contacts.value.firstOrNull { it.id == "stranger2" })
+        // Adding the sender does not mark the chat read; it only ends the request.
+        assertTrue(s.chats(ChatFolder.Unread).any { it.contactId == "stranger2" })
+        assertEquals(5, s.unreadChatCount())
+        assertEquals(requestsBefore - 1, s.requests.value.size)
         assertEquals("Someone New", s.contact("stranger2")?.displayName)
     }
 
