@@ -237,6 +237,8 @@ Never publish port 9090. It must stay on `127.0.0.1`. Set `APP_ADMIN_HOSTS` only
 
 To use the dashboard over plain HTTP on a trusted local network (for example `http://192.168.0.174:9044/admin/`), list that address in `APP_ADMIN_HOSTS`, publish the admin port on that address, and set `APP_ADMIN_ALLOW_HTTP=true` (default `false`). The session cookie then is not marked Secure for the listed hosts, and the server logs a warning at start-up. Sign-in codes, passwords and session cookies cross the network unencrypted, so anyone on that network can read them. Hosts not listed are still refused.
 
+The dashboard shows all times in India Standard Time (IST) by default. Set `APP_ADMIN_TIMEZONE` to another IANA zone name (for example `Europe/Berlin`) to change it. The server refuses to start if the name is not valid.
+
 Every action is written to the audit log and kept 365 days. The log holds IDs and admin usernames, not passwords or email addresses. Escrow export stays a command-line action.
 
 ## What the operator can see

@@ -282,6 +282,7 @@ func (m *Module) session(w http.ResponseWriter, r *http.Request, s Session) erro
 		"csrf":               st.csrf,
 		"idleTimeoutSeconds": int(idleTimeout.Seconds()),
 		"expiresAt":          st.expiresAt.UTC(),
+		"timezone":           m.timezone(),
 	})
 	return nil
 }
@@ -368,3 +369,11 @@ func (m *Module) cleanup(ctx context.Context) error {
 // afterPasswordVerify is a test seam called between the password check and
 // the session insert of a password login.
 var afterPasswordVerify func()
+
+// timezone is the IANA zone the dashboard shows times in.
+func (m *Module) timezone() string {
+	if z := m.d.Config.AdminTimezone; z != "" {
+		return z
+	}
+	return "Asia/Kolkata"
+}
