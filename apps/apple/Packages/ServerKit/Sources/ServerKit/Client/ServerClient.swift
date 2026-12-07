@@ -30,11 +30,14 @@ public actor ServerClient {
     private var suspendedGeneration = 0
     private var onSuspendedChange: (@Sendable (Bool) async -> Void)?
     private let now: @Sendable () -> Date
+    /// The `X-App-Version` value (see `AppVersionHeader`); nil sends no header.
+    let appVersion: String?
     /// While suspended, a signed-in request goes out at most this often (seconds).
     static let suspendedPacing: TimeInterval = 60
 
     public init(host: String, session: SessionStore, transport: HTTPTransport = URLSessionTransport(),
-                now: @escaping @Sendable () -> Date = { Date() }) {
+                now: @escaping @Sendable () -> Date = { Date() }, appVersion: String? = nil) {
+        self.appVersion = appVersion
         var c = URLComponents()
         c.scheme = "https"
         c.host = host
@@ -46,7 +49,8 @@ public actor ServerClient {
 
     #if DEBUG
     @_spi(Testing) public init(baseURL: URL, session: SessionStore, transport: HTTPTransport,
-                               now: @escaping @Sendable () -> Date = { Date() }) {
+                               now: @escaping @Sendable () -> Date = { Date() }, appVersion: String? = nil) {
+        self.appVersion = appVersion
         self.baseURL = baseURL
         self.session = session
         self.transport = transport
@@ -146,6 +150,7 @@ public actor ServerClient {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let appVersion { req.setValue(appVersion, forHTTPHeaderField: AppVersionHeader.name) }
         if let body {
             req.httpBody = body
             req.setValue(contentType, forHTTPHeaderField: "Content-Type")
@@ -246,6 +251,7 @@ public actor ServerClient {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let appVersion { req.setValue(appVersion, forHTTPHeaderField: AppVersionHeader.name) }
         req.setValue("Bearer \(s.token)", forHTTPHeaderField: "Authorization")
         guard let (data, response) = try? await transport.send(req) else { return false }
         return response.statusCode == 401 && Self.mapError(data: data, response: response).code == "unauthorized"

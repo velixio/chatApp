@@ -45,16 +45,18 @@ class ServerClient internal constructor(
     http: OkHttpClient,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The `X-App-Version` value (see [AppVersionHeader]); null sends no header. */
+    private val appVersion: String? = null,
 ) {
-    constructor(host: String, session: SessionStore, http: OkHttpClient = OkHttpClient()) :
-        this(HttpUrl.Builder().scheme("https").host(host).build(), session, http)
+    constructor(host: String, session: SessionStore, http: OkHttpClient = OkHttpClient(), appVersion: String? = null) :
+        this(HttpUrl.Builder().scheme("https").host(host).build(), session, http, appVersion = appVersion)
 
     /**
      * The client for [address]: https, or plain http only for a loopback address (development servers), as
      * `LiveAccountService` requires. Throws [IllegalArgumentException] for plain http anywhere else.
      */
-    constructor(address: ServerAddress, session: SessionStore, http: OkHttpClient = OkHttpClient()) :
-        this(urlFor(address), session, http)
+    constructor(address: ServerAddress, session: SessionStore, http: OkHttpClient = OkHttpClient(), appVersion: String? = null) :
+        this(urlFor(address), session, http, appVersion = appVersion)
 
     // The API never redirects; following one could carry the Bearer token to another scheme or host.
     private val base: OkHttpClient = http.newBuilder()
@@ -193,6 +195,7 @@ class ServerClient internal constructor(
         val needsBody = method == "POST" || method == "PUT" || method == "PATCH"
         val rb = Request.Builder().url(url).method(method, body ?: if (needsBody) ByteArray(0).toRequestBody() else null)
         rb.header("Accept", "application/json")
+        appVersion?.let { rb.header(AppVersionHeader.NAME, it) }
         headers.forEach { (k, v) -> rb.header(k, v) }
         // Generation first: a save between the two reads then only makes this request look older, never newer.
         val sentAt = session.generation
@@ -248,7 +251,8 @@ class ServerClient internal constructor(
         val url = resolveSameHost("/v1/ws")
         val sentAt = session.generation
         val s = session.current ?: return null
-        val request = Request.Builder().url(url).header("Authorization", "Bearer ${s.token}").build()
+        val request = Request.Builder().url(url).header("Authorization", "Bearer ${s.token}")
+            .apply { appVersion?.let { header(AppVersionHeader.NAME, it) } }.build()
         return LiveEndpoint(request, sentAt)
     }
 
