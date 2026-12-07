@@ -853,7 +853,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         update { it.copy(isVideoOn = tier != null) }
         val fx = mutableListOf<CallEffect>(CallEffect.SetVideo(tier, ceiling), CallEffect.Publish(state))
         if (outgoing && answeringDevice == null) {   // ringing: every preview follows the camera, except a device that stopped
-            for ((d, p) in previews) if (p.answered && !p.stopped) fx += CallEffect.PreviewVideo(d, tier != null)
+            for ((d, p) in previews) if (p.answered && !p.stopped) fx += CallEffect.PreviewVideo(d, on)
         }
         return fx
     }

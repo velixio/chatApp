@@ -16,6 +16,7 @@ class DeliveredEventTest {
         val record = rig.ana1.manager.create("acc-bob")
         rig.bob1.processor.sync()
         rig.ana1.processor.sync()
+        rig.server.receivedReports.clear() // the mode message of the new chat was reported by the syncs above; m-1 is seq 2
         return rig to record
     }
 
@@ -39,7 +40,7 @@ class DeliveredEventTest {
         val calls = rig.bobCalls()
         val report = calls.indexOf("acc-bob/bob1 received")
         assertTrue(report >= 0 && calls[report + 1] == "acc-bob/bob1 ack", "received, then ack: $calls")
-        assertEquals(listOf("acc-bob/bob1" to listOf(record.serverId to 1L)), rig.server.receivedReports)
+        assertEquals(listOf("acc-bob/bob1" to listOf(record.serverId to 2L)), rig.server.receivedReports)
         assertEquals("delivered", rig.bob1.repo.message("m-1")!!.status)
         rig.assertLockDiscipline()
     }
@@ -68,7 +69,7 @@ class DeliveredEventTest {
         assertTrue(rig.ana1.repo.rawItems(10).isEmpty())
         assertTrue(rig.server.pending("acc-ana/ana1").isEmpty(), "acked")
         assertEquals(listOf("m-1"), rig.ana1.repo.messages("acc-bob", null, 10).map { it.id }, "no placeholder or line")
-        assertEquals(record.serverId, rig.ana1.repo.message("m-1")!!.conversationId)
+        assertEquals(record.serverId, org.example.app.messaging.send.SentSeqs.conversationOf(rig.ana1.repo, "m-1"))
     }
 
     @Test

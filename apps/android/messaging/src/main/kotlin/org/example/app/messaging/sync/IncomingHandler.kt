@@ -399,7 +399,8 @@ class IncomingHandler(
         val id = bySeq ?: clientMsgId(item.payload) ?: return
         val message = repo.message(id) ?: return
         if (message.senderAccount != me.accountId) return
-        if (message.conversationId != null && message.conversationId != item.conversationId) return
+        val postedIn = message.conversationId ?: SentSeqs.conversationOf(repo, id)
+        if (postedIn != null && postedIn != item.conversationId) return
         applyReceipt(ReceiptKind.Delivered, listOf(id), from, clock.now(), message.chatId, repo)
     }
 

@@ -14,7 +14,13 @@ object SentSeqs {
     fun record(repo: Repository, conversationId: String, seq: Long, messageId: String) {
         if (repo.message(messageId) == null) return
         repo.set(key(conversationId, seq), messageId.encodeToByteArray())
+        repo.set(convKey(messageId), conversationId.encodeToByteArray())
     }
+
+    private fun convKey(messageId: String) = "sent.conv.$messageId"
+
+    /** The conversation a sent message was posted in, once the post was answered. */
+    fun conversationOf(repo: Repository, messageId: String): String? = repo.get(convKey(messageId))?.decodeToString()
 
     fun messageId(repo: Repository, conversationId: String, seq: Long): String? =
         repo.get(key(conversationId, seq))?.decodeToString()
