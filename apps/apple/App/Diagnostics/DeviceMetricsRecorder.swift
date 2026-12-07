@@ -21,6 +21,7 @@ final class DeviceMetricsRecorder {
     private var queue: DeviceMetricsQueue
     private var foreground = false
     private var callKind: MetricCallKind?
+    private var callTotals: MetricCallTotals?
     private var lastTick: Date?
     private var lastCPUMs: Int?
     private var tickTask: Task<Void, Never>?
@@ -82,13 +83,18 @@ final class DeviceMetricsRecorder {
         #endif
     }
 
-    func call(_ event: CallEvent, video: Bool) {
+    func call(_ event: CallEvent, video: Bool, totals: MetricCallTotals? = nil) {
         switch event {
-        case .start: callKind = video ? .video : .audio
-        case .end: break
+        case .start: callKind = video ? .video : .audio; callTotals = nil
+        case .end: if let totals { callTotals = totals }
         }
         record(event == .start ? .callStart : .callEnd)
-        if event == .end { callKind = nil }
+        if event == .end { callKind = nil; callTotals = nil }
+    }
+
+    /// The call's running totals, kept for the next tick and the call-end sample.
+    func callTotalsChanged(_ totals: MetricCallTotals) {
+        if callKind != nil { callTotals = totals }
     }
 
     /// A video call turned its camera on or off.
@@ -112,11 +118,13 @@ final class DeviceMetricsRecorder {
         let cpu = Self.cpuTotalMs()
         let delta = DeviceMetrics.cpuDeltaMs(total: cpu, previous: lastCPUMs)
         lastCPUMs = cpu
+        let totals = DeviceMetrics.totals(for: event, call: callKind, latest: callTotals)
         queue.add(MetricSample(
             at: now, event: event, activity: DeviceMetrics.activity(foreground: foreground, call: callKind),
             thermal: DeviceMetrics.thermal(ProcessInfo.processInfo.thermalState),
             batteryPct: power.pct, charging: power.charging, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
-            cpuMs: delta, memMb: Self.memoryMB()))
+            cpuMs: delta, memMb: Self.memoryMB(),
+            callBytesSent: totals?.bytesSent, callBytesReceived: totals?.bytesReceived, callSeconds: totals?.seconds))
         persist()
     }
 

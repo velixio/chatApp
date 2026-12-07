@@ -13,6 +13,11 @@ public enum DataFormat {
         "≈ \(size(bytes: bytes)) used"
     }
 
+    /// A live data rate in plain words: "48 KB a second", "1.2 MB a second".
+    public static func rate(bytesPerSecond: Int64) -> String {
+        "\(size(bytes: max(0, bytesPerSecond))) a second"
+    }
+
     public static func estimate(_ mode: DataMode) -> String {
         "~\(mode.estimatedMBPer10Minutes) MB per 10 min"
     }

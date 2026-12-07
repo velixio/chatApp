@@ -2,7 +2,7 @@ import AppCore
 import CallCore
 import SwiftUI
 
-/// "Call info": connection, delay, sound lost, quality and data used, in plain words.
+/// "Call info": connection, delay, sound lost, quality, data used and what is sending and receiving now, in plain words.
 /// The text comes from CallCore's `CallInfoText`.
 struct CallInfoSheet: View {
     let model: AppModel
@@ -10,7 +10,7 @@ struct CallInfoSheet: View {
 
     private var rows: [(label: String, value: String)] {
         guard let call = model.activeCall else { return [] }
-        return CallInfoText.rows(stats: model.callInfoStats, state: call)
+        return CallInfoText.rows(stats: model.callInfoStats, state: call, rate: model.callInfoRate)
     }
 
     var body: some View {

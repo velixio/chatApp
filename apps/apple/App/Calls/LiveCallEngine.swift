@@ -56,8 +56,10 @@ final class LiveCallEngine {
     /// An incoming call's preview video started or stopped (the Mac banner grows while it shows).
     var onPreview: ((Bool) -> Void)?
     /// Device health metrics: the call became active (`start`), its camera changed (`video`) or it ended (`end`).
-    var onMetrics: ((CallMetricsEvent, Bool) -> Void)?
+    /// The third value is the call's totals so far, given with `end` (the last stats the call had).
+    var onMetrics: ((CallMetricsEvent, Bool, MetricCallTotals?) -> Void)?
     private var metricsVideo = false
+    private var lastStats: MediaStats?
 
     #if os(iOS)
     let audio = AudioSessionBridge()
@@ -149,7 +151,7 @@ final class LiveCallEngine {
                 self?.chat.recordCall(summary, contactID: contactID, outgoing: outgoing, at: date)
                 self?.onHistory?()
             },
-            onStats: { [weak self] in self?.onStats?($0) },
+            onStats: { [weak self] in self?.lastStats = $0; self?.onStats?($0) },
             log: { log.debug("\($0, privacy: .public)") })
         runner = r
         shownToUI = false
@@ -161,6 +163,7 @@ final class LiveCallEngine {
         reportedFailure = false
         metricsVideo = false
         reportedMetricsEnd = false
+        lastStats = nil
         if lastPreviewing { lastPreviewing = false; onPreview?(false) }
         onStats?(nil)
         return r
@@ -184,18 +187,23 @@ final class LiveCallEngine {
         if s.phase == .active, !reportedConnected {
             reportedConnected = true
             metricsVideo = s.isVideoOn
-            onMetrics?(.start, s.isVideoOn)
+            onMetrics?(.start, s.isVideoOn, nil)
             platformConnected(callID: callID)
         }
         if reportedConnected, !s.isEnded, s.isVideoOn != metricsVideo {
             metricsVideo = s.isVideoOn
-            onMetrics?(.video, s.isVideoOn)
+            onMetrics?(.video, s.isVideoOn, nil)
         }
         if case .ended(let reason) = s.phase {
-            if reportedConnected, !reportedMetricsEnd { reportedMetricsEnd = true; onMetrics?(.end, metricsVideo) }
+            if reportedConnected, !reportedMetricsEnd { reportedMetricsEnd = true; onMetrics?(.end, metricsVideo, endTotals(elapsed: s.elapsed)) }
             if reason == .failed, !reportedFailure { reportedFailure = true; ReportHub.shared.report(.callSetupFailed) }
             platformEnded(callID: callID, reason: reason)
         }
+    }
+
+    private func endTotals(elapsed: Double) -> MetricCallTotals? {
+        guard let lastStats else { return nil }
+        return MetricCallTotals(bytesSent: lastStats.wireBytesSent, bytesReceived: lastStats.wireBytesReceived, seconds: Int(elapsed))
     }
 
     private func beginIncoming(callID: String, contact: Contact, device: String, ring: CallSignalPayload) {

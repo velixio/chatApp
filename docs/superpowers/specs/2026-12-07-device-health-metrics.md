@@ -19,6 +19,12 @@ events: app to foreground, app to background, call start, call end, thermal stat
 | `battery_temp_c` | number or null | null | null | `EXTRA_TEMPERATURE` / 10 |
 | `cpu_ms` | app CPU time since the previous sample | `task_info` / `getrusage` | same | `Process.getElapsedCpuTime` delta |
 | `mem_mb` | app resident memory | `task_vm_info.phys_footprint` | same | `Debug.getPss` / 1024 |
+| `call_bytes_sent` | integer >= 0, optional | bytes sent in the call so far, with packet overhead (the same count as "Data used") | same | not yet |
+| `call_bytes_received` | integer >= 0, optional | bytes received in the call so far, same count | same | not yet |
+| `call_seconds` | integer >= 0, optional | call length so far, in seconds | same | not yet |
+
+The three `call_*` fields are totals for the current call. They are sent on `call_end` samples and on
+ticks during a call, and left out of every other sample. The server stores them only when present.
 
 iPhone and Mac also send each MetricKit daily payload (`MXMetricPayload.jsonRepresentation()`,
 and `MXDiagnosticPayload` for hangs and CPU exceptions) as `kind: "metrickit"`. MetricKit is a

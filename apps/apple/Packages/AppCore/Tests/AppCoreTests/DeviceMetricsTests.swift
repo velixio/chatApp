@@ -124,6 +124,42 @@ import Testing
         #expect((s["at"] as? String)?.hasSuffix("Z") == true)
     }
 
+    @Test func callTotalsInBodyOnlyWhenSet() throws {
+        var q = DeviceMetricsQueue()
+        q.add(MetricSample(at: t0, event: .callEnd, activity: .callAudio, thermal: 0, batteryPct: 50, charging: false,
+                           lowPower: false, cpuMs: 1, memMb: 2, callBytesSent: 1_200_000, callBytesReceived: 3_400_000, callSeconds: 61))
+        q.add(sample(1))
+        let info = DeviceMetricsInfo(platform: "mac", model: "Mac15,3", os: "27.0", appVersion: "0.5.0", appBuild: "1")
+        let body = try DeviceMetricsBody.encode(q.nextBatch()!, info: info)
+        let o = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let ss = try #require(o["samples"] as? [[String: Any]])
+        #expect(ss[0]["call_bytes_sent"] as? Int == 1_200_000)
+        #expect(ss[0]["call_bytes_received"] as? Int == 3_400_000)
+        #expect(ss[0]["call_seconds"] as? Int == 61)
+        #expect(ss[1]["call_bytes_sent"] == nil)
+        #expect(ss[1]["call_bytes_received"] == nil)
+        #expect(ss[1]["call_seconds"] == nil)
+        // The queue file round trip keeps them.
+        let back = try #require(DeviceMetricsQueue.decode(try q.encoded()))
+        #expect(back.samples[0].callBytesSent == 1_200_000)
+        #expect(back.samples[1].callSeconds == nil)
+    }
+
+    @Test func totalsGoOnCallEndAndCallTicksOnly() {
+        let t = MetricCallTotals(bytesSent: 1, bytesReceived: 2, seconds: 3)
+        #expect(DeviceMetrics.totals(for: .callEnd, call: .audio, latest: t) == t)
+        #expect(DeviceMetrics.totals(for: .tick, call: .video, latest: t) == t)
+        #expect(DeviceMetrics.totals(for: .tick, call: nil, latest: t) == nil)
+        #expect(DeviceMetrics.totals(for: .callStart, call: .audio, latest: t) == nil)
+        #expect(DeviceMetrics.totals(for: .thermal, call: .audio, latest: t) == nil)
+        #expect(DeviceMetrics.totals(for: .callEnd, call: .audio, latest: nil) == nil)
+    }
+
+    @Test func callTotalsClampedToZero() {
+        let t = MetricCallTotals(bytesSent: -5, bytesReceived: 7, seconds: -1)
+        #expect(t.bytesSent == 0 && t.bytesReceived == 7 && t.seconds == 0)
+    }
+
     @Test func persistenceRoundTrip() throws {
         var q = DeviceMetricsQueue()
         q.add(sample()); q.addMetricKit(Data("{}".utf8)); q.uploadSucceeded(at: t0)
