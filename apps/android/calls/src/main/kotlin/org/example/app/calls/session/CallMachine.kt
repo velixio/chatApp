@@ -678,12 +678,12 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
             }
             is MediaEvent.RemoteVideo -> emptyList()
             is MediaEvent.IceStateChanged -> {
-                val fx = reconnectActions(reconnect.ice(e.state, clock.nowMs())).toMutableList()
                 val phase = state?.phase
                 val up = e.state == IceState.Connected || e.state == IceState.Completed
                 if (!outgoing) iceUp = up
                 // A ringing callee's prewarmed connection (early video) must not drive reconnecting, answering or giving up.
-                if (!outgoing && state?.phase == CallPhase.Incoming) return emptyList()
+                if (!outgoing && phase == CallPhase.Incoming) return emptyList()
+                val fx = reconnectActions(reconnect.ice(e.state, clock.nowMs())).toMutableList()
                 if (isLive && up && (phase == CallPhase.Connecting || phase == CallPhase.Ringing)) {
                     markActive()
                     update { it.copy(phase = CallPhase.Active) }
