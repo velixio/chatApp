@@ -121,7 +121,7 @@ func (r *ReleaseResolver) Refresh(ctx context.Context) {
 func (r *ReleaseResolver) fetch(ctx context.Context) (ReleaseLinks, error) {
 	ctx, cancel := context.WithTimeout(ctx, releaseAPITimeout)
 	defer cancel()
-	u := fmt.Sprintf("%s/repos/%s/%s/releases?per_page=50", r.apiBase, url.PathEscape(r.owner), url.PathEscape(r.repo))
+	u := fmt.Sprintf("%s/repos/%s/%s/releases?per_page=10", r.apiBase, url.PathEscape(r.owner), url.PathEscape(r.repo))
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return ReleaseLinks{}, fmt.Errorf("bad request")
@@ -139,6 +139,11 @@ func (r *ReleaseResolver) fetch(ctx context.Context) (ReleaseLinks, error) {
 	var rels []ghRelease
 	if err := json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&rels); err != nil {
 		return ReleaseLinks{}, fmt.Errorf("bad response")
+	}
+	// The list endpoint sometimes leaves out recent releases, so also ask for
+	// this server's own version by tag. A missing tag is not an error.
+	if own, ok := r.fetchTag(ctx, "v"+Version()); ok {
+		rels = append(rels, own)
 	}
 	// GitHub's order is not reliable (replicas can disagree), so pick the highest
 	// app version (vX.Y.Z) that is not a draft and has both files.
@@ -206,4 +211,28 @@ func versionNote(version string, size int64) string {
 		s += fmt.Sprintf(" · %d MB", (size+500_000)/1_000_000)
 	}
 	return s
+}
+
+// fetchTag reads one release by tag; ok is false on any failure.
+func (r *ReleaseResolver) fetchTag(ctx context.Context, tag string) (ghRelease, bool) {
+	u := fmt.Sprintf("%s/repos/%s/%s/releases/tags/%s", r.apiBase, url.PathEscape(r.owner), url.PathEscape(r.repo), url.PathEscape(tag))
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	if err != nil {
+		return ghRelease{}, false
+	}
+	req.Header.Set("User-Agent", "app-server")
+	req.Header.Set("Accept", "application/vnd.github+json")
+	res, err := r.client.Do(req)
+	if err != nil {
+		return ghRelease{}, false
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return ghRelease{}, false
+	}
+	var rel ghRelease
+	if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&rel) != nil {
+		return ghRelease{}, false
+	}
+	return rel, true
 }

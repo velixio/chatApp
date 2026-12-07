@@ -34,8 +34,12 @@ type fakeGitHub struct {
 func newFakeGitHub(t *testing.T, body string) *fakeGitHub {
 	f := &fakeGitHub{body: body, code: 200}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/repos/o/r/releases/tags/") {
+			http.NotFound(w, r) // own-version lookup: not in this fake
+			return
+		}
 		f.hits.Add(1)
-		if r.URL.Path != "/repos/o/r/releases" || r.URL.Query().Get("per_page") != "50" || r.Header.Get("User-Agent") != "app-server" {
+		if r.URL.Path != "/repos/o/r/releases" || r.URL.Query().Get("per_page") != "10" || r.Header.Get("User-Agent") != "app-server" {
 			http.Error(w, "bad", 400)
 			return
 		}
