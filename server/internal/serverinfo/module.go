@@ -27,12 +27,25 @@ type Module struct {
 
 	updates UpdateSource
 	checker *Checker
+
+	releases *ReleaseResolver // nil when the download URL is not a GitHub releases URL
 }
+
+// SetReleaseResolver replaces the resolver of direct download links (tests).
+func (m *Module) SetReleaseResolver(r *ReleaseResolver) { m.releases = r }
 
 // New returns the serverinfo module.
 func New(d core.Deps) *Module {
 	c := NewChecker(d.Config, d.Log)
-	return &Module{d: d, checker: c, updates: c}
+	m := &Module{d: d, checker: c, updates: c}
+	u := d.Config.DownloadURL
+	if u == "" {
+		u = DefaultDownloadURL
+	}
+	if owner, repo, ok := RepoFromReleasesURL(u); ok {
+		m.releases = NewReleaseResolver(owner, repo, "", nil, nil, d.Log)
+	}
+	return m
 }
 
 // Run looks for a newer release in the background until ctx is done. It does
