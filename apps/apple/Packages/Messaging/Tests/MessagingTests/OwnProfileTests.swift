@@ -177,4 +177,56 @@ private let t0 = Int(testEpochDate.timeIntervalSince1970)
         #expect(bob.store.profilePhoto(for: "acc-ana") == jpeg)
         #expect(bob.store.profilePhoto(for: "acc-nobody") == nil)
     }
+
+    // MARK: server-visible photo
+
+    private func makeWithServer() async -> (side: Side, server: FakeServer) {
+        let server = FakeServer()
+        let device = await makeDevice(server, account: "acc-ana", username: "ana")
+        return (Side(device), server)
+    }
+
+    private func settleTasks() async { for _ in 0..<20 { await Task.yield() } }
+
+    @Test func aNewPhotoIsUploadedToTheServerAndRemovalDeletesIt() async throws {
+        let (ana, server) = await makeWithServer()
+        ana.store.setMyDisplayName("Ana")
+        #expect(ana.store.setMyPhoto(jpeg))
+        await ana.store.syncAccountPhoto()
+        #expect(await server.accountPhoto(of: "acc-ana") == jpeg)
+        #expect(ana.store.setMyPhoto(nil))
+        await ana.store.syncAccountPhoto()
+        #expect(await server.accountPhoto(of: "acc-ana") == nil)
+        #expect(await server.requests().contains("DELETE /v1/me/photo"))
+    }
+
+    @Test func aPhotoSetBeforeThisChangeIsUploadedOnceAtStart() async throws {
+        let (ana, server) = await makeWithServer()
+        ana.store.setMyDisplayName("Ana")
+        // As an earlier build left it: a photo and a version, nothing uploaded.
+        try ana.repo.set(OwnProfile.photoKey, jpeg)
+        try ana.repo.set(OwnProfile.verKey, Data("5".utf8))
+        await ana.store.syncAccountPhoto()
+        await ana.store.syncAccountPhoto()
+        #expect(await server.accountPhoto(of: "acc-ana") == jpeg)
+        #expect(await server.requests().filter { $0 == "PUT /v1/me/photo" }.count == 1)
+    }
+
+    @Test func aFailedUploadIsTriedAgainAtTheNextStart() async throws {
+        let (ana, server) = await makeWithServer()
+        ana.store.setMyDisplayName("Ana")
+        try ana.repo.set(OwnProfile.photoKey, jpeg)
+        try ana.repo.set(OwnProfile.verKey, Data("5".utf8))
+        await server.failNextRequests("PUT /v1/me/photo", count: 1)
+        await ana.store.syncAccountPhoto()
+        #expect(await server.accountPhoto(of: "acc-ana") == nil)
+        await ana.store.syncAccountPhoto()
+        #expect(await server.accountPhoto(of: "acc-ana") == jpeg)
+    }
+
+    @Test func noPhotoAndNothingUploadedSendsNothing() async throws {
+        let (ana, server) = await makeWithServer()
+        await ana.store.syncAccountPhoto()
+        #expect(await !server.requests().contains { $0.hasSuffix("/v1/me/photo") })
+    }
 }

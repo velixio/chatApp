@@ -127,6 +127,7 @@ public final class LiveChatStore: ChatStore {
         await PendingActions.run(repo: repo, server: deps.server, gate: pendingGate)
         await fillOwnProfile()
         refresh()
+        await syncAccountPhoto()
     }
 
     /// New messages from others start their attachment download when the policy allows it (Wi-Fi, voice).

@@ -1,6 +1,15 @@
 import AppCore
 import Foundation
 import LocalStore
+#if canImport(os)
+import os
+#endif
+
+private func logAccountPhoto(_ message: String) {
+    #if canImport(os)
+    Logger(subsystem: "org.example.app", category: "profile").error("account_photo_\(message, privacy: .public)")
+    #endif
+}
 
 /// The own profile: the photo, the version, and sending it to the one-to-one chats. The own name is the own contact
 /// row's name (`setMyDisplayName`). The keys are in `OwnProfile`.
@@ -20,6 +29,7 @@ extension LiveChatStore {
         guard (try? deps.repo.set(OwnProfile.photoKey, photo ?? Data())) != nil else { return false }
         if photo == nil { try? OwnProfile.setOwnFull(nil, repo: deps.repo) }   // removing the photo removes the full copy
         refresh()
+        Task { await syncAccountPhoto() }
         return true
     }
 
@@ -38,7 +48,30 @@ extension LiveChatStore {
         }
         guard wrote != nil else { return false }
         refresh()
+        Task { await syncAccountPhoto() }
         return true
+    }
+
+    /// Brings the server's copy of the small photo (visible to the server operator, not encrypted) in line with the
+    /// own photo: uploads it when the profile version differs from the one last uploaded, deletes it after the photo was
+    /// removed. Best effort: a failure is logged (never the image) and tried again at the next start or change.
+    public func syncAccountPhoto() async {
+        guard !isClosed else { return }
+        let repo = deps.repo
+        let uploaded = OwnProfile.int((try? repo.get(OwnProfile.uploadedPhotoKey)) ?? nil)
+        if let photo = myPhoto {
+            let ver = OwnProfile.storedVersion(repo)
+            guard ver >= 1, uploaded != ver else { return }
+            do {
+                try await deps.server.uploadAccountPhoto(photo)
+                try? repo.set(OwnProfile.uploadedPhotoKey, Data(String(ver).utf8))
+            } catch { logAccountPhoto("upload_failed bytes=\(photo.count)") }
+        } else if let uploaded, uploaded != 0 {
+            do {
+                try await deps.server.deleteAccountPhoto()
+                try? repo.set(OwnProfile.uploadedPhotoKey, Data("0".utf8))
+            } catch { logAccountPhoto("delete_failed") }
+        }
     }
 
     /// Asks the server to delete the full-size copy after the photo was removed. Best effort: a failure is ignored.

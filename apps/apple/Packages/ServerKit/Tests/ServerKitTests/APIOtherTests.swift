@@ -19,6 +19,27 @@ import ServerKitTesting
         #expect(r.httpBody == bytes)
     }
 
+    @Test func uploadAccountPhotoSendsRawJPEG() async throws {
+        let t = StubTransport()
+        await t.respond("PUT", "/v1/me/photo", status: 204, json: "")
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xC0]) + Data(count: 50)
+        try await makeAuthedClient(t).uploadAccountPhoto(jpeg)
+        let r = await t.requests[0]
+        #expect(r.httpMethod == "PUT")
+        #expect(r.value(forHTTPHeaderField: "Content-Type") == "image/jpeg")
+        #expect(r.value(forHTTPHeaderField: "Authorization") != nil)
+        #expect(r.httpBody == jpeg)
+    }
+
+    @Test func deleteAccountPhotoSendsDelete() async throws {
+        let t = StubTransport()
+        await t.respond("DELETE", "/v1/me/photo", status: 204, json: "")
+        try await makeAuthedClient(t).deleteAccountPhoto()
+        let r = await t.requests[0]
+        #expect(r.httpMethod == "DELETE")
+        #expect(r.httpBody == nil)
+    }
+
     @Test func downloadRange() async throws {
         let t = StubTransport()
         await t.respond("GET", "/v1/attachments/att1", status: 206, json: "0123456789")
