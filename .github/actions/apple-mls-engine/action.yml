@@ -3,7 +3,15 @@ description: Reuse the XCFramework and its generated Swift bindings for identica
 runs:
   using: composite
   steps:
+    - name: Download the tested MLS release
+      id: release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/download.sh"
+
     - name: Identify the native toolchain
+      if: steps.release.outputs.installed != 'true'
       id: toolchain
       shell: bash
       working-directory: apps/apple/Packages/SecureMessaging/mlsffi
@@ -13,6 +21,7 @@ runs:
         echo "digest=$(printf '%s' "$versions" | shasum -a 256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
     - name: Cache compiled framework and bindings
+      if: steps.release.outputs.installed != 'true'
       id: engine
       uses: actions/cache@v4
       with:
@@ -22,7 +31,7 @@ runs:
         key: apple-mls-v1-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-${{ hashFiles('apps/apple/Packages/SecureMessaging/mlsffi/**', 'apps/apple/Packages/SecureMessaging/scripts/build-mlsffi.sh', '.github/actions/apple-mls-engine/action.yml') }}
 
     - name: Compile framework and generate bindings
-      if: steps.engine.outputs.cache-hit != 'true'
+      if: steps.release.outputs.installed != 'true' && steps.engine.outputs.cache-hit != 'true'
       shell: bash
       working-directory: apps/apple/Packages/SecureMessaging
       run: scripts/build-mlsffi.sh
