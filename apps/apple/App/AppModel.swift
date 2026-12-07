@@ -246,6 +246,7 @@ final class AppModel {
             settings.typingIndicator = loaded.typingIndicator
             settings.onlineAndLastSeen = loaded.onlineAndLastSeen
             settings.readReceipts = loaded.readReceipts
+            settings.showVideoBeforeAnswering = loaded.showVideoBeforeAnswering
         }
         self.privacyStore = privacyStore
         self.account = account
@@ -334,10 +335,11 @@ final class AppModel {
 
     private func savePrivacySwitches(_ old: UserSettings) {
         guard let privacyStore, settings.typingIndicator != old.typingIndicator
-                || settings.onlineAndLastSeen != old.onlineAndLastSeen || settings.readReceipts != old.readReceipts else { return }
+                || settings.onlineAndLastSeen != old.onlineAndLastSeen || settings.readReceipts != old.readReceipts
+                || settings.showVideoBeforeAnswering != old.showVideoBeforeAnswering else { return }
         privacyStore.save(PrivacySwitches(
             typingIndicator: settings.typingIndicator, onlineAndLastSeen: settings.onlineAndLastSeen,
-            readReceipts: settings.readReceipts))
+            readReceipts: settings.readReceipts, showVideoBeforeAnswering: settings.showVideoBeforeAnswering))
     }
 
     /// For the extension files: `revision` can only be written here.

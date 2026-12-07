@@ -50,6 +50,8 @@ public struct CallState: Equatable, Sendable {
     public var inCallPreference: ModePreference?
     public var effectiveMode: DataMode
     public var network: NetworkType
+    /// An incoming video call whose caller's picture is already arriving, before the user answers.
+    public var isPreviewing = false
 
     public init(contact: Contact, phase: CallPhase, isVideoCall: Bool, isVideoOn: Bool, isMuted: Bool = false,
                 isSpeakerOn: Bool = false, quality: CallQuality = .good, banner: CallBanner? = nil,
