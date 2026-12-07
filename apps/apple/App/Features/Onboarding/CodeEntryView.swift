@@ -15,8 +15,11 @@ struct CodeEntryView: View {
 
     private static let length = 6
 
-    private var cellHeight: CGFloat { wide ? 44 : 60 }
-    private var cellWidth: CGFloat? { wide ? 40 : nil }
+    private var cellHeight: CGFloat { wide ? 56 : 60 }
+    /// Wide (Mac, iPad): fixed cells, so the row keeps its shape in a wide pane. Phone: the cells share the width.
+    private var cellWidth: CGFloat? { wide ? 48 : nil }
+    private static let wideSpacing: CGFloat = 10
+    private var wideRowWidth: CGFloat { 48 * CGFloat(Self.length) + Self.wideSpacing * CGFloat(Self.length - 1) }
 
     var body: some View {
         ZStack {
@@ -35,12 +38,13 @@ struct CodeEntryView: View {
     }
 
     private var cells: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: wide ? Self.wideSpacing : 8) {
             ForEach(0..<Self.length, id: \.self) { index in
                 cell(index)
             }
         }
-        .frame(maxWidth: wide ? 320 : .infinity)
+        .frame(width: wide ? wideRowWidth : nil)
+        .frame(maxWidth: wide ? nil : .infinity, alignment: .leading)
         .accessibilityHidden(true)
     }
 
@@ -48,23 +52,27 @@ struct CodeEntryView: View {
         let digits: [Character] = Array(code)
         let text: String = index < digits.count ? String(digits[index]) : ""
         let active: Bool = focused && index == min(digits.count, Self.length - 1)
+        let shape = RoundedRectangle(cornerRadius: wide ? 12 : 14, style: .continuous)
         return Text(verbatim: text)
             .font(.title.weight(.semibold).monospacedDigit())
             .frame(width: cellWidth, height: cellHeight)
-            .frame(maxWidth: .infinity)
-            .background(AppColor.surfaceRaised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(AppColor.accent, lineWidth: active ? 2 : 0)
-            }
+            .frame(maxWidth: wide ? nil : .infinity)
+            .background(AppColor.surfaceRaised, in: shape)
+            // Every cell has an edge, so the row reads as six boxes on any background; the next one is accented.
+            .overlay { shape.strokeBorder(active ? AppColor.accent : AppColor.divider, lineWidth: active ? 2 : 1) }
     }
 
     private var hiddenField: some View {
         TextField("Code", text: $code)
             .modifier(CodeFieldTraits())
+            // The field is invisible: the cells are the visible part. Without these the Mac draws the field's
+            // bezel and focus ring as one long box over the cells.
+            .textFieldStyle(.plain)
+            .focusEffectDisabled()
             .focused($focused)
             .opacity(0.011)
-            .frame(maxWidth: wide ? 320 : .infinity)
+            .frame(width: wide ? wideRowWidth : nil)
+            .frame(maxWidth: wide ? nil : .infinity)
             .frame(height: cellHeight)
             .accessibilityLabel(Text("Code"))
             .accessibilityIdentifier(identifier)
