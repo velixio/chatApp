@@ -31,6 +31,8 @@ jobs:
     env:
       # Unique and increasing per upload, including reruns of the same run.
       BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+      PUSH_GATEWAY_URL: ${{ vars.PUSH_GATEWAY_URL }}
+      PUSH_GATEWAY_KEY: ${{ vars.PUSH_GATEWAY_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,6 +63,14 @@ jobs:
           for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY TEAM_ID; do
             test -n "${!name}" || { echo "::error::Missing secret for $name"; exit 1; }
           done
+          if [[ -n "$PUSH_GATEWAY_URL" || -n "$PUSH_GATEWAY_KEY" ]]; then
+            [[ "$PUSH_GATEWAY_URL" == https://?* && "$PUSH_GATEWAY_KEY" =~ ^[A-Za-z0-9_-]{43}$ ]] || {
+              echo "::error::Set PUSH_GATEWAY_URL to the HTTPS gateway and PUSH_GATEWAY_KEY to its unpadded base64url public key"
+              exit 1
+            }
+          else
+            echo "::warning::No push gateway configured; this build will not register for push."
+          fi
 
       - name: Build the MLS engine
         working-directory: apps/apple/Packages/SecureMessaging
@@ -113,6 +123,7 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
             DEFAULT_SERVER_HOST="$SERVER_HOST" PASSKEY_DOMAINS="$SERVER_HOST" \
+            "PUSH_GATEWAY_URL=$PUSH_GATEWAY_URL" "PUSH_GATEWAY_KEY=$PUSH_GATEWAY_KEY" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             "${version_args[@]}" archive
 
@@ -125,6 +136,10 @@ jobs:
           codesign -dvv "$APP" 2>&1 | grep -qx "TeamIdentifier=$TEAM_ID"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Info.plist")" = "$BUILD_NUMBER"
           test -n "$(plutil -extract CFBundleDisplayName raw "$APP/PlugIns/NotificationService.appex/Info.plist")"
+          if [[ -n "$PUSH_GATEWAY_KEY" ]]; then
+            test "$(plutil -extract PushGatewayURL raw "$APP/Info.plist")" = "$PUSH_GATEWAY_URL"
+            test "$(plutil -extract PushGatewayKey raw "$APP/Info.plist")" = "$PUSH_GATEWAY_KEY"
+          fi
 
           for plist in "$APP/Info.plist" "$APP/PlugIns/NotificationService.appex/Info.plist"; do
             test "$(plutil -extract ITSAppUsesNonExemptEncryption raw -expect bool "$plist")" = false
