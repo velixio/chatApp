@@ -345,7 +345,7 @@ Besides the codes of section 7, the gateway also answers `conflict` (409, a repl
 | `PUT /v1/blocks/{accountID}` / `DELETE …` | ✓ | → `204` |
 | `GET /v1/blocks` | ✓ | → `{accountIDs:[…]}` |
 | `POST /v1/reports` | ✓ | `{accountID, conversationID?, reason:"spam"\|"abuse"\|"other", messages:[{sentAt, text}] (≤50, shared with the user's consent), note?}` → `202`. Emailed to `abuseContact` if one is set. CLI: `appserver reports list` |
-| `POST /v1/attachments?kind=message|profile` | ✓ | raw body (already encrypted by the client), `Content-Length` required; `kind` defaults to `message`. → `{id, expiresAt}` (a `profile` photo never expires: no `expiresAt`, and a completed upload replaces the account's previous one); `too_large`, `bad_request` |
+| `POST /v1/attachments?kind=message` or `?kind=profile` | ✓ | raw body (already encrypted by the client), `Content-Length` required; `kind` defaults to `message`. → `{id, expiresAt}` (a `profile` photo never expires: no `expiresAt`, and a completed upload replaces the account's previous one); `too_large`, `bad_request` |
 | `GET /v1/attachments/{id}` | ✓ | → bytes, with HTTP Range support. The ID is 128 random bits and works as the access key |
 | `GET /v1/server` | – | the server info document below |
 | `POST /v1/contact-links` | ✓ | → `{token, expiresAt}`: a one-time contact link good for 7 days (`https://<host>/c/<token>`). The token is 16 random bytes, base64url (22 characters), stored only as its SHA-256 in `contact_links`. At most 20 unused, unexpired links per account, then `too_many` (429) |

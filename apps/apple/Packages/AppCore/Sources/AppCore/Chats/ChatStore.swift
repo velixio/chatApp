@@ -172,6 +172,8 @@ public protocol PeopleStore: AnyObject {
     func fullPhotoSource(for accountID: String) -> FullPhotoSource?
     /// Downloads, checks and decrypts a full-size photo; `nil` on any failure.
     func downloadFullPhoto(_ ref: FullPhotoRef) async -> Data?
+    /// Asks the server to delete the full-size copy after the photo was removed. Best effort.
+    func removeProfilePhotoOnServer() async
 }
 
 extension PeopleStore {
@@ -187,6 +189,7 @@ extension PeopleStore {
     @discardableResult public func setMyPhoto(_ photo: Data?, fullJPEG: Data?) async -> Bool { setMyPhoto(photo) }
     public func fullPhotoSource(for accountID: String) -> FullPhotoSource? { nil }
     public func downloadFullPhoto(_ ref: FullPhotoRef) async -> Data? { nil }
+    public func removeProfilePhotoOnServer() async {}
 }
 
 extension ChatStore {

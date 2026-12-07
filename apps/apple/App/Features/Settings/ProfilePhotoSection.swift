@@ -1,4 +1,5 @@
 import AppCore
+import Messaging
 import PhotosUI
 import SwiftUI
 #if os(iOS)
