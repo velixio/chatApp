@@ -10,6 +10,7 @@ import org.example.app.contracts.GroupMemberInfo
 import org.example.app.contracts.InboxItem
 import org.example.app.contracts.InboxPage
 import org.example.app.contracts.MembersChange
+import org.example.app.contracts.ReceivedRef
 import org.example.app.contracts.ServerException
 
 /**
@@ -50,6 +51,13 @@ class FakeDeliveryServer(var defaultMode: String = "e2ee") {
 
     /** Calls in order, as `"<identity> <call>"`. */
     val calls = mutableListOf<String>()
+
+    /** What each `received` call reported, as `(identity, [(conversationId, seq)])`, also the calls that were answered with an error. */
+    val receivedReports = mutableListOf<Pair<String, List<Pair<String, Long>>>>()
+    private val receivedOnce = HashSet<String>()
+
+    /** The next `received` calls fail with a server error, after they are recorded. */
+    var failNextReceived = 0
 
     var rejectNextCommits = 0
     var loseNextCommitResponses = 0
@@ -407,6 +415,29 @@ class FakeDeliveryServer(var defaultMode: String = "e2ee") {
         override suspend fun ack(upTo: Long) {
             call("ack")
             synchronized(lock) { inboxes[identity]?.removeAll { it.cursor <= upTo } }
+        }
+
+        /**
+         * Like the real server: an entry counts when this device's inbox holds that message from another account, once per
+         * (message, recipient account); the sending device then gets a `delivered` item from this identity.
+         */
+        override suspend fun received(messages: List<ReceivedRef>) {
+            call("received")
+            synchronized(lock) {
+                receivedReports += identity to messages.map { it.conversationId to it.seq }
+                if (failNextReceived > 0) {
+                    failNextReceived -= 1
+                    throw ServerException(503, "unavailable", null, null)
+                }
+                for (ref in messages) {
+                    val item = inboxes[identity].orEmpty().firstOrNull { it.kind == "message" && it.conversationId == ref.conversationId && it.seq == ref.seq } ?: continue
+                    if (item.senderAccountId == account) continue
+                    if (!receivedOnce.add("${ref.conversationId}/${ref.seq}/$account")) continue
+                    val posted = this@FakeDeliveryServer.messages.filter { it.conversationId == ref.conversationId }.getOrNull((ref.seq - 1).toInt())
+                    val payload = if (posted == null) "{}" else """{"clientMsgID":"${posted.clientMsgId}"}"""
+                    deliver("${item.senderAccountId}/${item.senderDeviceId}", "delivered", ref.conversationId, 0, identity, payload.encodeToByteArray(), ref.seq)
+                }
+            }
         }
 
         override suspend fun devices(): List<DeviceRecord> {

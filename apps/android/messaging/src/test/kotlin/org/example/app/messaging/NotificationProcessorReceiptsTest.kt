@@ -83,6 +83,33 @@ class NotificationProcessorReceiptsTest {
     }
 
     @Test
+    fun aPushedMessageIsReportedToTheServerAfterTheGateAndBeforeAnyAck() = runTest {
+        val s = setup()
+        s.pushed("m-1")
+        assertTrue(s.rig.server.receivedReports.isEmpty(), "nothing under the gate")
+        val acksBefore = s.rig.server.calls.count { it == "acc-bob/bob1 ack" }
+        s.np.afterMessagePush()
+        assertEquals(listOf("acc-bob/bob1" to listOf(s.conv.serverId to 1L)), s.rig.server.receivedReports)
+        assertEquals(acksBefore, s.rig.server.calls.count { it == "acc-bob/bob1 ack" }, "the push path acks nothing")
+        assertEquals(1, s.rig.server.pending("acc-ana/ana1").count { it.kind == "delivered" }, "the sender's device has the event")
+        s.rig.assertLockDiscipline()
+    }
+
+    @Test
+    fun aFailedReportAfterAPushIsRepeatedByTheFetchBeforeItAcks() = runTest {
+        val s = setup()
+        s.pushed("m-1")
+        s.rig.server.failNextReceived = 1
+        s.np.afterMessagePush()
+        s.np.fetchOutcomes()
+        assertEquals(2, s.rig.server.receivedReports.size)
+        val calls = s.rig.server.calls.filter { it.startsWith("acc-bob/bob1 ") }
+        val second = calls.lastIndexOf("acc-bob/bob1 received")
+        assertEquals("acc-bob/bob1 ack", calls[second + 1])
+        assertTrue(s.rig.server.pending("acc-bob/bob1").isEmpty())
+    }
+
+    @Test
     fun theFlushRunsOutsideTheGate() = runTest {
         val s = setup()
         s.pushed("m-1")

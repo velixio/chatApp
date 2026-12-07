@@ -392,8 +392,16 @@ class Outbox(
                 // The server refuses an expiry over 366 days ahead: a max ttl with an `at` a little ahead is held just under it.
                 val expiresAt = expiryOf(envelope)?.let { minOf(it, clock.now() + MAX_EXPIRY_AHEAD_MS) }
                 // Without an expiry the five-argument call is used, exactly as before this existed.
-                if (expiresAt == null) server.postMessage(conversation.serverId, encrypted.epoch, encrypted.ciphertext, escrowCopy, envelope.id)
+                val seq = if (expiresAt == null) server.postMessage(conversation.serverId, encrypted.epoch, encrypted.ciphertext, escrowCopy, envelope.id)
                 else server.postMessage(conversation.serverId, encrypted.epoch, encrypted.ciphertext, escrowCopy, envelope.id, expiresAt)
+                // The server's `delivered` event names this message by conversation and seq. A failed note must not fail a sent message.
+                try {
+                    SentSeqs.record(repo, conversation.serverId, seq, envelope.id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // The event's client message ID is the fallback.
+                }
                 return
             } catch (e: CancellationException) {
                 throw e

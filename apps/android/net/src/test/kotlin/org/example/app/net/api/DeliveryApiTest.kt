@@ -3,6 +3,7 @@ package org.example.app.net.api
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import org.example.app.contracts.ReceivedRef
 import org.example.app.contracts.ServerException
 import org.example.app.net.models.*
 import java.time.Instant
@@ -134,6 +135,15 @@ class DeliveryApiTest : ApiTestBase() {
         val r = next()
         assertEquals("POST /v1/inbox/ack", "${r.method} ${r.path}")
         assertEquals("""{"upTo":100}""", r.body.readUtf8())
+    }
+
+    @Test
+    fun received() = runBlocking {
+        reply(code = 204)
+        api.received(listOf(ReceivedRef("c1", 12), ReceivedRef("c2", 3)))
+        val r = next()
+        assertEquals("POST /v1/inbox/received", "${r.method} ${r.path}")
+        assertEquals("""{"messages":[{"conversationID":"c1","seq":12},{"conversationID":"c2","seq":3}]}""", r.body.readUtf8())
     }
 
     @Test

@@ -106,6 +106,12 @@ interface DeliveryApi {
     ): Long = postMessage(id, epoch, ciphertext, escrow, clientMsgId)
     suspend fun inbox(after: Long?, limit: Int = 100): InboxPage
     suspend fun ack(upTo: Long)
+
+    /**
+     * `POST /v1/inbox/received`: tells the server this device holds these messages (at most 100), so it can tell their
+     * senders. Must come before the items are acked. The default does nothing, for implementations that predate it.
+     */
+    suspend fun received(messages: List<ReceivedRef>) {}
     suspend fun devices(): List<DeviceRecord>
     suspend fun uploadAttachment(bytes: InputStream, length: Long): AttachmentRef
     suspend fun downloadAttachment(id: String, fromByte: Long): InputStream
@@ -134,6 +140,9 @@ class GroupMemberInfo(val account: String, val role: String)
 class MembersChange(val membersVersion: Long, val deleted: Boolean)
 
 class InboxPage(val items: List<InboxItem>, val more: Boolean)
+
+/** A message this device holds, as the server numbers it. */
+class ReceivedRef(val conversationId: String, val seq: Long)
 
 class DeviceRecord(
     val id: String,
