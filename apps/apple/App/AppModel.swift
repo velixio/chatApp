@@ -222,10 +222,11 @@ final class AppModel {
             account = SampleAccountService(platform: platform, requiresInvite: !launch.openServer)
         } else {
             let sessions = SessionStore(storage: KeychainSessionStorage(accessGroup: config.keychainAccessGroup))
+            let appVersion = Self.appVersionHeader
             let service = LiveAccountService(
                 defaultHost: config.defaultServerHost, passkeyDomains: config.passkeyDomains, platform: platform,
                 deviceName: deviceName, sessions: sessions,
-                makeClient: { ServerClient(host: $0, session: sessions, appVersion: Self.appVersionHeader) },
+                makeClient: { ServerClient(host: $0, session: sessions, appVersion: appVersion) },
                 passkeys: PasskeyAuthenticator(),
                 approvalReason: String(localized: "To approve a new device"),
                 linkSnapshot: { await bridge.export() })
