@@ -69,6 +69,9 @@ public struct CallState: Equatable, Sendable {
         return h > 0 ? "\(h):\(two(m)):\(two(s))" : "\(two(m)):\(two(s))"
     }
 
+    /// A ringing incoming call shows only Decline and Accept; the quality chips and the control row wait for Accept.
+    public var showsInCallControls: Bool { phase != .incoming }
+
     public var dataUsedText: String { DataFormat.used(bytes: bytesUsed) }
 }
 
