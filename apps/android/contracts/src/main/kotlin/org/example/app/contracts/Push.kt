@@ -38,4 +38,10 @@ interface PushPayloadHandler {
 
     /** Implemented by `:messaging` (D7). */
     suspend fun onCallPush(padded: ByteArray): RingOutcome
+
+    /**
+     * Called by the dispatcher after [onMessagePush] returned and `MlsGate` was released, still inside the push
+     * handling: the place for network work the push path may not do (the delivered receipts). Must not throw.
+     */
+    suspend fun afterMessagePush() {}
 }

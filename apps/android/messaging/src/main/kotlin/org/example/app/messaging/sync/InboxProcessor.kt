@@ -68,6 +68,9 @@ class InboxProcessor(
     /** Receives each drain's results as one batch, before [onApplied] (the delivered receipts: one per chat per batch). */
     var onBatch: (suspend (List<AppliedResult>) -> Unit)? = null
 
+    /** Runs at the start of every drain, outside the locks (the delivered receipts the push path left). Must not throw. */
+    var onDrainStart: (suspend () -> Unit)? = null
+
     /**
      * How many fetches in this process read to the end of the inbox, with everything they brought processed. A message
      * that waits for something the inbox should bring (the chat's mode) may only be given up on after one of these has
@@ -155,6 +158,7 @@ class InboxProcessor(
     /** Processes the raw rows in cursor order. Stops at the first row that fails for a temporary reason. */
     suspend fun drain(): List<AppliedResult> {
         val results = mutableListOf<AppliedResult>()
+        onDrainStart?.invoke()
         drainSection.withLock {
             scan@ while (true) {
                 val items = repo.rawItems(PAGE_SIZE)

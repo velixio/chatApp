@@ -29,8 +29,8 @@ fun pad(payload: ByteArray): ByteArray {
     return out
 }
 
-fun TestDevice.notifications(ended: EndedCalls = EndedCalls { null }) =
-    NotificationProcessor(me, mls, repo, clock, handler, membership, sealer(), processor, ended)
+fun TestDevice.notifications(ended: EndedCalls = EndedCalls { null }, receipts: org.example.app.messaging.send.Receipts? = null) =
+    NotificationProcessor(me, mls, repo, clock, handler, membership, sealer(), processor, ended, receipts = receipts)
 
 class NotificationProcessorTest {
     private class Setup(val rig: Rig, val conv: ConversationRecord, val np: NotificationProcessor)

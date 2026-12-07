@@ -309,6 +309,24 @@ class PushWakeTest {
     }
 
     @Test
+    fun receiptFlushRunsAfterTheGateIsReleased() = runTest {
+        val order = mutableListOf<String>()
+        var heldInFlush = true
+        val probing = object : PushPayloadHandler {
+            override suspend fun onMessagePush(padded: ByteArray): NotificationOutcome { order += "push"; return NotificationOutcome.Nothing }
+            override suspend fun onCallPush(padded: ByteArray): RingOutcome = RingOutcome.Drop
+            override suspend fun afterMessagePush() {
+                order += "flush"
+                // A send takes the gate: with it held this would never return (the gate is not re-entrant).
+                heldInFlush = kotlinx.coroutines.withTimeoutOrNull(50) { org.example.app.mls.MlsGate.withLock { } } == null
+            }
+        }
+        PushDispatcher(probing, ring, effects).onFcm(mapOf("k" to "message", "d" to b64(pad(ByteArray(1)))), highPriority = true)
+        assertEquals(listOf("push", "flush"), order)
+        assertFalse(heldInFlush)
+    }
+
+    @Test
     fun quietPushCounted() {
         val monitor = MissedPushMonitor(context)
         monitor.pushHandled(highPriority = true, showedSomething = false)

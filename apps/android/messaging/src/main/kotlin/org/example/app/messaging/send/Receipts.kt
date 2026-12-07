@@ -24,12 +24,30 @@ class Receipts(
     private val readReceiptsEnabled: () -> Boolean,
 ) {
     /** Registers the delivered receipts on [processor]'s drains. */
-    fun attach(processor: InboxProcessor) {
-        processor.onBatch = { results -> delivered(results) }
+    fun attach(processor: InboxProcessor, pending: PendingReceipts? = null) {
+        processor.onBatch = { results -> delivered(results, pending) }
+        if (pending != null) processor.onDrainStart = { flushPending(pending) }
+    }
+
+    /**
+     * Sends the delivered receipts the push path recorded, one per chat. A marker is cleared only after its send
+     * succeeded; a failed send keeps it for the next flush.
+     */
+    suspend fun flushPending(pending: PendingReceipts) {
+        for ((chatId, ids) in pending.byChat().toSortedMap()) {
+            try {
+                outbox.sendControl(chatId) { id, at -> ContentEnvelope.Receipt(id, at, ReceiptKind.Delivered, ids) }
+                pending.clear(ids)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best effort: the markers stay.
+            }
+        }
     }
 
     /** One `delivered` receipt for each chat that got new messages in [results]. */
-    suspend fun delivered(results: List<AppliedResult>) {
+    suspend fun delivered(results: List<AppliedResult>, pending: PendingReceipts? = null) {
         val byChat = linkedMapOf<String, MutableList<String>>()
         for (result in results) {
             if (result !is AppliedResult.Stored) continue
@@ -37,9 +55,13 @@ class Receipts(
             if (message.senderAccount == outbox.me.accountId || message.undecryptable) continue
             byChat.getOrPut(message.chatId) { mutableListOf() } += message.id
         }
+        // A message the push path stored is one receipt, not two: its marker joins this batch's list and is cleared with it.
+        val marked = pending?.byChat().orEmpty()
         for ((chatId, ids) in byChat.toSortedMap()) {
+            val all = (ids + marked[chatId].orEmpty()).distinct()
             try {
-                outbox.sendControl(chatId) { id, at -> ContentEnvelope.Receipt(id, at, ReceiptKind.Delivered, ids) }
+                outbox.sendControl(chatId) { id, at -> ContentEnvelope.Receipt(id, at, ReceiptKind.Delivered, all) }
+                pending?.clear(all)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

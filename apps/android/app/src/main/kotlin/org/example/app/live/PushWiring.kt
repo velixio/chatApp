@@ -62,6 +62,10 @@ object PushWiring {
 
             override suspend fun onCallPush(padded: ByteArray): RingOutcome =
                 lockLoaded().let { graph() }.openSession()?.notifications?.onCallPush(padded) ?: RingOutcome.Drop
+
+            override suspend fun afterMessagePush() {
+                graph().openSession()?.notifications?.afterMessagePush()
+            }
         }
         // A contact's ring goes to the session's LiveCallEngine, which asks `call.status` and rings through Telecom.
         val ring = object : IncomingCallSink {

@@ -79,6 +79,7 @@ import org.example.app.messaging.ports.MlsLock
 import org.example.app.messaging.ports.MyState
 import org.example.app.messaging.ports.Repository
 import org.example.app.messaging.send.Outbox
+import org.example.app.messaging.send.PendingReceipts
 import org.example.app.messaging.send.Receipts
 import org.example.app.messaging.sync.ConversationManager
 import org.example.app.messaging.sync.EscrowSealer
@@ -294,7 +295,7 @@ class LiveChatStore(
     private val closed = AtomicBoolean(false)
 
     init {
-        receipts.attach(inbox)
+        receipts.attach(inbox, PendingReceipts(repo))
         reload()
         scope.launch {
             for (item in writes) {
