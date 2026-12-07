@@ -393,5 +393,15 @@ dialog .key code { font-size: 0.95em; letter-spacing: 0.04em; user-select: all; 
 }
 .login-card button.secondary { width: 100%; margin-top: 0.5rem; }
 
+/* Round profile photo, or a letter on a grey circle. */
+.avatar { border-radius: 50%; object-fit: cover; flex: none; background: var(--raised); }
+.avatar-32 { width: 32px; height: 32px; }
+.avatar-96 { width: 96px; height: 96px; }
+.avatar-letter { display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font-weight: 600; background: var(--divider); }
+.avatar-32.avatar-letter { font-size: 0.875rem; }
+.avatar-96.avatar-letter { font-size: 2.5rem; }
+.name-cell { display: inline-flex; align-items: center; gap: 0.625rem; }
+.account-photo { margin: 0 0 1rem; }
+
 /* Dates stay on one line while the table has room. */
 @media (min-width: 1240px) { .table-wrap td[data-label="Created"], .table-wrap td[data-label="Added"], .table-wrap td[data-label="Time"], .table-wrap td[data-label="Expires"], .table-wrap td[data-label="Last seen"], .table-wrap td[data-label="Last signed in"] { white-space: nowrap; } }

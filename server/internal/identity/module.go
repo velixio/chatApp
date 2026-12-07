@@ -34,6 +34,7 @@ type Module struct {
 	emailRate    *ratelimit.Limiter // email code send: 3/hour per email
 	emailIPRate  *ratelimit.Limiter // email code send: 10/hour per IP
 	emailTryRate *ratelimit.Limiter // email sign-in code tries: 5 per 10 minutes per email
+	photoRate    *ratelimit.Limiter // profile photo upload: 20/hour per account
 	appSeen      appSeenCache       // device ID -> last stored X-App-Version
 	osSeen       appSeenCache       // device ID -> last stored X-Device-OS
 }
@@ -54,8 +55,11 @@ func New(d core.Deps) *Module {
 		emailRate:    ratelimit.New(3, time.Hour, d.Now),
 		emailIPRate:  ratelimit.New(10, time.Hour, d.Now),
 		emailTryRate: ratelimit.New(5, 10*time.Minute, d.Now),
+		photoRate:    ratelimit.New(20, time.Hour, d.Now),
 	}
 }
+
+func (m *Module) account(r *http.Request) string { return httpx.PrincipalFrom(r.Context()).AccountID }
 
 func (m *Module) ip(r *http.Request) string { return httpx.ClientIP(r, m.d.Config.TrustProxy) }
 
@@ -79,6 +83,8 @@ func (m *Module) Routes(r *httpx.Router) {
 	r.Public("POST /v1/link/{id}/claim", httpx.Limited(m.linkClaim, func(r *http.Request) string { return r.PathValue("id") }, m.linkClaimHandler))
 	r.Authed("GET /v1/me", m.me)
 	r.Authed("DELETE /v1/me", m.deleteAccountHandler)
+	r.Authed("PUT /v1/me/photo", httpx.Limited(m.photoRate, m.account, m.putPhoto))
+	r.Authed("DELETE /v1/me/photo", m.deletePhoto)
 	r.Authed("GET /v1/devices", m.listDevices)
 	r.Authed("DELETE /v1/devices/{id}", m.revokeDeviceHandler)
 }

@@ -336,6 +336,24 @@ export function table(caption, headers, rows) {
   );
 }
 
+// avatar is a round profile photo, or the first letter of the name on a grey
+// circle when the account has none. size is 32 (lists) or 96 (detail view).
+export function avatar(acc, size) {
+  const cls = "avatar avatar-" + size;
+  if (acc.hasPhoto) {
+    return el("img", {
+      className: cls,
+      src: "/admin/api/accounts/" + encodeURIComponent(acc.id) + "/photo?v=" + encodeURIComponent(acc.photoUpdatedAt || ""),
+      alt: "",
+      width: size,
+      height: size,
+      loading: "lazy",
+    });
+  }
+  const name = (acc.displayName || acc.username || "?").trim() || "?";
+  return el("span", { className: cls + " avatar-letter", "aria-hidden": "true" }, Array.from(name)[0].toUpperCase());
+}
+
 // definitionList builds a <dl> from [label, value] pairs.
 export function definitionList(pairs) {
   const dl = el("dl", { className: "facts" });

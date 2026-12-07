@@ -1,4 +1,4 @@
-import { api, el, clear, ready, notice, showError, formatTime, formatNumber, table, emptyState, badge, loading, withBusy, latestRelease, appVersionText } from "./common.js";
+import { avatar, api, el, clear, ready, notice, showError, formatTime, formatNumber, table, emptyState, badge, loading, withBusy, latestRelease, appVersionText } from "./common.js";
 
 const list = document.getElementById("results");
 const more = document.getElementById("more");
@@ -43,7 +43,8 @@ function render() {
     const body = rows.map((a) => [
       el(
         "span",
-        {},
+        { className: "name-cell" },
+        avatar(a, 32),
         el("a", { href: "account.html?id=" + encodeURIComponent(a.id) }, a.username),
         a.suspended ? " " : null,
         a.suspended ? badge("Suspended", "warn") : null,
