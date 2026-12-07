@@ -96,6 +96,7 @@ import org.example.app.ui.media.asOpenedMedia
 import org.example.app.messaging.sync.DeviceSync
 import org.example.app.messaging.sync.LocalDevice
 import org.example.app.messaging.sync.OwnDeviceWatcher
+import org.example.app.net.AppVersionHeader
 import org.example.app.net.ServerClient
 import org.example.app.contracts.ServerException
 import org.example.app.net.api.IdentityApi
@@ -395,9 +396,12 @@ class AppGraph(
         override fun generateKeyPair() = real.generateKeyPair()
     }
 
+    private val appVersionHeader: String? =
+        AppVersionHeader.value("android", BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString())
+
     private val liveAccount: LiveAccountService by lazy {
         LiveAccountService(
-            client = ServerClient(platform.defaultHost, sessions, platform.http),
+            client = ServerClient(platform.defaultHost, sessions, platform.http, appVersionHeader),
             sessionStore = sessions,
             passkeys = PasskeysBridge(CredentialManagerPasskeys { activity }),
             hpke = hpke,
@@ -407,7 +411,7 @@ class AppGraph(
             passkeySupport = PasskeySupportCheck { host, json ->
                 signingCertSha256()?.let { PasskeySupport.supported(host, json, appContext.packageName, it) } ?: false
             },
-            makeClient = { address -> ServerClient(address, sessions, platform.http) },
+            makeClient = { address -> ServerClient(address, sessions, platform.http, appVersionHeader) },
         ).also { account ->
             account.onSignedOut = { reason ->
                 scope.launch {
