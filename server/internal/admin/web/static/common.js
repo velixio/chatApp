@@ -77,10 +77,12 @@ export class ApiError extends Error {
 }
 
 let csrf = null;
+let timezone = "Asia/Kolkata";
 
 async function loadSession() {
   const s = await api("GET", "/admin/api/session");
   csrf = s.csrf;
+  if (s.timezone) timezone = s.timezone;
   return s;
 }
 
@@ -139,12 +141,26 @@ export function announce(text) {
   }, 50);
 }
 
-// formatTime shows an ISO time in the browser's own time zone.
-export function formatTime(iso) {
+// formatTime shows an ISO time in the server's admin time zone (the session's
+// "timezone", default Asia/Kolkata) with a short zone label. timeOnly drops the date.
+export function formatTime(iso, timeOnly) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const opts = timeOnly ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" };
+  let label = timezone === "Asia/Kolkata" ? "IST" : "";
+  try {
+    const text = d.toLocaleString(undefined, { ...opts, timeZone: timezone });
+    if (!label) {
+      const part = new Intl.DateTimeFormat(undefined, { timeZone: timezone, timeZoneName: "short" })
+        .formatToParts(d)
+        .find((p) => p.type === "timeZoneName");
+      label = part ? part.value : timezone;
+    }
+    return text + " " + label;
+  } catch (e) {
+    return d.toLocaleString(undefined, opts);
+  }
 }
 
 // formatDuration turns seconds into "3 days 4 hours" style text.

@@ -84,3 +84,11 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes --prerelease
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/update-latest-json.sh
+      - name: Update the stable download links
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: scripts/update-latest-json.sh "$TAG"
