@@ -44,6 +44,7 @@ func (m *Module) Routes(r *httpx.Router) {
 	m.groupRoutes(r)
 	m.messageRoutes(r)
 	m.inboxRoutes(r)
+	m.receivedRoutes(r)
 }
 
 // Run prunes expired rows every hour until ctx is cancelled.

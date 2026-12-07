@@ -197,6 +197,8 @@ func (m *Module) PruneOnce(ctx context.Context) error {
 	}
 	if d := m.d.Policy.Retention.InboxDays; d > 0 {
 		del(`delete from inbox where sent_at < $1`, now.Add(-time.Duration(d)*day))
+		// Kept as long as the inbox rows they guard against duplicating.
+		del(`delete from delivered_receipts where created_at < $1`, now.Add(-time.Duration(d)*day))
 	}
 	if d := m.d.Policy.Retention.EscrowDays; d > 0 {
 		del(`delete from escrow where created_at < $1`, now.Add(-time.Duration(d)*day))

@@ -14,7 +14,7 @@ import (
 // InboxItem is one entry of a device's inbox, as sent to the client.
 type InboxItem struct {
 	Cursor          int64     `json:"cursor"`
-	Kind            string    `json:"kind"` // "message", "commit", "welcome" or "members"
+	Kind            string    `json:"kind"` // "message", "commit", "welcome", "members" or "delivered"
 	ConversationID  string    `json:"conversationID"`
 	Seq             *int64    `json:"seq,omitempty"`
 	Epoch           int64     `json:"epoch"`
