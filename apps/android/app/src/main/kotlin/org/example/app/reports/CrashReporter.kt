@@ -27,7 +27,8 @@ import org.example.app.core.reports.ReportRateLimit
  */
 object CrashReporter {
     private const val DIR = "crash-reports"
-    private const val APP_PACKAGE = "org.example.app"
+    /** The app's code package (this object's package without `.reports`), for marking frames as the app's own. */
+    private val APP_PACKAGE: String = CrashReporter::class.java.name.substringBeforeLast(".reports.")
 
     private val dsn: ReportDSN? = ReportDSN.parse(BuildConfig.CRASH_REPORT_DSN)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

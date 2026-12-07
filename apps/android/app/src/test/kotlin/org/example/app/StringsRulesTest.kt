@@ -92,7 +92,9 @@ class StringsRulesTest {
     @Test
     fun everyKeyCoreCanEmitIsDefined() {
         val key = Regex("\"([a-z]+(?:_[a-z0-9]+)+)\"")
-        val emitted = kotlinFiles(coreSrc).flatMap { f -> key.findAll(f.readText()).map { it.groupValues[1] } }.toSortedSet()
+        // Crash report codes and field names (core/reports) are sent to the reporting service, never shown: not string keys.
+        val emitted = kotlinFiles(coreSrc).filter { "/reports/" !in it.invariantSeparatorsPath }
+            .flatMap { f -> key.findAll(f.readText()).map { it.groupValues[1] } }.toSortedSet()
         assertTrue(emitted.size >= 40, "expected to find the core keys, found ${emitted.size}")
         val defined = entries().map { it.first }.toSet()
         assertEquals(emptyList(), emitted.filter { it !in defined })
