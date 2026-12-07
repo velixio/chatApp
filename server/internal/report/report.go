@@ -95,8 +95,8 @@ type stacktrace struct {
 }
 
 type exception struct {
-	Type       string `json:"type"`
-	Value      string `json:"value"`
+	Type       string      `json:"type"`
+	Value      string      `json:"value"`
 	Stacktrace *stacktrace `json:"stacktrace,omitempty"`
 }
 

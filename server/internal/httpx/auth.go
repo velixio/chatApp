@@ -25,6 +25,12 @@ type AppVersionRecorder interface {
 	RecordAppVersion(ctx context.Context, deviceID, header string)
 }
 
+// DeviceOSRecorder is the same kind of optional extra for the X-Device-OS
+// header. Implementations must never log the header.
+type DeviceOSRecorder interface {
+	RecordDeviceOS(ctx context.Context, deviceID, header string)
+}
+
 // authenticate checks the "Authorization: Bearer <token>" header, and nothing
 // else, with the verifier. A missing, malformed, unknown or revoked token is
 // the same 401. Any other verifier error (a database outage, say) is returned
@@ -49,6 +55,11 @@ func authenticate(v core.SessionVerifier, h HandlerFunc) HandlerFunc {
 		if rec, ok := v.(AppVersionRecorder); ok {
 			if hv := r.Header.Get("X-App-Version"); hv != "" {
 				rec.RecordAppVersion(r.Context(), p.DeviceID, hv)
+			}
+		}
+		if rec, ok := v.(DeviceOSRecorder); ok {
+			if hv := r.Header.Get("X-Device-OS"); hv != "" {
+				rec.RecordDeviceOS(r.Context(), p.DeviceID, hv)
 			}
 		}
 		if h := accessFrom(r.Context()); h != nil {

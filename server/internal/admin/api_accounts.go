@@ -30,6 +30,8 @@ type accountRow struct {
 type appVersion struct {
 	Platform string `json:"platform"`
 	Version  string `json:"version"`
+	// OS is the OS name and version the device reported, e.g. "iOS 27.1"; empty when none.
+	OS string `json:"os"`
 }
 
 // listAccounts answers GET /admin/api/accounts?q=&after= (prefix search on
@@ -54,8 +56,8 @@ func (m *Module) listAccounts(w http.ResponseWriter, r *http.Request, s Session)
 	rows, err := m.d.DB.Query(r.Context(),
 		`select a.id::text, a.username, a.display_name, a.email, a.created_at,
 		        (select count(*) from devices d where d.account_id = a.id), a.suspended_at is not null,
-		        (select coalesce(jsonb_agg(jsonb_build_object('platform', x.p, 'version', x.v) order by x.p, x.v), '[]')
-		           from (select distinct app_platform p, app_version v from devices
+		        (select coalesce(jsonb_agg(jsonb_build_object('platform', x.p, 'version', x.v, 'os', x.o) order by x.p, x.v, x.o), '[]')
+		           from (select distinct app_platform p, app_version v, coalesce(os_version, '') o from devices
 		                 where account_id = a.id and app_platform is not null) x),
 		        (select count(*) from devices d where d.account_id = a.id and d.app_platform is null)
 		 from accounts a
@@ -103,6 +105,9 @@ type deviceRow struct {
 	AppVersion  *string    `json:"appVersion"`
 	AppBuild    *string    `json:"appBuild"`
 	AppSeenAt   *time.Time `json:"appSeenAt"`
+	// The OS version and model the device last reported; null for older apps.
+	OSVersion   *string `json:"osVersion"`
+	DeviceModel *string `json:"deviceModel"`
 }
 
 // getAccount answers GET /admin/api/accounts/{id} and audits the view.
@@ -126,7 +131,7 @@ func (m *Module) getAccount(w http.ResponseWriter, r *http.Request, s Session) e
 	}
 	a.Email = maskEmail(email)
 	rows, err := m.d.DB.Query(ctx,
-		`select id::text, name, platform, created_at, last_seen_at, app_platform, app_version, app_build, app_seen_at from devices
+		`select id::text, name, platform, created_at, last_seen_at, app_platform, app_version, app_build, app_seen_at, os_version, device_model from devices
 		 where account_id = $1 order by created_at, id`, id)
 	if err != nil {
 		return err
@@ -135,7 +140,7 @@ func (m *Module) getAccount(w http.ResponseWriter, r *http.Request, s Session) e
 	devices := []deviceRow{}
 	for rows.Next() {
 		var d deviceRow
-		if err := rows.Scan(&d.ID, &d.Name, &d.Platform, &d.CreatedAt, &d.LastSeenAt, &d.AppPlatform, &d.AppVersion, &d.AppBuild, &d.AppSeenAt); err != nil {
+		if err := rows.Scan(&d.ID, &d.Name, &d.Platform, &d.CreatedAt, &d.LastSeenAt, &d.AppPlatform, &d.AppVersion, &d.AppBuild, &d.AppSeenAt, &d.OSVersion, &d.DeviceModel); err != nil {
 			return err
 		}
 		devices = append(devices, d)

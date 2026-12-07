@@ -1,5 +1,6 @@
 package org.example.app
 
+import org.example.app.net.DeviceOsHeader
 import android.app.Application
 import android.content.Context
 import org.example.app.live.PushWiring
@@ -14,6 +15,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        DeviceOsHeader.install(android.os.Build.VERSION.RELEASE, android.os.Build.MODEL)
         CrashReporter.install(this, getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE))
         PushWiring.install(this) { graph }
     }

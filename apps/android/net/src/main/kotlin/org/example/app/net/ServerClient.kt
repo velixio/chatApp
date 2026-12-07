@@ -196,6 +196,7 @@ class ServerClient internal constructor(
         val rb = Request.Builder().url(url).method(method, body ?: if (needsBody) ByteArray(0).toRequestBody() else null)
         rb.header("Accept", "application/json")
         appVersion?.let { rb.header(AppVersionHeader.NAME, it) }
+        DeviceOsHeader.current()?.let { rb.header(DeviceOsHeader.NAME, it) }
         headers.forEach { (k, v) -> rb.header(k, v) }
         // Generation first: a save between the two reads then only makes this request look older, never newer.
         val sentAt = session.generation
@@ -252,7 +253,10 @@ class ServerClient internal constructor(
         val sentAt = session.generation
         val s = session.current ?: return null
         val request = Request.Builder().url(url).header("Authorization", "Bearer ${s.token}")
-            .apply { appVersion?.let { header(AppVersionHeader.NAME, it) } }.build()
+            .apply {
+                appVersion?.let { header(AppVersionHeader.NAME, it) }
+                DeviceOsHeader.current()?.let { header(DeviceOsHeader.NAME, it) }
+            }.build()
         return LiveEndpoint(request, sentAt)
     }
 

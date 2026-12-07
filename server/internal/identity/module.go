@@ -16,6 +16,7 @@ import (
 var (
 	_ core.SessionVerifier     = (*Module)(nil)
 	_ httpx.AppVersionRecorder = (*Module)(nil)
+	_ httpx.DeviceOSRecorder   = (*Module)(nil)
 )
 
 // Module is the identity module.
@@ -34,6 +35,7 @@ type Module struct {
 	emailIPRate  *ratelimit.Limiter // email code send: 10/hour per IP
 	emailTryRate *ratelimit.Limiter // email sign-in code tries: 5 per 10 minutes per email
 	appSeen      appSeenCache       // device ID -> last stored X-App-Version
+	osSeen       appSeenCache       // device ID -> last stored X-Device-OS
 }
 
 // New returns the identity module.
