@@ -47,6 +47,7 @@ class DeviceMetricsWiring private constructor(private val app: Application, priv
     private val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
     private val battery = app.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
     private val lock = Any()
+    private val policyLock = Any()
     private var started = 0
     private var tickJob: Job? = null
     private var callWatch: Job? = null
@@ -74,15 +75,15 @@ class DeviceMetricsWiring private constructor(private val app: Application, priv
         val inline = Executor { it.run() }
         power.addThermalStatusListener(inline) { status ->
             val changed = synchronized(lock) { (status != thermalStatus).also { thermalStatus = status } }
-            if (changed && foreground()) record(MetricEvent.Thermal)
+            if (changed && foreground()) scope.launch { record(MetricEvent.Thermal) }
         }
     }
 
     private fun foreground() = synchronized(lock) { started > 0 }
 
     private fun onForeground() {
-        record(MetricEvent.Foreground)
         tickJob?.cancel()
+        scope.launch { record(MetricEvent.Foreground) }
         tickJob = scope.launch {
             while (true) {
                 delay(DeviceMetricsPolicy.TICK_MS)
@@ -97,8 +98,10 @@ class DeviceMetricsWiring private constructor(private val app: Application, priv
     private fun onBackground() {
         tickJob?.cancel()
         tickJob = null
-        record(MetricEvent.Background)
-        scope.launch { upload(background = true) }
+        scope.launch {
+            record(MetricEvent.Background)
+            upload(background = true)
+        }
     }
 
     private suspend fun watchCalls() {
@@ -108,8 +111,8 @@ class DeviceMetricsWiring private constructor(private val app: Application, priv
                 val now = next?.takeIf { !it.isEnded }
                 call = now
                 when {
-                    was == null && now != null -> record(MetricEvent.CallStart)
-                    was != null && now == null -> record(MetricEvent.CallEnd)
+                    was == null && now != null -> scope.launch { record(MetricEvent.CallStart) }
+                    was != null && now == null -> scope.launch { record(MetricEvent.CallEnd) }
                 }
             }
         } catch (e: CancellationException) {
@@ -120,13 +123,19 @@ class DeviceMetricsWiring private constructor(private val app: Application, priv
     }
 
     private fun activity(): MetricActivity {
-        val c = call ?: return MetricActivity.Idle
-        return if (c.isVideoOn) MetricActivity.CallVideo else MetricActivity.CallAudio
+        val c = call
+        return when {
+            c != null -> if (c.isVideoOn) MetricActivity.CallVideo else MetricActivity.CallAudio
+            foreground() -> MetricActivity.Chat
+            else -> MetricActivity.Idle
+        }
     }
 
+    /** Runs on [scope] (Default): reading Debug.getPss and registerReceiver must stay off the main thread. */
     private fun record(event: MetricEvent) {
         try {
-            policy.record(event, activity(), read())
+            val reading = read()
+            synchronized(policyLock) { policy.record(event, activity(), reading) }
         } catch (e: Exception) {
             Log.w(TAG, "sample failed: ${e.javaClass.simpleName}")
         }
