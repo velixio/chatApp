@@ -36,6 +36,7 @@ public final class LiveChatStore: ChatStore {
     private var repo: Repository { deps.repo }
 
     private var meContact: Contact
+    private var ownProfileAsked = false
     var contactRows: [String: ContactRecord] = [:]
     /// What contacts said about themselves (`profile`), by account, read at every reload.
     var profileRows: [String: StoredProfile] = [:]
@@ -81,6 +82,7 @@ public final class LiveChatStore: ChatStore {
         meContact = Contact(id: deps.me.accountID, displayName: Self.placeholderName, username: "")
         recoverPendingUploads()
         reload()
+        fillOwnProfile()
         if let attachments {
             // Download progress and finished sends change what the chat shows.
             Task { [weak self] in
@@ -96,12 +98,36 @@ public final class LiveChatStore: ChatStore {
         reload()
         onChange?()
         for (id, row) in contactRows where row.username.isEmpty { fillProfile(id) }
+        fillOwnProfile()
+    }
+
+    /// A device that signs in (not signs up) has no own contact row, so the own username is empty. Asks the server
+    /// (`GET /v1/me`) once per sync and fills only the fields that are still empty.
+    private func fillOwnProfile() {
+        guard !closed, !ownProfileAsked, contactRows[deps.me.accountID]?.username.isEmpty ?? true else { return }
+        ownProfileAsked = true
+        let server = deps.server
+        _ = background { [weak self] in
+            guard let me = try? await server.me(), !me.username.isEmpty else { return }
+            await MainActor.run { self?.storeOwnProfile(me) }
+        }
+    }
+
+    private func storeOwnProfile(_ me: Me) {
+        guard !closed else { return }
+        let id = deps.me.accountID
+        var row = ((try? repo.contact(id: id)) ?? nil)
+            ?? ContactRecord(accountID: id, username: me.username, displayName: "", isContact: false, addedAt: deps.now())
+        if row.username.isEmpty { row.username = me.username }
+        if row.displayName.isEmpty { row.displayName = DisplayNameRule.forDisplay(me.displayName, fallback: "") }
+        try? repo.upsertContact(row)
     }
 
     /// Fetches and processes the inbox, then refreshes. For pull-to-refresh and for the app's launch sync.
     /// The push-driven `InboxProcessor.run(events:)` has no change callback: call `refresh()` after it reports.
     public func syncInbox() async {
         guard !closed else { return }
+        ownProfileAsked = false
         await installAutoDownload()
         await installGroupSync()
         _ = try? await inbox.syncOnce()
@@ -321,6 +347,7 @@ public final class LiveChatStore: ChatStore {
         let id = deps.me.accountID
         var row = contactRows[id] ?? ((try? repo.contact(id: id)) ?? nil)
             ?? ContactRecord(accountID: id, username: meContact.username, displayName: name, isContact: false, addedAt: deps.now())
+        if row.username.isEmpty { row.username = meContact.username }
         row.displayName = name
         guard (try? repo.upsertContact(row)) != nil else { return }
         refresh()

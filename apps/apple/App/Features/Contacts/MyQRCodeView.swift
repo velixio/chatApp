@@ -60,6 +60,8 @@ struct MyQRCodeView: View {
                     }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("myqr.copy")
+                } else if model.me.username.isEmpty {
+                    ProgressView().accessibilityIdentifier("myqr.loading")
                 } else {
                     ContentUnavailableView("Your code isn't ready", systemImage: "qrcode")
                 }
