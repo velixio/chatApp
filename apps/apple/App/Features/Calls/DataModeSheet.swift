@@ -30,6 +30,9 @@ struct DataModeSheet: View {
                 }
             }
             .navigationTitle("Data for this call")
+            #if os(macOS)
+            .frame(minWidth: 380, idealWidth: 420, minHeight: 320, idealHeight: 380)
+            #endif
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
