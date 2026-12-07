@@ -47,6 +47,9 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         const val MAX_EARLY_CANDIDATES_PER_DEVICE = 64
         const val MAX_PENDING_LOCAL_CANDIDATES = 64
 
+        /** Early video: one preview connection per ringing callee device, at most this many. */
+        const val MAX_PREVIEW_DEVICES = 4
+
         /** Restarts are coalesced: one in flight at a time, and a peer's requests are honoured at most once per window. */
         private const val RESTART_WINDOW_MS = ReconnectPolicy.RETRY_EVERY_MS
         private const val STALE_ANSWER_AFTER_MS = 10_000L
@@ -63,7 +66,10 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
 
         /** `offer` travels only in `call.answer` (so it arrives with `call.answered`); the rest only in `call.signal`. */
         private val answeredKinds = setOf(Kind.offer)
-        private val signalKinds = setOf(Kind.answer, Kind.candidate, Kind.renegotiate, Kind.renegotiateAnswer, Kind.modeChange)
+        private val signalKinds = setOf(
+            Kind.answer, Kind.candidate, Kind.renegotiate, Kind.renegotiateAnswer, Kind.modeChange,
+            Kind.previewOffer, Kind.previewAnswer, Kind.previewStop,
+        )
 
         private fun reason(server: String): CallEndReason = when (server) {
             "declined" -> CallEndReason.Declined
@@ -113,6 +119,22 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
     /** The ceiling the media layer last got with a [CallEffect.SetVideo]. */
     private var lastSentCeiling: DataMode? = null
 
+    // Early video (docs/protocol/calls.md). Caller and callee share `ringPreview`: the ring said a preview may stream.
+    private class Preview(val fingerprint: String?, var send: AudioProfile? = null, var answered: Boolean = false, var iceUp: Boolean = false)
+    private var ringPreview = false
+    /** Callee: `previewOffer` went out; it stays out after a stop (a device's second offer would be ignored). */
+    private var previewSent = false
+    private var previewStopped = false
+    /** Callee: the connection prepared while ringing is up. */
+    private var iceUp = false
+    /** Caller: one entry per callee device with a preview connection, in the order their offers came. */
+    private val previews = LinkedHashMap<String, Preview>()
+    private val previewDevicesSeen = HashSet<String>()
+    /** Caller: the answering device's preview connection is the call's media; its `offer` still has to be checked. */
+    private var promoted = false
+    private var promotedOfferChecked = false
+    private var promotedIceUp = false
+
     fun handle(event: CallEvent): List<CallEffect> = when (event) {
         is CallEvent.Start -> start(event.contact, event.video, event.callID)
         is CallEvent.Incoming -> incoming(event.callID, event.contact, event.fromDeviceID, event.ring)
@@ -133,6 +155,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         is CallEvent.Media -> media(event.event)
         is CallEvent.LocalOffer -> localOffer(event.sdp)
         is CallEvent.LocalAnswer -> localAnswer(event.sdp)
+        is CallEvent.LocalPreviewAnswer -> localPreviewAnswer(event.device, event.sdp)
         is CallEvent.Stats -> stats(event)
         CallEvent.PathChanged -> reconnectActions(reconnect.pathChanged(clock.nowMs()))
         CallEvent.LocalFailure -> localFailure()
@@ -194,6 +217,8 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
 
         val ceiling = ownCeiling
         val videoOn = video && !startsOff(ceiling)
+        // Early video: only to a saved contact, with the setting on, and only when video does not start off.
+        ringPreview = videoOn && context.isContact && context.settings.showVideoBeforeAnswering
         adaptor = QualityAdaptor(ceiling, videoOn)
         lastSentMode = adaptor.currentMode
         lastSentTier = adaptor.currentTier
@@ -204,7 +229,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         return listOf(
             CallEffect.ConfigureMedia(relayPolicy(), video),
             CallEffect.SetNoiseSuppression(context.settings.noiseSuppression),
-            CallEffect.SendFrame(CallFrame.INVITE, CallSignalPayload(Kind.ring, id, video = video, ceiling = ceiling)),
+            CallEffect.SendFrame(CallFrame.INVITE, CallSignalPayload(Kind.ring, id, video = video, ceiling = ceiling, preview = if (ringPreview) true else null)),
             CallEffect.Publish(state),
         )
     }
@@ -223,6 +248,9 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         activeSince = null; ringingSince = null; setupSince = null
         everActive = false; lastSentMode = null; lastSentTier = null; lastSentCeiling = null
         videoStartsOff = false
+        ringPreview = false; previewSent = false; previewStopped = false; iceUp = false
+        previews.clear(); previewDevicesSeen.clear()
+        promoted = false; promotedOfferChecked = false; promotedIceUp = false
         reconnect = ReconnectPolicy(isCaller = isOutgoing)
     }
 
@@ -234,6 +262,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         answeringDevice = device              // bound to the caller's device from the ring; empty after a push
         peerCeiling = ring.ceiling
         val video = ring.video ?: false
+        ringPreview = ring.preview == true && video
         val ceiling = ownCeiling
         videoStartsOff = startsOff(effectiveCeiling)
         adaptor = QualityAdaptor(effectiveCeiling, videoWanted = false)
@@ -259,10 +288,18 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         adaptor = QualityAdaptor(effectiveCeiling, on)   // fresh start with the answer's video choice
         val tier = adaptor.currentTier
         lastSentTier = tier
-        update { it.copy(phase = CallPhase.Connecting, isVideoOn = tier != null, isSpeakerOn = on) }
+        update { it.copy(phase = CallPhase.Connecting, isVideoOn = tier != null, isSpeakerOn = on, isPreviewing = false) }
         val fx = mutableListOf<CallEffect>()
         localOfferSDP?.let { fx += sendAnswer(it) }
-        if (isLive) fx += CallEffect.Publish(state)
+        if (!isLive) return fx
+        fx += CallEffect.OpenAudio   // the microphone and the incoming audio open only now
+        if (remoteDescriptionSet) fx += syncMedia()   // a preview connection is already negotiated: no answer follows
+        fx += CallEffect.Publish(state)
+        if (remoteDescriptionSet && iceUp) {
+            markActive()
+            update { it.copy(phase = CallPhase.Active) }
+            fx += CallEffect.Publish(state)
+        }
         return fx
     }
 
@@ -304,6 +341,32 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
     private fun takeEarly(device: String): List<CallEffect> =
         (earlyRemoteCandidates.remove(device) ?: emptyList<IceCandidate>()).map { CallEffect.AddCandidate(it) }
 
+    /**
+     * Caller, `call.answered` from `device`: every other preview connection closes at once. The answering device's
+     * connection, if it has one, becomes the call's media (its `offer` is then only checked); otherwise it closes too
+     * and the call takes the normal path.
+     */
+    private fun answeredPreviews(device: String): List<CallEffect> {
+        if (previews.isEmpty()) return emptyList()
+        val fx = mutableListOf<CallEffect>()
+        for (d in previews.keys) if (d != device) fx += CallEffect.PreviewClose(d)
+        val mine = previews[device]
+        if (mine != null && mine.answered) {
+            fx += CallEffect.PreviewPromote(device)
+            promoted = true
+            promotedIceUp = mine.iceUp
+            remoteDescriptionSet = true
+            answerSent = true
+            pinnedFingerprint = mine.fingerprint
+            negotiatedSend = mine.send
+            pendingLocalCandidates.clear()   // gathered by the connection that was not used
+        } else if (mine != null) {
+            fx += CallEffect.PreviewClose(device)
+        }
+        previews.clear()
+        return fx
+    }
+
     private fun server(e: CallServerEvent): List<CallEffect> = when (e) {
         is CallServerEvent.Answered -> {
             if (outgoing && e.callID == callID && isLive && answeringDevice == null) {
@@ -311,8 +374,10 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
                 setupSince = clock.nowMs()
                 // Keep only the answering device's buffered candidates.
                 earlyRemoteCandidates.keys.retainAll(setOf(e.deviceID))
+                answeredPreviews(e.deviceID)
+            } else {
+                emptyList()
             }
-            emptyList()
         }
         is CallServerEvent.Ended ->
             if (e.callID == callID && isLive) end(reason(e.reason), notifyServer = false) else emptyList()
@@ -343,14 +408,84 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
                 p.ceiling?.let { setPeerCeiling(it) }
                 syncMedia() + CallEffect.Publish(state) + renegotiationIfNeeded()
             }
+            Kind.previewOffer -> remotePreviewOffer(p, device)
+            Kind.previewAnswer -> remotePreviewAnswer(p, device)
+            Kind.previewStop -> remotePreviewStop(device)
             Kind.ring -> emptyList()
         }
     }
 
+    /** Caller: a ringing callee device offers a preview connection (its ringing acknowledgement). */
+    private fun remotePreviewOffer(p: CallSignalPayload, device: String): List<CallEffect> {
+        if (!outgoing || !ringPreview || answeringDevice != null || state?.phase != CallPhase.Ringing) return emptyList()
+        if (device.isEmpty() || device in previews || !previewDevicesSeen.add(device)) return emptyList()   // a second offer is ignored
+        if (previews.size >= MAX_PREVIEW_DEVICES) return emptyList()
+        val sdp = p.sdp
+        if (sdp == null || !Fingerprint.isValid(sdp, p.dtlsFingerprint)) return end(CallEndReason.Failed, notifyServer = true)
+        val send = AudioProfile.forMode(currentMode())
+        previews[device] = Preview(Fingerprint.normalise(p.dtlsFingerprint), send)
+        return listOf(CallEffect.PreviewAccept(device, sdp, send, AudioProfile.forMode(ownCeiling)))
+    }
+
+    /** Caller: the engine made the answer for [device]'s preview offer. Sends it, then the device's early candidates, then video. */
+    private fun localPreviewAnswer(device: String, sdp: String): List<CallEffect> {
+        val preview = previews[device] ?: return emptyList()
+        if (!isLive || answeringDevice != null || preview.answered) return emptyList()
+        val fingerprint = Fingerprint.local(sdp)
+        if (fingerprint == null) {   // a preview that cannot be answered is dropped; the call goes on
+            previews.remove(device)
+            return listOf(CallEffect.PreviewClose(device))
+        }
+        preview.answered = true
+        val fx = mutableListOf<CallEffect>(
+            CallEffect.SendFrame(
+                CallFrame.SIGNAL,
+                CallSignalPayload(Kind.previewAnswer, callID, sdp = sdp, dtlsFingerprint = fingerprint, ceiling = ownCeiling, toDeviceID = device),
+            ),
+        )
+        (earlyRemoteCandidates.remove(device) ?: emptyList<IceCandidate>()).forEach { fx += CallEffect.PreviewAddCandidate(device, it) }
+        fx += CallEffect.PreviewVideo(device, true)
+        return fx
+    }
+
+    /**
+     * Callee: the caller's answer to our `previewOffer`. Only one addressed to this device counts. It is applied
+     * like an `answer` and remote audio stays closed until the user answers. Also valid when the user already answered.
+     */
+    private fun remotePreviewAnswer(p: CallSignalPayload, device: String): List<CallEffect> {
+        val bound = answeringDevice
+        if (outgoing || !previewSent || remoteDescriptionSet || bound == null || (device != bound && bound.isNotEmpty())) return emptyList()
+        if (context.deviceID.isEmpty() || p.toDeviceID != context.deviceID) return emptyList()
+        val sdp = p.sdp
+        if (sdp == null || !Fingerprint.isValid(sdp, p.dtlsFingerprint)) return end(CallEndReason.Failed, notifyServer = true)
+        answeringDevice = device
+        p.ceiling?.let { setPeerCeiling(it) }
+        remoteDescriptionSet = true
+        pinnedFingerprint = Fingerprint.normalise(p.dtlsFingerprint)
+        val send = AudioProfile.forMode(currentMode())
+        negotiatedSend = send
+        val fx = mutableListOf<CallEffect>(CallEffect.AcceptAnswer(sdp, send))
+        fx += takeEarly(device)
+        if (answerRequested) fx += syncMedia()
+        if (!previewStopped && !answerRequested) update { it.copy(isPreviewing = true) }
+        fx += CallEffect.Publish(state)
+        return fx
+    }
+
+    /** Caller: the callee device can no longer show the preview; its video stops. */
+    private fun remotePreviewStop(device: String): List<CallEffect> {
+        if (!outgoing || answeringDevice != null || previews[device]?.answered != true) return emptyList()
+        return listOf(CallEffect.PreviewVideo(device, false))
+    }
+
     private fun remoteCandidate(p: CallSignalPayload, device: String): List<CallEffect> {
         val c = p.candidate ?: return emptyList()
+        // Early video: a caller candidate for another callee device is not ours.
+        if (!outgoing && p.toDeviceID != null && p.toDeviceID != context.deviceID) return emptyList()
         val answering = answeringDevice
         if (answering == null) {
+            val preview = previews[device]
+            if (preview?.answered == true) return listOf(CallEffect.PreviewAddCandidate(device, c))   // its own connection, at once
             bufferEarly(c, device)   // before call.answered: per device, capped
             return emptyList()
         }
@@ -363,6 +498,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
     /** Caller: the answering callee device's offer. */
     private fun remoteOffer(p: CallSignalPayload, device: String): List<CallEffect> {
         val answering = answeringDevice
+        if (outgoing && answering != null && device == answering && promoted) return promotedOffer(p)
         if (!outgoing || answering == null || remoteDescriptionSet || device != answering) return emptyList()
         val sdp = p.sdp
         if (sdp == null || !Fingerprint.isValid(sdp, p.dtlsFingerprint)) return end(CallEndReason.Failed, notifyServer = true)
@@ -371,11 +507,35 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         pinnedFingerprint = Fingerprint.normalise(p.dtlsFingerprint)
         val send = AudioProfile.forMode(currentMode())
         negotiatedSend = send
-        val fx = mutableListOf<CallEffect>(CallEffect.AcceptOffer(sdp, send, AudioProfile.forMode(ownCeiling)))
+        val fx = mutableListOf<CallEffect>(CallEffect.AcceptOffer(sdp, send, AudioProfile.forMode(ownCeiling)), CallEffect.OpenAudio)
         fx += takeEarly(answering)
         update { it.copy(phase = CallPhase.Connecting) }
         fx += syncMedia()   // the peer's ceiling may be lower than ours: clamp video now
         fx += CallEffect.Publish(state)
+        return fx
+    }
+
+    /**
+     * Caller: the answering device's `offer` when its preview connection was promoted. The SDP must carry the
+     * fingerprint pinned at its `previewOffer`; nothing is applied, because the connection already is negotiated.
+     */
+    private fun promotedOffer(p: CallSignalPayload): List<CallEffect> {
+        if (promotedOfferChecked) return emptyList()
+        val sdp = p.sdp
+        if (sdp == null || !Fingerprint.isValid(sdp, p.dtlsFingerprint, pinnedFingerprint, requirePin = true)) {
+            return end(CallEndReason.Failed, notifyServer = true)
+        }
+        promotedOfferChecked = true
+        p.ceiling?.let { setPeerCeiling(it) }
+        val fx = mutableListOf<CallEffect>(CallEffect.OpenAudio)
+        update { it.copy(phase = CallPhase.Connecting) }
+        fx += syncMedia()
+        fx += CallEffect.Publish(state)
+        if (promotedIceUp) {   // the preview already connected: no new ICE event will say so
+            markActive()
+            update { it.copy(phase = CallPhase.Active) }
+            fx += CallEffect.Publish(state)
+        }
         return fx
     }
 
@@ -489,7 +649,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
             // Callee: our prewarmed offer. It goes out only once the user answers.
             if (!isLive || localOfferSDP != null) return emptyList()
             localOfferSDP = sdp
-            return if (answerRequested) sendAnswer(sdp) + CallEffect.Publish(state) else emptyList()
+            return if (answerRequested) sendAnswer(sdp) + CallEffect.Publish(state) else previewOffer()
         }
         // After the answer, either side: an offer we asked for (ICE restart or mode change).
         if (!isLive || !answerSent || !renegotiateOutstanding) return emptyList()
@@ -505,8 +665,10 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
     private fun media(e: MediaEvent): List<CallEffect> {
         if (!isLive) return emptyList()
         return when (e) {
+            is MediaEvent.PreviewCandidate -> previewCandidate(e)
+            is MediaEvent.PreviewIce -> previewIce(e)
             is MediaEvent.LocalCandidate -> {
-                if (answerSent) return listOf(candidateFrame(e.candidate))
+                if (answerSent || previewSent) return listOf(candidateFrame(e.candidate))
                 if (pendingLocalCandidates.size < MAX_PENDING_LOCAL_CANDIDATES) pendingLocalCandidates += e.candidate
                 emptyList()
             }
@@ -515,6 +677,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
                 val fx = reconnectActions(reconnect.ice(e.state, clock.nowMs())).toMutableList()
                 val phase = state?.phase
                 val up = e.state == IceState.Connected || e.state == IceState.Completed
+                if (!outgoing) iceUp = up
                 if (isLive && up && (phase == CallPhase.Connecting || phase == CallPhase.Ringing)) {
                     markActive()
                     update { it.copy(phase = CallPhase.Active) }
@@ -523,6 +686,22 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
                 fx
             }
         }
+    }
+
+    /** A candidate of a caller's preview connection goes to its device only, until `call.answered`. */
+    private fun previewCandidate(e: MediaEvent.PreviewCandidate): List<CallEffect> {
+        if (promoted && e.device == answeringDevice) return media(MediaEvent.LocalCandidate(e.candidate))   // events queued before the swap
+        if (previews[e.device]?.answered != true || answeringDevice != null) return emptyList()
+        return listOf(
+            CallEffect.SendFrame(CallFrame.SIGNAL, CallSignalPayload(Kind.candidate, callID, candidate = e.candidate, toDeviceID = e.device)),
+        )
+    }
+
+    private fun previewIce(e: MediaEvent.PreviewIce): List<CallEffect> {
+        if (promoted && e.device == answeringDevice) return media(MediaEvent.IceStateChanged(e.state))
+        val preview = previews[e.device] ?: return emptyList()
+        preview.iceUp = e.state == IceState.Connected || e.state == IceState.Completed
+        return emptyList()
     }
 
     private fun reconnectActions(actions: List<ReconnectAction>): List<CallEffect> {
@@ -674,7 +853,37 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         context = c
         if (!isLive) return emptyList()
         update { it.copy(network = c.network) }
-        return ceilingChanged(before)
+        return ceilingChanged(before) + previewTransitions()
+    }
+
+    /** Callee: the ring said a preview may stream, and this device may show it right now. */
+    private fun previewAllowed() =
+        !outgoing && ringPreview && state?.isVideoCall == true && context.settings.showVideoBeforeAnswering &&
+            context.isContact && context.canShowPreview
+
+    /** The ringing acknowledgement: our prewarmed offer as `previewOffer`, then the candidates gathered so far. */
+    private fun previewOffer(): List<CallEffect> {
+        val sdp = localOfferSDP ?: return emptyList()
+        if (previewSent || previewStopped || answerRequested || state?.phase != CallPhase.Incoming || !previewAllowed()) return emptyList()
+        val fingerprint = Fingerprint.local(sdp) ?: return emptyList()
+        previewSent = true
+        return listOf<CallEffect>(
+            CallEffect.SendFrame(
+                CallFrame.SIGNAL,
+                CallSignalPayload(Kind.previewOffer, callID, sdp = sdp, dtlsFingerprint = fingerprint, ceiling = ownCeiling),
+            ),
+        ) + flushLocalCandidates()
+    }
+
+    /** Callee, still ringing: send `previewOffer` when the device becomes able to show video, `previewStop` when it no longer is. */
+    private fun previewTransitions(): List<CallEffect> {
+        if (outgoing || answerRequested || state?.phase != CallPhase.Incoming) return emptyList()
+        if (previewSent && !previewStopped && !previewAllowed()) {
+            previewStopped = true
+            update { it.copy(isPreviewing = false) }
+            return listOf(CallEffect.SendFrame(CallFrame.SIGNAL, CallSignalPayload(Kind.previewStop, callID)), CallEffect.Publish(state))
+        }
+        return previewOffer()
     }
 
     /** Own setting may have moved: re-clamp the adaptor, tell the media layer, tell the peer, renegotiate if needed. */
@@ -762,6 +971,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
             it.copy(
                 phase = CallPhase.Ended(reason),
                 banner = if (reason != CallEndReason.ConnectionLost) null else it.banner,
+                isPreviewing = false,
                 elapsed = if (wasActive) duration else it.elapsed,
             )
         }
@@ -781,6 +991,8 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         renegotiateOutstanding = false
         val fx = mutableListOf<CallEffect>()
         if (notifyServer) fx += CallEffect.SendFrame(CallFrame.HANGUP)
+        previews.keys.forEach { fx += CallEffect.PreviewClose(it) }   // every preview connection closes with the call
+        previews.clear()
         fx += CallEffect.End(reason)
         if (reason != CallEndReason.AnsweredElsewhere) fx += CallEffect.RecordHistory(summary, outgoing)
         fx += CallEffect.Publish(state)

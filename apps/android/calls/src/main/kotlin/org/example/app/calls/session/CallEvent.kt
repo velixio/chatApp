@@ -25,6 +25,10 @@ data class CallContext(
     val network: NetworkType,
     /** False for message-request senders and unknown contacts, so relay privacy treats them as strangers. */
     val isContact: Boolean,
+    /** Early video, callee: this device can show the caller's video now (the incoming-call screen is up, unlocked, screen on). */
+    val canShowPreview: Boolean = false,
+    /** This device's ID, to tell which `previewAnswer` and caller candidate are for it. */
+    val deviceID: String = "",
 )
 
 /** Call frames from the server (server design §7.3). `payload` is the sealed MLS message. */
@@ -56,6 +60,10 @@ sealed interface MediaEvent {
     data class LocalCandidate(val candidate: IceCandidate) : MediaEvent
     data class IceStateChanged(val state: IceState) : MediaEvent
     data class RemoteVideo(val on: Boolean) : MediaEvent
+
+    /** Early video, caller: a candidate gathered for the preview connection of callee device `device`. */
+    data class PreviewCandidate(val device: String, val candidate: IceCandidate) : MediaEvent
+    data class PreviewIce(val device: String, val state: IceState) : MediaEvent
 }
 
 /** Inputs of [CallMachine]. Mirrors the iPhone's `CallInput`. */
@@ -83,6 +91,9 @@ sealed interface CallEvent {
     data class Media(val event: MediaEvent) : CallEvent
     data class LocalOffer(val sdp: String) : CallEvent
     data class LocalAnswer(val sdp: String) : CallEvent
+
+    /** Early video, caller: the answer the engine made for callee device `device`'s [CallEffect.PreviewAccept]. */
+    data class LocalPreviewAnswer(val device: String, val sdp: String) : CallEvent
     data class Stats(val stats: MediaStats) : CallEvent
     data object PathChanged : CallEvent
 
