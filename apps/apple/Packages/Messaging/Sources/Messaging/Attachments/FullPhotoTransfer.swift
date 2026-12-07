@@ -20,7 +20,7 @@ enum FullPhotoTransfer {
         directory.appendingPathComponent("full-\(UUID().uuidString.lowercased()).\(ext)")
     }
 
-    /// Encrypts and uploads `jpeg` (a JPEG of at most 2,000,000 bytes) and returns what a viewer needs to fetch it.
+    /// Encrypts and uploads `jpeg` (a JPEG of at most 1,000,000 bytes) and returns what a viewer needs to fetch it.
     static func upload(_ jpeg: Data, deps: MessagingDeps) async throws -> FullPhotoRef {
         guard let size = JPEGFrame.size(of: jpeg), size.width >= 1, size.height >= 1 else { throw Failure.notAPhoto }
         guard jpeg.count <= FullPhotoSizing.maxBytes else { throw Failure.tooBig }

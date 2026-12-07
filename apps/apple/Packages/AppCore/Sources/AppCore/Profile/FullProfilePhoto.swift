@@ -18,8 +18,8 @@ public struct FullPhotoRef: Codable, Sendable, Equatable {
         self.id = id; self.key = key; self.sha256 = sha256; self.size = size; self.w = w; self.h = h
     }
 
-    /// Ciphertext limit: the photo's 2 MB plus the per-chunk tags.
-    public static let maxCipherBytes = FullPhotoSizing.maxBytes + 4_096
+    /// Ciphertext limit: the photo's 1,000,000 bytes plus a 16-byte tag per 65,536-byte chunk (1,000,256).
+    public static let maxCipherBytes = FullPhotoSizing.maxBytes + 16 * ((FullPhotoSizing.maxBytes + 65_535) / 65_536)
     public static let maxSide = 4_096
 
     /// An ID that is safe as a path part (1 to 128 letters, digits, `_` or `-`), a 32-byte key, a 64-digit lower-case
@@ -51,10 +51,10 @@ public struct FullPhotoRef: Codable, Sendable, Equatable {
     public static func hex(_ digest: Data) -> String { digest.map { String(format: "%02x", $0) }.joined() }
 }
 
-/// How the full-size copy of the own photo is made: longest side 1,600 px, JPEG quality 0.85, at most 2,000,000 bytes.
+/// How the full-size copy of the own photo is made: longest side 1,600 px, JPEG quality 0.85, at most 1,000,000 bytes.
 /// Quality goes down first (steps of 0.1 to 0.45), then the picture gets smaller and starts again at a middle quality.
 public enum FullPhotoSizing {
-    public static let maxBytes = 2_000_000
+    public static let maxBytes = 1_000_000
     public static let first = ProfilePhotoSizing.Attempt(side: 1_600, quality: 0.85)
     static let qualitySteps: [Double] = [0.85, 0.75, 0.65, 0.55, 0.45]
     static let sides: [Int] = [1_600, 1_280, 1_024, 800]

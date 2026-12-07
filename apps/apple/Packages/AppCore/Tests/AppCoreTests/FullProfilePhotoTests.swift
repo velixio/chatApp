@@ -32,7 +32,7 @@ import Testing
     }
 
     @Test func acceptsWithinTwoMegabytes() {
-        #expect(FullPhotoSizing.decision(after: FullPhotoSizing.first, bytes: 2_000_000) == .accept)
+        #expect(FullPhotoSizing.decision(after: FullPhotoSizing.first, bytes: 1_000_000) == .accept)
         #expect(FullPhotoSizing.decision(after: FullPhotoSizing.first, bytes: 0) == .giveUp)
     }
 
@@ -170,4 +170,11 @@ private final class TickClock: @unchecked Sendable {
     }
 
     @Test func cacheFolderIsNextToChatMedia() { #expect(FullPhotoCache.folderName == "full-profile") }
+}
+
+@Suite struct FullPhotoOneMegabyteTests {
+    @Test func capIsOneMegabyteWithExactCipherOverhead() {
+        #expect(FullPhotoSizing.maxBytes == 1_000_000)
+        #expect(FullPhotoRef.maxCipherBytes == 1_000_256)   // 16 chunks of 65,536 bytes, 16-byte tag each
+    }
 }

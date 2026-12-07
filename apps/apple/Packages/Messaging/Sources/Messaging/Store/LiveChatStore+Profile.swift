@@ -59,7 +59,7 @@ extension LiveChatStore {
         return FullPhotoSource(account: accountID, ver: stored.ver, ref: stored.full)
     }
 
-    /// Downloads, checks (size, SHA-256, decryption, a JPEG of at most 2 MB) and returns the full-size photo.
+    /// Downloads, checks (size, SHA-256, decryption, a JPEG of at most 1 MB) and returns the full-size photo.
     public func downloadFullPhoto(_ ref: FullPhotoRef) async -> Data? {
         try? await FullPhotoTransfer.download(ref, deps: deps)
     }
