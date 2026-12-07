@@ -19,13 +19,15 @@ import (
 )
 
 const (
-	maxBody       = 512 << 10
-	maxSamples    = 200
-	maxMetricKit  = 20
-	maxMKEntry    = 128 << 10
-	maxStringLen  = 64
-	retention     = 30 * 24 * time.Hour
-	maxFutureSkew = 24 * time.Hour
+	maxBody        = 512 << 10
+	maxSamples     = 200
+	maxCallBytes   = int64(1e13) // 10 TB, far above any call
+	maxCallSeconds = int64(1e7)  // about 115 days
+	maxMetricKit   = 20
+	maxMKEntry     = 128 << 10
+	maxStringLen   = 64
+	retention      = 30 * 24 * time.Hour
+	maxFutureSkew  = 24 * time.Hour
 )
 
 // Module is the diagnostics module.
@@ -194,6 +196,9 @@ func parseSample(raw json.RawMessage, now time.Time) (row, error) {
 		BatteryTempC *float64 `json:"battery_temp_c"`
 		CPUMs        *float64 `json:"cpu_ms"`
 		MemMB        *float64 `json:"mem_mb"`
+		CallSent     *int64   `json:"call_bytes_sent"`
+		CallReceived *int64   `json:"call_bytes_received"`
+		CallSeconds  *int64   `json:"call_seconds"`
 	}
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return row{}, bad("a sample has a field of the wrong type")
@@ -221,12 +226,28 @@ func parseSample(raw json.RawMessage, now time.Time) (row, error) {
 		return row{}, bad("cpu_ms is out of range")
 	case !inRange(*s.MemMB, 0, 1e6):
 		return row{}, bad("mem_mb is out of range")
+	case s.CallSent != nil && (*s.CallSent < 0 || *s.CallSent > maxCallBytes):
+		return row{}, bad("call_bytes_sent is out of range")
+	case s.CallReceived != nil && (*s.CallReceived < 0 || *s.CallReceived > maxCallBytes):
+		return row{}, bad("call_bytes_received is out of range")
+	case s.CallSeconds != nil && (*s.CallSeconds < 0 || *s.CallSeconds > maxCallSeconds):
+		return row{}, bad("call_seconds is out of range")
 	}
-	data, err := json.Marshal(map[string]any{
+	out := map[string]any{
 		"at": at.UTC().Format(time.RFC3339), "event": *s.Event, "activity": *s.Activity, "thermal": *s.Thermal,
 		"battery_pct": s.BatteryPct, "charging": s.Charging, "low_power": *s.LowPower,
 		"battery_temp_c": s.BatteryTempC, "cpu_ms": *s.CPUMs, "mem_mb": *s.MemMB,
-	})
+	}
+	if s.CallSent != nil {
+		out["call_bytes_sent"] = *s.CallSent
+	}
+	if s.CallReceived != nil {
+		out["call_bytes_received"] = *s.CallReceived
+	}
+	if s.CallSeconds != nil {
+		out["call_seconds"] = *s.CallSeconds
+	}
+	data, err := json.Marshal(out)
 	if err != nil {
 		return row{}, err
 	}

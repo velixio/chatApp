@@ -101,6 +101,9 @@ final class AppModel {
     private var findByEmailChanged = false
     /// Newest stats of the running call, for the call info sheet.
     private(set) var callStats: MediaStats?
+    /// What the call is sending and receiving now, from the change in `callStats`.
+    private(set) var callRate: DataRate = .zero
+    @ObservationIgnored private var rateTracker = DataRateTracker()
     #if os(iOS)
     @ObservationIgnored private var callKit: CallKitController?
     @ObservationIgnored private var voipCenter: VoIPPushCenter?
@@ -980,11 +983,11 @@ final class AppModel {
                                     deviceID: sessions?.current?.deviceID ?? "")
         engine.onPreview = { [weak self] on in self?.incomingPreview = on }
         engine.onChange = { [weak self] state in self?.callStateChanged(state) }
-        engine.onStats = { [weak self] stats in self?.callStats = stats }
-        engine.onMetrics = { [weak self] event, video in
+        engine.onStats = { [weak self] stats in self?.callStatsChanged(stats) }
+        engine.onMetrics = { [weak self] event, video, totals in
             switch event {
             case .start: self?.metrics()?.call(.start, video: video)
-            case .end: self?.metrics()?.call(.end, video: video)
+            case .end: self?.metrics()?.call(.end, video: video, totals: totals)
             case .video: self?.metrics()?.callVideoChanged(video)
             }
         }
@@ -1162,6 +1165,24 @@ final class AppModel {
                 callsOff: { [weak self] in self?.callsOffAlert = true },
                 suspended: { [weak self] in self?.callsSuspendedAlert = true })
         }
+    }
+
+    private func callStatsChanged(_ stats: MediaStats?) {
+        callStats = stats
+        guard let stats else {
+            rateTracker.reset()
+            callRate = .zero
+            return
+        }
+        callRate = rateTracker.ingest(stats, at: Date())
+        metrics()?.callTotalsChanged(MetricCallTotals(
+            bytesSent: stats.wireBytesSent, bytesReceived: stats.wireBytesReceived, seconds: Int(activeCall?.elapsed ?? 0)))
+    }
+
+    /// The live rates the call info sheet shows: steady sample numbers in `-sampleData` mode.
+    var callInfoRate: DataRate {
+        if callStats != nil { return callRate }
+        return isSampleData ? DataRate(sendingBytesPerSecond: 4_800, receivingBytesPerSecond: 5_200) : .zero
     }
 
     /// What the call info sheet shows: live numbers, or steady sample numbers in `-sampleData` mode.

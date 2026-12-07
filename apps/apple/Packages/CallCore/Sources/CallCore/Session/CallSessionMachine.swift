@@ -545,7 +545,7 @@ public struct CallSessionMachine: Sendable {
             $0.quality = out.quality
             $0.isVideoOn = out.video != nil
             if $0.phase != .reconnecting { $0.banner = out.banner }
-            $0.bytesUsed = s.bytesSent + s.bytesReceived + 28 * (s.packetsSent + s.packetsReceived)
+            $0.bytesUsed = s.wireBytesSent + s.wireBytesReceived
         }
         var fx = syncMedia()
         fx.append(.publish(state))

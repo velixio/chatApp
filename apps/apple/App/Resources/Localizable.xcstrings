@@ -3767,6 +3767,28 @@
         }
       }
     },
+    "Receiving now" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Receiving now"
+          }
+        }
+      }
+    },
+    "Sending now" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending now"
+          }
+        }
+      }
+    },
     "Sound lost" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -85,22 +85,67 @@ func TestValidUploadStoresAndDropsUnknownFields(t *testing.T) {
 	}
 }
 
+func TestCallFieldsStoredWhenPresent(t *testing.T) {
+	e := newEnv(t)
+	s := e.sample(e.d.Now())
+	s["event"] = "call_end"
+	s["call_bytes_sent"] = 1200000
+	s["call_bytes_received"] = 3400000
+	s["call_seconds"] = 61
+	plain := e.sample(e.d.Now())
+	if r := e.c.Do(&e.dev, "POST", "/v1/diagnostics/device", e.body(s, plain)); r.Status != 204 {
+		t.Fatalf("status: %s", r)
+	}
+	rows, err := e.d.DB.Query(context.Background(), `select data from device_metrics where kind='sample' order by at, data::text`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	withCall, without := 0, 0
+	for rows.Next() {
+		var data []byte
+		_ = rows.Scan(&data)
+		var got map[string]any
+		_ = json.Unmarshal(data, &got)
+		if got["event"] == "call_end" {
+			if got["call_bytes_sent"] != float64(1200000) || got["call_bytes_received"] != float64(3400000) || got["call_seconds"] != float64(61) {
+				t.Fatalf("stored %v", got)
+			}
+			withCall++
+		} else {
+			for _, k := range []string{"call_bytes_sent", "call_bytes_received", "call_seconds"} {
+				if _, ok := got[k]; ok {
+					t.Fatalf("%s stored on a sample without it", k)
+				}
+			}
+			without++
+		}
+	}
+	if withCall != 1 || without != 1 {
+		t.Fatalf("rows with=%d without=%d", withCall, without)
+	}
+}
+
 func TestInvalidRejected(t *testing.T) {
 	e := newEnv(t)
 	now := e.d.Now()
 	cases := map[string]func(b map[string]any, s map[string]any){
-		"bad event":    func(b, s map[string]any) { s["event"] = "nope" },
-		"bad activity": func(b, s map[string]any) { s["activity"] = "x" },
-		"thermal 4":    func(b, s map[string]any) { s["thermal"] = 4 },
-		"battery 101":  func(b, s map[string]any) { s["battery_pct"] = 101 },
-		"bad time":     func(b, s map[string]any) { s["at"] = "yesterday" },
-		"future time":  func(b, s map[string]any) { s["at"] = now.Add(48 * time.Hour).Format(time.RFC3339) },
-		"missing cpu":  func(b, s map[string]any) { delete(s, "cpu_ms") },
-		"neg mem":      func(b, s map[string]any) { s["mem_mb"] = -1 },
-		"charging str": func(b, s map[string]any) { s["charging"] = "yes" },
-		"platform":     func(b, s map[string]any) { b["platform"] = "palm" },
-		"long model":   func(b, s map[string]any) { b["model"] = strings.Repeat("a", 65) },
-		"metrickit":    func(b, s map[string]any) { b["metrickit"] = []any{"str"} },
+		"bad event":       func(b, s map[string]any) { s["event"] = "nope" },
+		"bad activity":    func(b, s map[string]any) { s["activity"] = "x" },
+		"thermal 4":       func(b, s map[string]any) { s["thermal"] = 4 },
+		"battery 101":     func(b, s map[string]any) { s["battery_pct"] = 101 },
+		"bad time":        func(b, s map[string]any) { s["at"] = "yesterday" },
+		"future time":     func(b, s map[string]any) { s["at"] = now.Add(48 * time.Hour).Format(time.RFC3339) },
+		"missing cpu":     func(b, s map[string]any) { delete(s, "cpu_ms") },
+		"neg mem":         func(b, s map[string]any) { s["mem_mb"] = -1 },
+		"neg call bytes":  func(b, s map[string]any) { s["call_bytes_sent"] = -1 },
+		"frac call bytes": func(b, s map[string]any) { s["call_bytes_received"] = 1.5 },
+		"huge call secs":  func(b, s map[string]any) { s["call_seconds"] = 1e12 },
+		"str call secs":   func(b, s map[string]any) { s["call_seconds"] = "9" },
+		"charging str":    func(b, s map[string]any) { s["charging"] = "yes" },
+		"platform":        func(b, s map[string]any) { b["platform"] = "palm" },
+		"long model":      func(b, s map[string]any) { b["model"] = strings.Repeat("a", 65) },
+		"metrickit":       func(b, s map[string]any) { b["metrickit"] = []any{"str"} },
 		"201 samples": func(b, s map[string]any) {
 			ss := []any{}
 			for i := 0; i < 201; i++ {

@@ -25,6 +25,10 @@ public struct MediaStats: Sendable, Equatable {
     public var audioCodec: String?                 // log only
     public var bweCeiling: Double?                 // bps, the estimator ceiling the session set (the estimate cannot pass it)
 
+    /// Bytes on the wire with 28 bytes of packet overhead each: the count "Data used" shows.
+    public var wireBytesSent: Int64 { bytesSent + 28 * packetsSent }
+    public var wireBytesReceived: Int64 { bytesReceived + 28 * packetsReceived }
+
     public init(availableOutgoingBitrate: Double? = nil, roundTripTime: Double? = nil,
                 inboundLossFraction: Double = 0, jitter: Double? = nil,
                 bytesSent: Int64 = 0, bytesReceived: Int64 = 0,
