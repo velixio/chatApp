@@ -273,11 +273,13 @@ func (m *Module) reply(c *conn, typ, id string, data any) {
 	}
 }
 
-// logFrame records one incoming frame: its type and result, never its data.
+// logFrame records one incoming frame: its type and result, never its data. Successes are Debug.
 // Calls log their own detail; call.signal is frequent, so it logs at Debug.
 func (m *Module) logFrame(typ, dev, result string) {
+	// Successful frames are frequent (typing, call signals) and the call module logs call
+	// frames itself, so only failures are logged at Info.
 	lvl := slog.LevelInfo
-	if typ == "call.signal" && result == "ok" {
+	if result == "ok" {
 		lvl = slog.LevelDebug
 	}
 	m.d.Log.Log(context.Background(), lvl, "ws frame", "dev", core.ShortID(dev), "frame", typ, "result", result)
