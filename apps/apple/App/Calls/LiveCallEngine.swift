@@ -7,6 +7,9 @@ import AVFoundation
 import CallKit
 #endif
 
+/// What the call engine tells the device metrics.
+enum CallMetricsEvent { case start, video, end }
+
 /// The real call engine: one `CallRunner` (machine + effects) per call, WebSocket signaling in, ChatStore history out.
 /// All decisions live in CallCore; this class connects them to the app, CallKit (iPhone) and the Mac ringer.
 /// Owner review required (handles call payload sealing and the DTLS fingerprint path).
@@ -37,6 +40,7 @@ final class LiveCallEngine {
     private var showsIncoming: Bool
     private var reportedConnected = false
     private var reportedFailure = false
+    private var reportedMetricsEnd = false
     private var outgoing = false
     /// Bumped by every video-off, so a video-on parked behind the camera prompt does not undo it.
     private var videoAskGeneration = 0
@@ -51,6 +55,9 @@ final class LiveCallEngine {
     var onHistory: (() -> Void)?
     /// An incoming call's preview video started or stopped (the Mac banner grows while it shows).
     var onPreview: ((Bool) -> Void)?
+    /// Device health metrics: the call became active (`start`), its camera changed (`video`) or it ended (`end`).
+    var onMetrics: ((CallMetricsEvent, Bool) -> Void)?
+    private var metricsVideo = false
 
     #if os(iOS)
     let audio = AudioSessionBridge()
@@ -152,6 +159,8 @@ final class LiveCallEngine {
         #endif
         reportedConnected = false
         reportedFailure = false
+        metricsVideo = false
+        reportedMetricsEnd = false
         if lastPreviewing { lastPreviewing = false; onPreview?(false) }
         onStats?(nil)
         return r
@@ -174,9 +183,16 @@ final class LiveCallEngine {
         #endif
         if s.phase == .active, !reportedConnected {
             reportedConnected = true
+            metricsVideo = s.isVideoOn
+            onMetrics?(.start, s.isVideoOn)
             platformConnected(callID: callID)
         }
+        if reportedConnected, !s.isEnded, s.isVideoOn != metricsVideo {
+            metricsVideo = s.isVideoOn
+            onMetrics?(.video, s.isVideoOn)
+        }
         if case .ended(let reason) = s.phase {
+            if reportedConnected, !reportedMetricsEnd { reportedMetricsEnd = true; onMetrics?(.end, metricsVideo) }
             if reason == .failed, !reportedFailure { reportedFailure = true; ReportHub.shared.report(.callSetupFailed) }
             platformEnded(callID: callID, reason: reason)
         }
