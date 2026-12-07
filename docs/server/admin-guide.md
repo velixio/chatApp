@@ -50,6 +50,10 @@ A missing file gives 404. To publish a security contact:
 
 At start the server logs a warning if `security.txt` has expired, expires within 30 days, or has no valid `Expires`. Renew the date before then (RFC 9116 treats an expired file as stale). The privacy and terms pages are drafts that need a lawyer's review before use.
 
+## Download page
+
+`GET /download` shows buttons for iPhone, Android, Mac, Windows and Linux (Windows and Linux say "Coming soon"). The server hosts no files. `APP_TESTFLIGHT_URL` is your public TestFlight link for the iPhone button (unset: "Coming soon", no link). `APP_DOWNLOAD_URL` is the releases page the Mac and Android buttons open (default `https://github.com/drag0n-flyer/myApp/releases`). Both are optional; run `docker compose up -d` after changing them.
+
 ## Reverse proxy
 
 The server speaks plain HTTP on `127.0.0.1:8080`. A reverse proxy terminates TLS. The `/v1/ws` endpoint is a WebSocket, so the proxy must pass the upgrade through. Caddy does this by default:

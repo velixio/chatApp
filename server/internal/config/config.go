@@ -25,6 +25,8 @@ type Config struct {
 	AppleAppIDs                                                                    []string
 	AndroidApps                                                                    []AndroidApp // APP_ANDROID_APPS; empty accepts no Android passkey origins
 	DocsDir                                                                        string       // APP_DOCS_DIR: operator security.txt and legal pages; empty serves none
+	TestFlightURL                                                                  string       // APP_TESTFLIGHT_URL: public TestFlight link on /download; empty shows Coming soon
+	DownloadURL                                                                    string       // APP_DOWNLOAD_URL: releases page linked from /download; empty uses the project releases page
 	TrustProxy                                                                     bool
 	AdminHosts                                                                     []string // APP_ADMIN_HOSTS: extra Host names the admin listener accepts (lowercase)
 	AdminAllowHTTP                                                                 bool     // APP_ADMIN_ALLOW_HTTP: cookies for APP_ADMIN_HOSTS are not Secure (plain HTTP)
@@ -149,6 +151,8 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	}
 	c.AndroidApps = apps
 	c.DocsDir = getenv("APP_DOCS_DIR")
+	c.TestFlightURL = getenv("APP_TESTFLIGHT_URL")
+	c.DownloadURL = getenv("APP_DOWNLOAD_URL")
 	if v := getenv("APP_TRUST_PROXY"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
