@@ -37,10 +37,14 @@ extension AppModel {
     func fullPhotoAccess(for accountID: String) -> FullPhotoAccess? {
         _ = revision
         guard let cache = Self.fullPhotoCache, let source = chatStore.fullPhotoSource(for: accountID) else { return nil }
-        let store = chatStore
-        return FullPhotoAccess(source: source, loader: FullPhotoLoader(cache: cache, fetch: { ref in
-            await store.downloadFullPhoto(ref)
+        return FullPhotoAccess(source: source, loader: FullPhotoLoader(cache: cache, fetch: { [weak self] ref in
+            await self?.downloadFullPhoto(ref)
         }))
+    }
+
+    /// Downloads one full-size photo through the store, on the main actor where the store lives.
+    func downloadFullPhoto(_ ref: FullPhotoRef) async -> Data? {
+        await chatStore.downloadFullPhoto(ref)
     }
 }
 
