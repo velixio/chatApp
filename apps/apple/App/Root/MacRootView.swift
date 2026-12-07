@@ -1,3 +1,4 @@
+import CallMedia
 import CallCore
 import AppCore
 import SwiftUI
@@ -172,8 +173,13 @@ struct MacRootView: View {
         .overlay(alignment: .topTrailing) {
             if let caller = model.incomingCaller {
                 IncomingCallBanner(name: caller.displayName, colorKey: caller.id,
+                                   previewSession: CallVideo.shared.session,
+                                   previewVideoOn: model.incomingPreview && CallVideo.shared.remoteVideoOn,
                                    accept: { model.macRinger?.answerFromBanner() },
                                    decline: { model.macRinger?.declineFromBanner() })
+                    // Early video: the caller's picture may be shown only while this card is up.
+                    .onAppear { model.setPreviewSurface(visible: true) }
+                    .onDisappear { model.setPreviewSurface(visible: false) }
                     // Below the window's top bar, so the card never covers the chat header or its buttons.
                     .padding(.top, 64)
                     .padding(.trailing, 20)
@@ -477,15 +483,21 @@ private struct MacRail: View {
 private struct IncomingCallBanner: View {
     let name: String
     let colorKey: String?
+    /// Early video: the call's media session, and whether the caller's picture is arriving. Without a picture the card
+    /// is the small one it always was.
+    var previewSession: WebRTCMediaSession?
+    var previewVideoOn = false
     let accept: () -> Void
     let decline: () -> Void
 
     var body: some View {
+        let card = RoundedRectangle(cornerRadius: 24)
         VStack(spacing: 16) {
-            Avatar(name: name, colorKey: colorKey, size: 72)
+            if previewVideoOn { Spacer(minLength: 0) } else { Avatar(name: name, colorKey: colorKey, size: 72) }
             VStack(spacing: 2) {
                 Text(name).font(.title3.weight(.semibold)).lineLimit(1)
-                Text("Incoming call").font(.subheadline).foregroundStyle(.secondary)
+                Text("Incoming call").font(.subheadline)
+                    .foregroundStyle(previewVideoOn ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.secondary))
             }
             HStack(spacing: 40) {
                 IncomingCallButton(title: "Decline", symbol: "phone.down.fill", tint: .red,
@@ -496,8 +508,14 @@ private struct IncomingCallBanner: View {
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 22)
-        .frame(width: 264)
-        .glassBackground(in: RoundedRectangle(cornerRadius: 24))
+        .foregroundStyle(previewVideoOn ? Color.white : Color.primary)
+        .frame(width: previewVideoOn ? 340 : 264, height: previewVideoOn ? 440 : nil)
+        .background {
+            if previewVideoOn {
+                IncomingPreviewBackdrop(session: previewSession).clipShape(card)
+            }
+        }
+        .glassBackground(in: card)
         .shadow(color: .black.opacity(0.25), radius: 18, y: 6)
     }
 }

@@ -179,6 +179,11 @@ final class AppModel {
     var pendingInvite: InviteLink?
     /// Mac only: a contact who is ringing (macOS has no CallKit).
     var incomingCaller: Contact?
+    /// An incoming video call's picture is arriving before the user answers (early video).
+    var incomingPreview = false
+    /// Early video: whether the incoming screen (iPhone) or banner (Mac) is on screen and the app is active and unlocked.
+    @ObservationIgnored private var sceneActive = false
+    @ObservationIgnored private var previewSurfaceVisible = false
     #if os(macOS)
     @ObservationIgnored private(set) var macRinger: MacRinger?
     /// "Update available" on the Mac; asks this server only (see `MacUpdater`).
@@ -787,6 +792,8 @@ final class AppModel {
     /// iPhone: the socket runs only while the app is active. Mac: whenever the app runs.
     func scenePhaseChanged(_ phase: ScenePhase) {
         peopleScenePhase(phase)
+        sceneActive = phase == .active
+        pushPreviewAvailability()
         #if os(iOS)
         switch phase {
         case .active:
@@ -806,6 +813,17 @@ final class AppModel {
         default: break
         }
         #endif
+    }
+
+    /// The incoming call screen or banner appeared or went away.
+    func setPreviewSurface(visible: Bool) {
+        previewSurfaceVisible = visible
+        pushPreviewAvailability()
+    }
+
+    /// Early video: the caller's video is shown only while the app is active, unlocked and the incoming surface is up.
+    private func pushPreviewAvailability() {
+        liveCalls?.setPreviewAvailable(sceneActive && previewSurfaceVisible && !lock.isLocked)
     }
 
     /// Swaps the sample store for the real one when this device is signed in and the messaging stack could be
@@ -912,7 +930,9 @@ final class AppModel {
             isConnected: { [weak self] in await self?.connectionState == .connected },
             connect: { [weak self] in if let self { await self.startLive() } }))
         let engine = LiveCallEngine(chat: chatStore, signaling: gated, sealer: callSealer,
-                                    server: server, settings: settings, network: network)
+                                    server: server, settings: settings, network: network,
+                                    deviceID: sessions?.current?.deviceID ?? "")
+        engine.onPreview = { [weak self] on in self?.incomingPreview = on }
         engine.onChange = { [weak self] state in self?.callStateChanged(state) }
         engine.onStats = { [weak self] stats in self?.callStats = stats }
         engine.onHistory = { [weak self] in self?.revision += 1 }
