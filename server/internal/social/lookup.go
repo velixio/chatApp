@@ -20,12 +20,51 @@ func accountKey(r *http.Request) string { return httpx.PrincipalFrom(r.Context()
 
 func (m *Module) lookupRoutes(r *httpx.Router) {
 	r.Authed("GET /v1/users/{username}", httpx.Limited(m.lookups, accountKey, m.lookupUser))
+	r.Authed("GET /v1/accounts/{accountID}/profile", httpx.Limited(m.profiles, accountKey, m.accountProfile))
 	r.Authed("POST /v1/discover/email", httpx.Limited(m.discovers, accountKey, m.discoverEmail))
 	r.Authed("PATCH /v1/me/settings", m.patchSettings)
 }
 
 func (m *Module) lookupUser(w http.ResponseWriter, r *http.Request) error {
 	return m.respond(w, r, "username = $1", r.PathValue("username"))
+}
+
+// accountProfile returns the caller's own profile, or that of an account that
+// has itself sent something into a conversation the caller belongs to. Being
+// added to a conversation is not enough, since anyone can create one with any
+// account ID. The sender signal is client_messages (kept 7 days), pending
+// inbox rows and escrow. Every other case, including a
+// malformed ID and a block in either direction, is the same not_found as an
+// unknown account, so the endpoint cannot probe for accounts.
+func (m *Module) accountProfile(w http.ResponseWriter, r *http.Request) error {
+	id := r.PathValue("accountID")
+	if !validUUID(id) {
+		return httpx.Err("not_found", "no such user")
+	}
+	var u userInfo
+	err := m.d.DB.QueryRow(r.Context(),
+		`select a.id, a.username, a.display_name from accounts a
+		 where a.id = $2
+		   and (a.id = $1 or (
+		     exists (select 1 from conversation_accounts x
+		             where x.account_id = $1 and (
+		               exists (select 1 from client_messages c join devices d on d.id = c.device_id
+		                       where c.conversation_id = x.conversation_id and d.account_id = $2)
+		               or exists (select 1 from inbox i
+		                       where i.conversation_id = x.conversation_id and i.sender_account = $2)
+		               or exists (select 1 from escrow e
+		                       where e.conversation_id = x.conversation_id and e.sender_account = $2)))
+		     and not exists (select 1 from blocks b
+		             where (b.blocker = $1 and b.blocked = $2) or (b.blocker = $2 and b.blocked = $1))))`,
+		accountKey(r), id).Scan(&u.AccountID, &u.Username, &u.DisplayName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpx.Err("not_found", "no such user")
+	}
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, u)
+	return nil
 }
 
 func (m *Module) discoverEmail(w http.ResponseWriter, r *http.Request) error {
