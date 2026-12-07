@@ -1,6 +1,10 @@
 package serverinfo
 
-import "testing"
+import (
+	"os"
+	"regexp"
+	"testing"
+)
 
 func TestVersionParses(t *testing.T) {
 	// Not pinned to a number: the VERSION file is bumped with each release.
@@ -33,5 +37,21 @@ func TestIsNewer(t *testing.T) {
 		if got := IsNewer(tc.latest, tc.cur); got != tc.want {
 			t.Errorf("IsNewer(%q,%q)=%v want %v", tc.latest, tc.cur, got, tc.want)
 		}
+	}
+}
+
+// The apps ship the same version as the server: the Apple project pins it and must be bumped with
+// VERSION (Android reads VERSION itself in apps/android/build.gradle.kts).
+func TestAppleProjectVersionMatches(t *testing.T) {
+	b, err := os.ReadFile("../../../apps/apple/project.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^\s*MARKETING_VERSION: '([^']*)'`).FindSubmatch(b)
+	if m == nil {
+		t.Fatal("MARKETING_VERSION not found in apps/apple/project.yml")
+	}
+	if got := string(m[1]); got != Version() {
+		t.Fatalf("apps/apple/project.yml MARKETING_VERSION = %q, VERSION = %q: bump both together", got, Version())
 	}
 }

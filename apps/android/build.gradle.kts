@@ -17,6 +17,13 @@ val appCompileSdk = 36
 val appTargetSdk = 36
 val jdkVersion = 17
 
+// App version from server/internal/serverinfo/VERSION (for example 0.4.3 -> code 403).
+val appVersionName: String = rootProject.file("../../server/internal/serverinfo/VERSION").readText().trim()
+val appVersionCode: Int = appVersionName.split(".").let { p ->
+    require(p.size == 3 && p.all { it.toIntOrNull() in 0..99 }) { "VERSION must be major.minor.patch, each 0-99: $appVersionName" }
+    p[0].toInt() * 10000 + p[1].toInt() * 100 + p[2].toInt()
+}
+
 subprojects {
     plugins.withId("org.jetbrains.kotlin.jvm") {
         extensions.configure<KotlinBaseExtension> { jvmToolchain(jdkVersion) }
@@ -42,8 +49,9 @@ subprojects {
             defaultConfig {
                 minSdk = appMinSdk
                 targetSdk = appTargetSdk
-                versionCode = 1
-                versionName = "0.1.0"
+                // The release version lives in one file, bumped for every release (server and apps).
+                versionName = appVersionName
+                versionCode = appVersionCode
                 // 64-bit ARM, 32-bit ARM (owner decision 2026-10-28) and x86_64 (emulators); no 32-bit x86.
                 ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
             }
