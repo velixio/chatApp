@@ -39,18 +39,23 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Select the tagged release
-        if: github.event_name == 'workflow_run'
+      - name: Select the release version
         env:
           TAG: ${{ github.event.workflow_run.head_branch }}
           RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
+          if [[ -z "$TAG" ]]; then
+            TAG=$(git tag --merged HEAD --list 'v*' --sort=-version:refname |
+              awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !found {print; found=1}')
+            [[ -n "$TAG" ]] || { echo "::error::No release version tag is reachable from this commit"; exit 1; }
+          else
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$RELEASE_SHA"
+            git merge-base --is-ancestor "$RELEASE_SHA" origin/main
+            git checkout --detach "$RELEASE_SHA"
+          fi
           [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)([-+][0-9A-Za-z.+-]+)?$ ]]
           version="${BASH_REMATCH[1]}"
-          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$RELEASE_SHA"
-          git merge-base --is-ancestor "$RELEASE_SHA" origin/main
-          git checkout --detach "$RELEASE_SHA"
           echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Require signing credentials
@@ -155,8 +160,6 @@ jobs:
           set -euo pipefail
           [[ -n "$SERVER_HOST" ]] || { echo "::error::Set the SERVER_HOST repository variable"; exit 1; }
           [[ "$SERVER_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::Bad SERVER_HOST"; exit 1; }
-          version_args=()
-          if [[ -n "${RELEASE_VERSION:-}" ]]; then version_args+=("MARKETING_VERSION=$RELEASE_VERSION"); fi
           xcodebuild -project apps/apple/App.xcodeproj \
             -scheme AppiOS -configuration Release \
             -destination 'generic/platform=iOS' \
@@ -164,8 +167,7 @@ jobs:
             DEVELOPMENT_TEAM="$TEAM_ID" \
             DEFAULT_SERVER_HOST="$SERVER_HOST" PASSKEY_DOMAINS="$SERVER_HOST" \
             "PUSH_GATEWAY_URL=$PUSH_GATEWAY_URL" "PUSH_GATEWAY_KEY=$PUSH_GATEWAY_KEY" \
-            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            ${version_args[@]+"${version_args[@]}"} archive
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" MARKETING_VERSION="$RELEASE_VERSION" archive
 
       - name: Verify archive signature and version
         env:
@@ -175,6 +177,7 @@ jobs:
           codesign --verify --deep --strict "$APP"
           codesign -dvv "$APP" 2>&1 | grep -qx "TeamIdentifier=$TEAM_ID"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Info.plist")" = "$BUILD_NUMBER"
+          test "$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")" = "$RELEASE_VERSION"
           test -n "$(plutil -extract CFBundleDisplayName raw "$APP/PlugIns/NotificationService.appex/Info.plist")"
           if [[ -n "$PUSH_GATEWAY_KEY" ]]; then
             test "$(plutil -extract PushGatewayURL raw "$APP/Info.plist")" = "$PUSH_GATEWAY_URL"
