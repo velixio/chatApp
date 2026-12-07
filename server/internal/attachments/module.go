@@ -8,10 +8,12 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/drag0n-flyer/myApp/server/internal/core"
 	"github.com/drag0n-flyer/myApp/server/internal/httpx"
+	"github.com/drag0n-flyer/myApp/server/internal/ratelimit"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -19,16 +21,20 @@ import (
 type Module struct {
 	d     core.Deps
 	store BlobStore
+	// profileRate caps profile uploads per account: they are deleted on
+	// replace, so the byte quota alone would not bound them.
+	profileRate *ratelimit.Limiter
 }
 
 // New returns the attachments module, storing blobs under Config.DataDir.
 func New(d core.Deps) *Module {
-	return &Module{d: d, store: NewDirStore(d.Config.DataDir)}
+	return &Module{d: d, store: NewDirStore(d.Config.DataDir), profileRate: ratelimit.New(20, 24*time.Hour, d.Now)}
 }
 
 // Routes registers the attachment endpoints.
 func (m *Module) Routes(r *httpx.Router) {
 	r.Authed("POST /v1/attachments", m.upload)
+	r.Authed("DELETE /v1/attachments/profile", m.deleteProfile)
 	r.Authed("GET /v1/attachments/{id}", m.download)
 }
 
@@ -61,6 +67,12 @@ func (m *Module) upload(w http.ResponseWriter, r *http.Request) error {
 	}
 	me := httpx.PrincipalFrom(r.Context()).AccountID
 	now := m.d.Now()
+	if kind == kindProfile {
+		if ok, wait := m.profileRate.Allow(me); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+			return httpx.Err("rate_limited", "too many profile photo uploads today")
+		}
+	}
 
 	id, err := newID()
 	if err != nil {
@@ -112,10 +124,12 @@ const (
 	kindProfile = "profile"
 )
 
-// replaceProfile makes id the account's only profile attachment: every other
-// profile row goes, then its blob. It runs after the new blob is complete, so
-// a failed upload leaves the previous photo in place. A profile never expires,
-// so its row stores expires_at = infinity.
+// replaceProfile marks id complete and deletes the account's other completed
+// profile rows, then their blobs, in one transaction. Rows still uploading
+// have no completed_at and are never touched, so overlapping uploads cannot
+// delete each other: whichever completes last survives. It runs after the new
+// blob is complete, so a failed upload leaves the previous photo in place. A
+// profile never expires, so its row stores expires_at = infinity.
 func (m *Module) replaceProfile(ctx context.Context, id, account string) error {
 	tx, err := m.d.DB.Begin(ctx)
 	if err != nil {
@@ -125,8 +139,21 @@ func (m *Module) replaceProfile(ctx context.Context, id, account string) error {
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1))`, account); err != nil {
 		return err
 	}
+	// Completions are serialized by the lock, so clock_timestamp() orders them.
+	tag, err := tx.Exec(ctx,
+		`update attachments set completed_at = clock_timestamp() where id = $1 and account_id = $2 and kind = 'profile'`,
+		id, account)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return httpx.Err("not_found", "upload was cancelled")
+	}
 	rows, err := tx.Query(ctx,
-		`delete from attachments where account_id = $1 and kind = 'profile' and id <> $2 returning id`, account, id)
+		`delete from attachments o using attachments n
+		  where n.id = $2 and o.account_id = $1 and o.kind = 'profile' and o.id <> n.id
+		    and o.completed_at is not null and o.completed_at <= n.completed_at
+		  returning o.id`, account, id)
 	if err != nil {
 		return err
 	}
@@ -137,11 +164,32 @@ func (m *Module) replaceProfile(ctx context.Context, id, account string) error {
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	for _, o := range old {
+	m.deleteBlobs(ctx, old)
+	return nil
+}
+
+func (m *Module) deleteBlobs(ctx context.Context, ids []string) {
+	for _, o := range ids {
 		if err := m.store.Delete(ctx, o); err != nil {
-			m.d.Log.Error("old profile blob not deleted")
+			m.d.Log.Error("profile blob not deleted")
 		}
 	}
+}
+
+// deleteProfile removes the account's profile photo: rows, then blobs.
+func (m *Module) deleteProfile(w http.ResponseWriter, r *http.Request) error {
+	me := httpx.PrincipalFrom(r.Context()).AccountID
+	rows, err := m.d.DB.Query(r.Context(),
+		`delete from attachments where account_id = $1 and kind = 'profile' returning id`, me)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	m.deleteBlobs(r.Context(), ids)
+	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
@@ -194,7 +242,7 @@ func (m *Module) download(w http.ResponseWriter, r *http.Request) error {
 	}
 	var live bool
 	if err := m.d.DB.QueryRow(r.Context(),
-		`select exists (select 1 from attachments where id = $1 and (kind = 'profile' or expires_at > $2))`,
+		`select exists (select 1 from attachments where id = $1 and ((kind = 'profile' and completed_at is not null) or (kind = 'message' and expires_at > $2)))`,
 		id, m.d.Now()).Scan(&live); err != nil {
 		return err
 	}

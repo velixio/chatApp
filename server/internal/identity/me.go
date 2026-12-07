@@ -88,9 +88,10 @@ func (m *Module) deleteAccount(ctx context.Context, accountID string) error {
 	if err != nil {
 		return err
 	}
-	// The attachment rows cascade with the account; their blobs do not, so
-	// note the ids now and remove the files after the commit.
-	arows, err := tx.Query(ctx, `select id from attachments where account_id = $1`, accountID)
+	// The attachment rows cascade with the account; their blobs do not. Only
+	// profile photo blobs are removed here; message attachment blobs follow
+	// normal retention. Note the ids now and remove the files after the commit.
+	arows, err := tx.Query(ctx, `select id from attachments where account_id = $1 and kind = 'profile'`, accountID)
 	if err != nil {
 		return err
 	}

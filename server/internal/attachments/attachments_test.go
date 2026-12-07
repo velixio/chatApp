@@ -340,3 +340,98 @@ func TestAccountDeleteRemovesProfile(t *testing.T) {
 		t.Fatalf("%d blobs left", n)
 	}
 }
+
+func TestProfileReplaceSparesIncompleteUpload(t *testing.T) {
+	x := setup(t)
+	// An upload still streaming: row reserved, no completed_at.
+	if _, err := x.d.DB.Exec(context.Background(),
+		`insert into attachments (id, account_id, size, created_at, expires_at, kind)
+		 values ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', $1, 3, now(), 'infinity', 'profile')`, x.me.AccountID); err != nil {
+		t.Fatal(err)
+	}
+	var p uploaded
+	x.c.Do(&x.me, "POST", "/v1/attachments?kind=profile", []byte("two")).Decode(t, &p)
+	if n := rows(t, x.d); n != 2 {
+		t.Fatalf("in-flight row was deleted: %d rows", n)
+	}
+	if res := x.c.Do(&x.me, "GET", "/v1/attachments/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", nil); res.Status != 404 {
+		t.Fatalf("incomplete profile served: %s", res)
+	}
+}
+
+func TestProfileOverlappingUploadsKeepOne(t *testing.T) {
+	x := setup(t)
+	var wg sync.WaitGroup
+	ids := make([]uploaded, 6)
+	for i := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			x.c.Do(&x.me, "POST", "/v1/attachments?kind=profile", []byte{byte('a' + i), 'x'}).Decode(t, &ids[i])
+		}()
+	}
+	wg.Wait()
+	if n := rows(t, x.d); n != 1 {
+		t.Fatalf("%d rows", n)
+	}
+	if n := len(files(t, x.root)); n != 1 {
+		t.Fatalf("%d blobs", n)
+	}
+	var last string
+	if err := x.d.DB.QueryRow(context.Background(),
+		`select id from attachments order by completed_at desc limit 1`).Scan(&last); err != nil {
+		t.Fatal(err)
+	}
+	if res := x.c.Do(&x.me, "GET", "/v1/attachments/"+last, nil); res.Status != 200 {
+		t.Fatalf("survivor: %s", res)
+	}
+}
+
+func TestProfileUploadsLimitedPerDay(t *testing.T) {
+	x := setup(t)
+	for i := 0; i < 20; i++ {
+		if res := x.c.Do(&x.me, "POST", "/v1/attachments?kind=profile", []byte("p")); res.Status != 200 {
+			t.Fatalf("upload %d: %s", i, res)
+		}
+	}
+	if res := x.c.Do(&x.me, "POST", "/v1/attachments?kind=profile", []byte("p")); res.Status != 429 {
+		t.Fatalf("21st: %s", res)
+	}
+	if res := x.c.Do(&x.me, "POST", "/v1/attachments", []byte("m")); res.Status != 200 {
+		t.Fatalf("message upload limited: %s", res)
+	}
+}
+
+func TestDeleteProfile(t *testing.T) {
+	x := setup(t)
+	var p, m uploaded
+	x.c.Do(&x.me, "POST", "/v1/attachments?kind=profile", []byte("photo")).Decode(t, &p)
+	x.c.Do(&x.me, "POST", "/v1/attachments", []byte("msg")).Decode(t, &m)
+	if res := x.c.Do(&x.me, "DELETE", "/v1/attachments/profile", nil); res.Status != 204 {
+		t.Fatalf("delete: %s", res)
+	}
+	if res := x.c.Do(&x.me, "GET", "/v1/attachments/"+p.ID, nil); res.Status != 404 {
+		t.Fatalf("profile after delete: %s", res)
+	}
+	if n := rows(t, x.d); n != 1 || len(files(t, x.root)) != 1 {
+		t.Fatalf("rows %d files %d", n, len(files(t, x.root)))
+	}
+	if res := x.c.Do(&x.me, "DELETE", "/v1/attachments/profile", nil); res.Status != 204 {
+		t.Fatalf("second delete: %s", res)
+	}
+}
+
+func TestAccountDeleteKeepsMessageBlobs(t *testing.T) {
+	root := t.TempDir()
+	d, _ := testkit.NewDeps(t, func(d *core.Deps) { d.Config.DataDir = root })
+	me := testkit.Account(t, d, "cy")
+	c := testkit.Serve(t, d, attachments.New(d), identity.New(d))
+	c.Do(&me, "POST", "/v1/attachments?kind=profile", []byte("photo"))
+	c.Do(&me, "POST", "/v1/attachments", []byte("msg"))
+	if res := c.Do(&me, "DELETE", "/v1/me", nil); res.Status != 204 {
+		t.Fatalf("delete: %s", res)
+	}
+	if n := len(files(t, root)); n != 1 {
+		t.Fatalf("%d blobs left, want the message blob only", n)
+	}
+}
