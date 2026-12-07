@@ -1,4 +1,4 @@
-import { api, el, clear, ready, fail, notice, showError, formatTime, definitionList, table, panel, emptyState, badge, confirmDialog, withBusy, focusOn } from "./common.js";
+import { api, el, clear, ready, fail, notice, showError, formatTime, definitionList, table, panel, emptyState, badge, confirmDialog, withBusy, focusOn, latestRelease, appVersionText } from "./common.js";
 
 const root = document.getElementById("account");
 const id = new URLSearchParams(window.location.search).get("id");
@@ -93,6 +93,12 @@ async function liftSuspension(acc, button) {
   });
 }
 
+let latest = "";
+
+function appCell(d) {
+  return d.appVersion ? appVersionText(d.appPlatform, d.appVersion, d.appBuild, latest) : "Unknown";
+}
+
 function render(acc) {
   clear(root);
   root.removeAttribute("aria-busy");
@@ -132,9 +138,9 @@ function render(acc) {
     const body = devices.map((d) => {
       const b = el("button", { type: "button", className: "secondary", "aria-label": "Sign out this device: " + d.name }, "Sign out");
       b.addEventListener("click", () => signOutDevice(acc, d, b));
-      return [d.name, badge(PLATFORMS[d.platform] || d.platform), formatTime(d.createdAt), formatTime(d.lastSeenAt), b];
+      return [d.name, badge(PLATFORMS[d.platform] || d.platform), formatTime(d.createdAt), formatTime(d.lastSeenAt), appCell(d), b];
     });
-    devPanel.appendChild(table("Devices", ["Name", "Type", "Added", "Last seen", "Action"], body));
+    devPanel.appendChild(table("Devices", ["Name", "Type", "Added", "Last seen", "App", "Action"], body));
   }
   root.appendChild(devPanel);
   if (!acc.suspended) {
@@ -176,5 +182,6 @@ if (!id) {
   clear(root);
   notice("No account chosen.", true);
 } else {
+  latest = await latestRelease();
   await load();
 }

@@ -13,7 +13,10 @@ import (
 	"github.com/drag0n-flyer/myApp/server/internal/ratelimit"
 )
 
-var _ core.SessionVerifier = (*Module)(nil)
+var (
+	_ core.SessionVerifier     = (*Module)(nil)
+	_ httpx.AppVersionRecorder = (*Module)(nil)
+)
 
 // Module is the identity module.
 type Module struct {
@@ -30,6 +33,7 @@ type Module struct {
 	emailRate    *ratelimit.Limiter // email code send: 3/hour per email
 	emailIPRate  *ratelimit.Limiter // email code send: 10/hour per IP
 	emailTryRate *ratelimit.Limiter // email sign-in code tries: 5 per 10 minutes per email
+	appSeen      appSeenCache       // device ID -> last stored X-App-Version
 }
 
 // New returns the identity module.

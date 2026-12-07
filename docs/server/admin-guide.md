@@ -162,7 +162,7 @@ A small web page on the admin port for the operator. It is plain HTML served by 
 What it shows:
 - Overview: health, version, uptime, and counts of accounts, devices, conversations, messages today, live connections, pushes sent and failed, and call relays.
 - Invites: list, create (with the link shown once) and revoke.
-- Accounts: search by username, see devices, sign out a device, delete an account.
+- Accounts: search by username, see devices, sign out a device, delete an account. The App column shows which app version each account's devices run (for example iPhone 0.4.3, Mac 0.4.2), "Unknown" for devices of older apps that report none, and a muted "(older)" next to versions behind the latest release.
 - Reports: who reported whom and why, with counts of shared messages; mark a report handled.
 - Admins: add admins, disable or enable them, reset a password, remove an admin.
 - Server: the loaded policy and non-secret settings, read-only.
@@ -237,7 +237,7 @@ Every action is written to the audit log and kept 365 days. The log holds IDs an
 
 The server can see:
 - accounts, usernames, emails, display names
-- device names, platforms, last-seen times
+- device names, platforms, last-seen times, and the app version each device reports
 - which accounts share a conversation, and which devices are in it
 - message timing and sizes
 - call timing between accounts
