@@ -9,6 +9,11 @@ extension ServerClient {
         try await request("GET", "/v1/users/\(seg(username))", auth: .session)
     }
 
+    /// The name and username of an account the caller shares a chat with. 404 when not allowed or unknown.
+    public func profile(accountID: String) async throws(ServerError) -> UserSummary {
+        try await request("GET", "/v1/accounts/\(seg(accountID))/profile", auth: .session)
+    }
+
     public func discover(email: String) async throws(ServerError) -> UserSummary {
         struct Body: Encodable { let email: String }
         return try await request("POST", "/v1/discover/email", body: Body(email: email), auth: .session)

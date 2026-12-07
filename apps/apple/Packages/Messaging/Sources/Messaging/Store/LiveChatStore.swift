@@ -56,6 +56,8 @@ public final class LiveChatStore: ChatStore {
     private var closed = false
     var isClosed: Bool { closed }
     private var rebaselined: Set<String> = []
+    /// Accounts whose profile was asked for in this run: one request each, kept after a failure until the next run.
+    private var profileAsked: Set<String> = []
     /// Messages whose attachment upload is running now. A second "Try again" while one runs does nothing.
     private var uploading: Set<String> = []
     /// How far each running upload has come (0...1), shown as the ring on the bubble.
@@ -93,6 +95,7 @@ public final class LiveChatStore: ChatStore {
     public func refresh() {
         reload()
         onChange?()
+        for (id, row) in contactRows where row.username.isEmpty { fillProfile(id) }
     }
 
     /// Fetches and processes the inbox, then refreshes. For pull-to-refresh and for the app's launch sync.
@@ -333,7 +336,7 @@ public final class LiveChatStore: ChatStore {
     public func chats(in folder: ChatFolder) -> [Chat] {
         // `allChats` is in activity order; pinned chats move to the front, the newest pin first.
         ChatListOrder.pinnedFirst(allChats.filter { chat in
-            guard !chat.isRequest, !chat.archived else { return false }
+            guard !chat.archived else { return false }   // a request is an ordinary row until it is accepted
             switch folder.kind {
             case .all: return true
             case .unread: return chat.unreadCount > 0
@@ -354,18 +357,34 @@ public final class LiveChatStore: ChatStore {
 
     public var messageRequests: [Chat] { allChats.filter(\.isRequest) }
 
-    public var messageRequestsRowTitle: String? {
-        let count = messageRequests.count
-        return count > 0 ? "Message requests · \(count)" : nil
-    }
-
     public var blockedIDs: Set<String> { Set((try? repo.blockedIDs()) ?? []) }
 
     public func chat(id: String) -> Chat? { allChats.first { $0.id == id } }
 
     public func contact(id: String) -> Contact? {
         if id == deps.me.accountID { return meContact }
+        if contactRows[id]?.username.isEmpty == true { fillProfile(id) }
         return contactRows[id].map(contact(from:))
+    }
+
+    /// A stranger's first message stores a contact with no names. Asks the server once per run and fills only
+    /// the fields that are still empty, so a name saved or received meanwhile is never replaced.
+    func fillProfile(_ id: String) {
+        guard !closed, id != deps.me.accountID, !ChatID.isGroup(id), !profileAsked.contains(id) else { return }
+        profileAsked.insert(id)
+        let server = deps.server
+        _ = background { [weak self] in
+            guard let profile = try? await server.profile(accountID: id), !profile.username.isEmpty else { return }
+            await MainActor.run { self?.storeProfile(id, profile) }
+        }
+    }
+
+    private func storeProfile(_ id: String, _ profile: UserSummary) {
+        guard !closed, var row = (try? repo.contact(id: id)) ?? nil else { return }
+        var changed = false
+        if row.username.isEmpty { row.username = profile.username; changed = true }
+        if row.displayName.isEmpty { row.displayName = profile.displayName; changed = true }
+        if changed { try? repo.upsertContact(row) }
     }
 
     public func messages(in chatID: String, before messageID: String?, limit: Int) -> [Message] {
@@ -422,6 +441,7 @@ public final class LiveChatStore: ChatStore {
 
     private func enqueue(_ body: ContentEnvelope.Body, chatID: String, preview: LinkPreview? = nil) {
         guard ensureChatRow(chatID) != nil else { return }
+        accept(requestID: chatID)   // replying accepts a request, exactly like Add
         let at = stamp()
         let envelope = ContentEnvelope(
             id: freshID(), at: Int64((at.timeIntervalSince1970 * 1000).rounded()), body: body, ttl: currentTTL(chatID), preview: preview)
@@ -494,6 +514,7 @@ public final class LiveChatStore: ChatStore {
                            consumeSource: Bool = false, then: (@MainActor (_ staged: Bool) -> Void)? = nil) {
         let dropSource = { if consumeSource { try? FileManager.default.removeItem(at: fileURL) } }
         guard attachments != nil, !closed, ensureChatRow(chatID) != nil else { dropSource(); then?(false); return }
+        accept(requestID: chatID)   // replying accepts a request, exactly like Add
         let id = freshID()
         guard let folder = pendingFolder(id) else { dropSource(); then?(false); return }
         let kindName: String

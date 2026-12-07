@@ -11,7 +11,6 @@ public final class EmptyChatStore: ChatStore {
     public var contacts: [Contact] { [] }
     public var folders: [ChatFolder] { [.all, .unread] }
     public var messageRequests: [Chat] { [] }
-    public var messageRequestsRowTitle: String? { nil }
     public var blockedIDs: Set<String> { [] }
     public var archivedChats: [Chat] { [] }
     public var mutedChatIDs: Set<String> { [] }

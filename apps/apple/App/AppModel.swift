@@ -432,7 +432,6 @@ final class AppModel {
 
     func folderChipTitle(_ folder: ChatFolder) -> String { _ = revision; return chatStore.folderChipTitle(folder) }
     var messageRequests: [Chat] { _ = revision; return chatStore.messageRequests }
-    var messageRequestsRowTitle: String? { _ = revision; return chatStore.messageRequestsRowTitle }
     var contacts: [Contact] { _ = revision; return chatStore.contacts }
     func chat(id: String) -> Chat? { _ = revision; return chatStore.chat(id: id) }
     func contact(id: String) -> Contact? { _ = revision; return chatStore.contact(id: id) }
@@ -506,7 +505,7 @@ final class AppModel {
 
     func chatID(for contactID: String) -> String? {
         _ = revision
-        return (chatStore.chats(in: .all) + chatStore.archivedChats + chatStore.messageRequests).first { $0.contactID == contactID }?.id
+        return (chatStore.chats(in: .all) + chatStore.archivedChats).first { $0.contactID == contactID }?.id
     }
 
     /// Opens search for `text`: the search tab on iOS 26, otherwise the chat list's own field.

@@ -444,6 +444,17 @@
         }
       }
     },
+    "Add to contacts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to contacts"
+          }
+        }
+      }
+    },
     "Add a caption" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4911,13 +4922,13 @@
         }
       }
     },
-    "Not in your contacts. Calls won't ring until you accept." : {
+    "Not in your contacts" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not in your contacts. Calls won't ring until you accept."
+            "value" : "Not in your contacts"
           }
         }
       }
@@ -5259,17 +5270,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No one with that username."
-          }
-        }
-      }
-    },
-    "Their calls won't ring until you accept." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Their calls won't ring until you accept."
           }
         }
       }

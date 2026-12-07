@@ -134,8 +134,8 @@ Opened by tapping the header pill. Photo, name, username; buttons for audio call
 
 ### 6.10 Contacts and message requests (not drafted; my call)
 - A **contact** is someone you added in the app: by username, by scanning their QR code, or by accepting their invite. Phase 1 does not read the iPhone address book (phone discovery comes after the beta).
-- The first message from someone who is not a contact goes to **Message requests**, shown as a row at the top of the chat list ("Message requests · 2"), not inside folders or unread counts. Accept, Block, or Report. Accepting adds them as a contact.
-- Calls from people who are not contacts do not ring. They appear as a missed call inside the message request.
+- The first message from someone who is not a contact appears in the chat list as a normal chat, in All and Unread, with normal unread counts and notifications (changed by the owner, 2026-12-07). Inside it, a bar at the top says "Not in your contacts" with Add, Block and Report. Add (or replying) adds them as a contact. There is no "Message requests" row.
+- Calls from people who are not contacts do not ring until they are added. They appear as a missed call inside the chat.
 - "With people not in my contacts" in the IP setting uses this definition.
 
 ### 6.11 What syncs across linked devices (my call)

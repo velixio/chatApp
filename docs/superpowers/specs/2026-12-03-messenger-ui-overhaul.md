@@ -61,7 +61,7 @@ Contrast: body text ≥ 4.5:1, icons and large text ≥ 3:1, in both modes.
   chip on accentContainer.
 - No server address. Connection state shows only when it is not connected: a thin banner
   "Connecting…" / "No connection" under the top bar.
-- "Message requests" is a single plain row at the top, shown only when there are any.
+- No "Message requests" row: a chat from someone not in your contacts is an ordinary row (changed by the owner, 2026-12-07).
 - Swipe (phones) and context menu (Mac, long-press): pin, mute, mark read/unread, archive, delete.
 - Empty state: icon, one sentence, one "Start a chat" button.
 
