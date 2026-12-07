@@ -24,6 +24,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.example.app.AppGraph
 import org.example.app.BuildConfig
+import org.example.app.calls.android.CallsRuntime
 import org.example.app.contracts.ServerException
 import org.example.app.core.calls.CallState
 import org.example.app.net.api.DeviceMetricsApi
@@ -34,6 +35,7 @@ import org.example.app.net.diagnostics.MetricEvent
 import org.example.app.net.diagnostics.PlatformReading
 
 private const val TAG = "DeviceMetrics"
+private const val ENGINE_POLL_MS = 2_000L
 
 /**
  * Device health metrics (spec 2026-12-07-device-health-metrics). Reads the platform values and feeds
@@ -73,9 +75,14 @@ class DeviceMetricsWiring private constructor(private val app: Application, priv
             override fun onActivityDestroyed(activity: Activity) {}
         })
         val inline = Executor { it.run() }
-        power.addThermalStatusListener(inline) { status ->
-            val changed = synchronized(lock) { (status != thermalStatus).also { thermalStatus = status } }
-            if (changed && foreground()) scope.launch { record(MetricEvent.Thermal) }
+        // Thermal status is optional telemetry: a device or test shadow that cannot register must not crash app start.
+        try {
+            power.addThermalStatusListener(inline) { status ->
+                val changed = synchronized(lock) { (status != thermalStatus).also { thermalStatus = status } }
+                if (changed && foreground()) scope.launch { record(MetricEvent.Thermal) }
+            }
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "thermal listener unavailable: ${e.javaClass.simpleName}")
         }
     }
 
@@ -106,7 +113,14 @@ class DeviceMetricsWiring private constructor(private val app: Application, priv
 
     private suspend fun watchCalls() {
         try {
-            graph().callEngine.state.collect { next ->
+            // Wait for the graph to publish its engine instead of forcing it here (touching graph().callEngine
+            // would replace the engine the call screens already hold in CallsRuntime).
+            var engine = CallsRuntime.engine
+            while (engine == null) {
+                delay(ENGINE_POLL_MS)
+                engine = CallsRuntime.engine
+            }
+            engine.state.collect { next ->
                 val was = call?.takeIf { !it.isEnded }
                 val now = next?.takeIf { !it.isEnded }
                 call = now
