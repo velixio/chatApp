@@ -225,7 +225,7 @@ final class AppModel {
             let service = LiveAccountService(
                 defaultHost: config.defaultServerHost, passkeyDomains: config.passkeyDomains, platform: platform,
                 deviceName: deviceName, sessions: sessions,
-                makeClient: { ServerClient(host: $0, session: sessions) },
+                makeClient: { ServerClient(host: $0, session: sessions, appVersion: Self.appVersionHeader) },
                 passkeys: PasskeyAuthenticator(),
                 approvalReason: String(localized: "To approve a new device"),
                 linkSnapshot: { await bridge.export() })
@@ -327,6 +327,18 @@ final class AppModel {
     /// a live session always gets the system prompt and the app group's defaults (the notification extension reads the
     /// switch there).
     /// The app group's defaults when there is one (the notification extension reads the lock switch there).
+    /// `X-App-Version` for our own server's requests (nil when the version is not digits and dots).
+    private static var appVersionHeader: String? {
+        #if os(macOS)
+        let name = "macos"
+        #else
+        let name = "ios"
+        #endif
+        let info = Bundle.main.infoDictionary
+        return AppVersionHeader.value(platform: name, version: info?["CFBundleShortVersionString"] as? String,
+                                      build: info?["CFBundleVersion"] as? String)
+    }
+
     private static func lockDefaults() -> UserDefaults {
         let group = (Bundle.main.object(forInfoDictionaryKey: "AppGroupID") as? String)?.trimmingCharacters(in: .whitespaces)
         return group.flatMap { $0.isEmpty ? nil : UserDefaults(suiteName: $0) } ?? .standard

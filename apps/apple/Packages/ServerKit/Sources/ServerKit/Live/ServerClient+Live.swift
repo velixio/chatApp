@@ -8,7 +8,9 @@ extension ServerClient {
         c.scheme = (c.scheme == "https") ? "wss" : "ws"
         c.path = "/v1/ws"
         guard let url = c.url else { return nil }
-        return (url, ["Authorization": "Bearer \(s.token)"], session.generation)
+        var headers = ["Authorization": "Bearer \(s.token)"]
+        if let appVersion { headers[AppVersionHeader.name] = appVersion }
+        return (url, headers, session.generation)
     }
 
     /// Close code 4003: the server revoked this device.
