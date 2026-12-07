@@ -36,10 +36,15 @@ struct ProfilePhotoSection: View {
     var body: some View {
         Section {
             HStack(spacing: 16) {
-                Avatar(name: model.me.displayName, colorKey: model.me.id, size: 72)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Your profile photo")
-                    .accessibilityIdentifier("profile.photo")
+                if let photo = model.myPhoto {
+                    Avatar(name: model.me.displayName, colorKey: model.me.id, size: 72)
+                        .opensProfilePhoto(photo, name: model.me.displayName, identifier: "profile.photo")
+                } else {
+                    Avatar(name: model.me.displayName, colorKey: model.me.id, size: 72)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Your profile photo")
+                        .accessibilityIdentifier("profile.photo")
+                }
                 Menu {
                     Button("Choose photo", systemImage: "photo") { showPicker = true }
                     #if os(iOS)
