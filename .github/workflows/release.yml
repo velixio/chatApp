@@ -1,9 +1,6 @@
-# Release: pushing a version tag (v1.2.3) builds the Android APK, the unsigned iPhone .ipa, the
-# Mac app and the server binaries, then publishes a GitHub Release with them attached. The
-# signed iPhone upload starts in ios-testflight.yml when this tagged release is requested, and
-# mac-developer-id.yml then adds the signed and notarized Mac image as App-<tag>-mac.dmg. The
-# Mac image built here is ad-hoc signed, so it is named -mac-unsigned.dmg: only the notarized
-# one may carry the name the server offers to the Mac app as an update.
+# Tagged releases publish the Android APK, unsigned iPhone IPA and server binaries first.
+# mac-developer-id.yml attaches the verified, notarized Mac DMG and promotes the release.
+# ios-testflight.yml handles the signed iPhone upload.
 
 name: release
 
@@ -26,11 +23,6 @@ jobs:
 
   ios:
     uses: ./.github/workflows/ios-build.yml
-    with:
-      server_host: ${{ vars.SERVER_HOST }}
-
-  mac:
-    uses: ./.github/workflows/mac-build.yml
     with:
       server_host: ${{ vars.SERVER_HOST }}
 
@@ -66,7 +58,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [android, ios, mac, server]
+    needs: [android, ios, server]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -83,7 +75,6 @@ jobs:
           mkdir files
           mv dist/App-android/app-debug.apk "files/App-$TAG-android.apk"
           mv dist/App-ios/App-ios.ipa "files/App-$TAG-ios-unsigned.ipa"
-          mv dist/App-mac/App-mac.dmg "files/App-$TAG-mac-unsigned.dmg"
           for f in dist/server/*; do mv "$f" "files/$(basename "$f")-$TAG"; done
           (cd files && sha256sum * > SHA256SUMS)
           ls -la files
