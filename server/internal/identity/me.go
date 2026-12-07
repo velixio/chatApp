@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/drag0n-flyer/myApp/server/internal/attachments"
 	"github.com/drag0n-flyer/myApp/server/internal/core"
 	"github.com/drag0n-flyer/myApp/server/internal/httpx"
 	"github.com/jackc/pgx/v5"
@@ -87,6 +88,17 @@ func (m *Module) deleteAccount(ctx context.Context, accountID string) error {
 	if err != nil {
 		return err
 	}
+	// The attachment rows cascade with the account; their blobs do not. Only
+	// profile photo blobs are removed here; message attachment blobs follow
+	// normal retention. Note the ids now and remove the files after the commit.
+	arows, err := tx.Query(ctx, `select id from attachments where account_id = $1 and kind = 'profile'`, accountID)
+	if err != nil {
+		return err
+	}
+	blobs, err := pgx.CollectRows(arows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `delete from accounts where id = $1`, accountID)
 	if err != nil {
 		return err
@@ -98,6 +110,12 @@ func (m *Module) deleteAccount(ctx context.Context, accountID string) error {
 		return err
 	}
 	announce(ctx)
+	store := attachments.NewDirStore(m.d.Config.DataDir)
+	for _, id := range blobs {
+		if err := store.Delete(ctx, id); err != nil {
+			m.d.Log.Error("attachment blob not deleted")
+		}
+	}
 	for _, id := range devices {
 		m.d.Live.Disconnect(id, revokedCode, "revoked")
 	}
