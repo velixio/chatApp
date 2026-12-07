@@ -60,6 +60,30 @@ func message(_ id: String, chat: String = "c1", at: Double = 1, folded: String =
     #expect(try repo.conversation(groupID: Data("b1".utf8))?.serverID == "b1")
 }
 
+@Test func testPreferredConversationNewestWins() throws {
+    let (_, repo) = try makeRepo()
+    try repo.upsertChat(chat())
+    var old = conv("a1"); old.createdAt = t(1)
+    var new = conv("b1"); new.createdAt = t(5)
+    try repo.upsertConversation(old)
+    try repo.upsertConversation(new)
+    #expect(try repo.preferredConversation(chatID: "c1")?.serverID == "b1")
+    try repo.deactivateConversation(serverID: "b1")
+    #expect(try repo.preferredConversation(chatID: "c1")?.serverID == "a1")
+}
+
+@Test func testPreferredConversationUpdateDoesNotPromoteOlder() throws {
+    let (_, repo) = try makeRepo()
+    try repo.upsertChat(chat())
+    var old = conv("a1"); old.createdAt = t(9)   // a clock set ahead must not win
+    try repo.upsertConversation(old)
+    try repo.upsertConversation(conv("b1"))
+    #expect(try repo.preferredConversation(chatID: "c1")?.serverID == "b1")
+    old.epoch += 1
+    try repo.upsertConversation(old)
+    #expect(try repo.preferredConversation(chatID: "c1")?.serverID == "b1")
+}
+
 @Test func testCascadeDeleteChat() throws {
     let (db, repo) = try makeRepo()
     try repo.upsertChat(chat())

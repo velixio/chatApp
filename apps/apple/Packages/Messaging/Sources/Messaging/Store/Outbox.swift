@@ -305,6 +305,7 @@ public actor Outbox: ControlSender {
         var conversation = start
         var staleRetried = false
         var modeRetried = false
+        var peerRetried = false
         while true {
             let escrowWanted: Bool
             switch Self.plan(inner: conversation.innerMode, server: conversation.mode) {
@@ -389,6 +390,18 @@ public actor Outbox: ControlSender {
                         try deps.repo.setServerMode(serverID: conversation.serverID, fresh.mode)
                         conversation = try deps.repo.conversation(serverID: conversation.serverID) ?? conversation
                     } catch { throw Self.isSuspended(error) ? OutboxError.suspended : OutboxError.retryable }
+                case "no_peer_device" where !peerRetried && !ChatID.isGroup(conversation.chatID):
+                    // The peer has no device left in this conversation (it reinstalled). Retire it and resend once
+                    // through the preferred conversation, which opens a new one when none is left.
+                    peerRetried = true
+                    do {
+                        try deps.repo.deactivateConversation(serverID: conversation.serverID)
+                        conversation = try await conversations.preferredConversation(with: conversation.chatID)
+                        // The chat's safety number follows its preferred conversation, which just changed.
+                        _ = try? await Membership(deps: deps).update(conversation: conversation, db: deps.repo)
+                    } catch { throw Self.isSuspended(error) ? OutboxError.suspended : OutboxError.retryable }
+                case "no_peer_device":
+                    throw OutboxError.rejected(error.code)
                 case ServerError.suspended.code:
                     throw OutboxError.suspended
                 default:

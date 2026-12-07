@@ -26,6 +26,7 @@ final class ProbeTransport: HTTPTransport, @unchecked Sendable {
     private var failures = 0
     private var _lieMode: String?
     private var _rejectAllWith: String?
+    private var _rejectStatus = 400
     private var _suspended = false
     private var _suspendedPrefix: String?
 
@@ -35,6 +36,9 @@ final class ProbeTransport: HTTPTransport, @unchecked Sendable {
     func failNext(_ n: Int) { lock.withLock { failures = n } }
     /// `GET /v1/conversations/{id}` reports `mode`, and every message POST answers 409 with `code`.
     func lie(mode: String, rejectingWith code: String) { lock.withLock { _lieMode = mode; _rejectAllWith = code } }
+
+    /// Every message POST answers `status` with `code` in the server's error body.
+    func reject(status: Int, code: String) { lock.withLock { _rejectStatus = status; _rejectAllWith = code } }
 
     /// While on, every request answers 403 `account_suspended` (the server's answer for a suspended account).
     func suspend(_ on: Bool) { lock.withLock { _suspended = on } }
@@ -56,7 +60,7 @@ final class ProbeTransport: HTTPTransport, @unchecked Sendable {
                 return (false, _rejectAllWith)
             }
             if fail { throw URLError(.notConnectedToInternet) }
-            if let reject { return Self.reply(400, #"{"error":{"code":"\#(reject)","message":"x"}}"#, for: request) }
+            if let reject { return Self.reply(lock.withLock { _rejectStatus }, #"{"error":{"code":"\#(reject)","message":"x"}}"#, for: request) }
         }
         if method == "GET", path.hasPrefix("/v1/conversations/"), let mode = lock.withLock({ _lieMode }) {
             let id = String(path.dropFirst("/v1/conversations/".count))
@@ -335,6 +339,26 @@ func makePair(serverMode: String, inner: String?, clock: TestClock = TestClock()
         for _ in 0..<(Outbox.maxAttempts + 2) { try await p.outbox.flush(); p.clock.advance(61) }
         #expect(try p.repo.message(id: env.id)?.status == "sending")
         #expect(try p.outboxRow(env.id)?.attempts == 0)
+    }
+
+    @Test func noPeerDeviceRetiresTheConversationOnceThenFailsTheMessage() async throws {
+        let p = try await makePair(serverMode: "e2ee", inner: "e2ee")
+        let oldID = p.conversation.serverID
+        // A second, newer conversation (its own group) for the same chat; every post is refused with no_peer_device.
+        let newerGroup = try await p.ana.deps.mls.createGroup()
+        try p.repo.upsertConversation(ConversationRecord(
+            serverID: "zzz-newer", chatID: p.chatID, groupID: newerGroup.raw, mode: "e2ee", innerMode: "e2ee",
+            modeMismatch: false, epoch: 1, active: true, createdAt: p.clock.now.addingTimeInterval(10)))
+        p.probe.reject(status: 409, code: "no_peer_device")
+        let env = p.envelope("lost")
+        try await p.outbox.enqueue(env, chatID: p.chatID)
+        try await p.outbox.flush()
+        // The newest was tried first and retired; the old one was then tried and refused (a second
+        // no_peer_device is final, nothing is retired): failed, never sent.
+        #expect(try p.repo.message(id: env.id)?.status == "failed")
+        #expect(try p.repo.conversation(serverID: "zzz-newer")?.active == false)
+        #expect(try p.repo.conversation(serverID: oldID)?.active == true)
+        #expect(p.messagePosts().count == 2)
     }
 
     @Test func suspendedWhileRefetchingTheConversationModeKeepsTheRowQueued() async throws {

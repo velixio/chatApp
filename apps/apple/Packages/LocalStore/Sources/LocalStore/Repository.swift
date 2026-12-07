@@ -283,10 +283,18 @@ public final class Repository: @unchecked Sendable {
         try db.query("SELECT \(convCols) FROM conversations WHERE group_id=?", [.blob(groupID)], row: convRow).first
     }
 
-    /// The active conversation with the smallest server ID (Design 1).
+    /// The active conversation inserted most recently on this device (`rowid` is insertion order; the upsert is
+    /// `ON CONFLICT DO UPDATE`, so an update keeps it, and it does not depend on the wall clock). After a contact's new device opens a new
+    /// conversation, the newest is the one that device is in.
     public func preferredConversation(chatID: String) throws -> ConversationRecord? {
-        try db.query("SELECT \(convCols) FROM conversations WHERE chat_id=? AND active=1 ORDER BY server_id LIMIT 1",
-                     [.text(chatID)], row: convRow).first
+        try db.query(
+            "SELECT \(convCols) FROM conversations WHERE chat_id=? AND active=1 ORDER BY rowid DESC LIMIT 1",
+            [.text(chatID)], row: convRow).first
+    }
+
+    /// Marks a conversation inactive so `preferredConversation` skips it (its only peer device is gone).
+    public func deactivateConversation(serverID: String) throws {
+        try db.execute("UPDATE conversations SET active=0 WHERE server_id=?", [.text(serverID)])
     }
 
     public func setEpoch(serverID: String, _ epoch: Int64) throws {
