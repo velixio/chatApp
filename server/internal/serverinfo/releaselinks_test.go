@@ -35,7 +35,7 @@ func newFakeGitHub(t *testing.T, body string) *fakeGitHub {
 	f := &fakeGitHub{body: body, code: 200}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.hits.Add(1)
-		if r.URL.Path != "/repos/o/r/releases" || r.URL.Query().Get("per_page") != "10" || r.Header.Get("User-Agent") != "app-server" {
+		if r.URL.Path != "/repos/o/r/releases" || r.URL.Query().Get("per_page") != "50" || r.Header.Get("User-Agent") != "app-server" {
 			http.Error(w, "bad", 400)
 			return
 		}
@@ -183,5 +183,23 @@ func TestDownloadCacheHonoured(t *testing.T) {
 	}
 	if l, ok := r.Links(); !ok || l.Version != "0.4.7" {
 		t.Fatal("last good value lost after failed refresh")
+	}
+}
+
+// GitHub's list order is not reliable: the highest app version wins, other tags are ignored.
+func TestDownloadPicksHighestVersionInAnyOrder(t *testing.T) {
+	both := func(v string) []string {
+		return []string{asset(v, "android.apk", 1_000_000), asset(v, "mac.dmg", 1_000_000)}
+	}
+	f := newFakeGitHub(t, "["+strings.Join([]string{
+		release("0.2.2", false, false, both("0.2.2")...),
+		release("0.10.1", false, true, both("0.10.1")...),
+		release("0.4.7", false, true, both("0.4.7")...),
+		`{"tag_name":"webrtc-m156.1","draft":false,"prerelease":false,"assets":[]}`,
+	}, ",")+"]")
+	r := serverinfo.NewReleaseResolver("o", "r", f.srv.URL, nil, nil, nil)
+	r.Refresh(context.Background())
+	if body := page(t, r); !strings.Contains(body, "Version 0.10.1") {
+		t.Errorf("want 0.10.1, got %s", body)
 	}
 }

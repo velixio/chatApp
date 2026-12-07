@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -120,7 +121,7 @@ func (r *ReleaseResolver) Refresh(ctx context.Context) {
 func (r *ReleaseResolver) fetch(ctx context.Context) (ReleaseLinks, error) {
 	ctx, cancel := context.WithTimeout(ctx, releaseAPITimeout)
 	defer cancel()
-	u := fmt.Sprintf("%s/repos/%s/%s/releases?per_page=10", r.apiBase, url.PathEscape(r.owner), url.PathEscape(r.repo))
+	u := fmt.Sprintf("%s/repos/%s/%s/releases?per_page=50", r.apiBase, url.PathEscape(r.owner), url.PathEscape(r.repo))
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return ReleaseLinks{}, fmt.Errorf("bad request")
@@ -139,9 +140,14 @@ func (r *ReleaseResolver) fetch(ctx context.Context) (ReleaseLinks, error) {
 	if err := json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&rels); err != nil {
 		return ReleaseLinks{}, fmt.Errorf("bad response")
 	}
-	// GitHub lists newest first; take the first non-draft with both files.
+	// GitHub's order is not reliable (replicas can disagree), so pick the highest
+	// app version (vX.Y.Z) that is not a draft and has both files.
+	var best ReleaseLinks
+	var bestVer [3]int
+	found := false
 	for _, rel := range rels {
-		if rel.Draft {
+		ver, ok := parseAppTag(rel.TagName)
+		if rel.Draft || !ok {
 			continue
 		}
 		var l ReleaseLinks
@@ -156,12 +162,41 @@ func (r *ReleaseResolver) fetch(ctx context.Context) (ReleaseLinks, error) {
 				l.MacURL, l.MacSize = a.URL, a.Size
 			}
 		}
-		if l.AndroidURL != "" && l.MacURL != "" {
+		if l.AndroidURL != "" && l.MacURL != "" && (!found || newerVersion(ver, bestVer)) {
 			l.Version = strings.TrimPrefix(rel.TagName, "v")
-			return l, nil
+			best, bestVer, found = l, ver, true
 		}
 	}
-	return ReleaseLinks{}, fmt.Errorf("no release with both files")
+	if !found {
+		return ReleaseLinks{}, fmt.Errorf("no release with both files")
+	}
+	return best, nil
+}
+
+// parseAppTag reads an app release tag "vX.Y.Z"; other tags (e.g. webrtc-*) are skipped.
+func parseAppTag(tag string) ([3]int, bool) {
+	var v [3]int
+	parts := strings.Split(strings.TrimPrefix(tag, "v"), ".")
+	if !strings.HasPrefix(tag, "v") || len(parts) != 3 {
+		return v, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return v, false
+		}
+		v[i] = n
+	}
+	return v, true
+}
+
+func newerVersion(a, b [3]int) bool {
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] > b[i]
+		}
+	}
+	return false
 }
 
 // versionNote renders "Version 0.4.7 · 214 MB".
