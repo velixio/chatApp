@@ -48,6 +48,17 @@ jobs:
       - name: Fetch the noise model
         run: apps/apple/Packages/CallMedia/scripts/fetch-rnnoise-model.sh
 
+      # The same app ID as the TestFlight and Developer ID builds, so every release of the Mac app keeps
+      # one identity and one data folder. Without the variable (a fork) the placeholder ID is used.
+      - name: Set the app ID
+        env:
+          APP_ID: ${{ vars.APP_ID }}
+        run: |
+          set -euo pipefail
+          [[ -n "$APP_ID" ]] || { echo "::notice::APP_ID is not set; building with the placeholder ID"; exit 0; }
+          [[ "$APP_ID" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::Bad APP_ID"; exit 1; }
+          printf 'APP_ID = %s\n' "$APP_ID" > apps/apple/AppID.local.xcconfig
+
       - name: Generate Xcode project
         run: |
           brew install xcodegen
