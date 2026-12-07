@@ -18,7 +18,8 @@ public struct ReportedMessage: Codable, Equatable, Sendable {
 
 public struct UploadedAttachment: Codable, Equatable, Sendable {
     public let id: String
-    public let expiresAt: Date
+    /// Absent for a `profile` upload, which does not expire with message retention.
+    public let expiresAt: Date?
 }
 
 public enum PushTokenKind: String, Sendable { case alert, voip }

@@ -18,8 +18,50 @@ extension LiveChatStore {
     public func setMyPhoto(_ photo: Data?) -> Bool {
         if let photo, !ProfilePhotoRule.isAcceptable(photo) { return false }
         guard (try? deps.repo.set(OwnProfile.photoKey, photo ?? Data())) != nil else { return false }
+        if photo == nil { try? OwnProfile.setOwnFull(nil, repo: deps.repo) }   // removing the photo removes the full copy
         refresh()
         return true
+    }
+
+    /// Uploads the full-size copy (`fullJPEG`, made by the caller) first, then stores the photo and publishes the new
+    /// profile with `full`. When the upload fails the profile still goes out with the small photo only.
+    @discardableResult
+    public func setMyPhoto(_ photo: Data?, fullJPEG: Data?) async -> Bool {
+        if let photo, !ProfilePhotoRule.isAcceptable(photo) { return false }
+        var ref: FullPhotoRef?
+        if photo != nil, let fullJPEG { ref = try? await FullPhotoTransfer.upload(fullJPEG, deps: deps) }
+        // The photo and its `full` reference are written in one transaction: no state with one but not the other.
+        let repo = deps.repo
+        let wrote = try? repo.transaction { () throws -> Void in
+            try repo.set(OwnProfile.photoKey, photo ?? Data())
+            try OwnProfile.setOwnFull(photo == nil ? nil : ref, repo: repo)
+        }
+        guard wrote != nil else { return false }
+        refresh()
+        return true
+    }
+
+    /// Asks the server to delete the full-size copy after the photo was removed. Best effort: a failure is ignored.
+    public func removeProfilePhotoOnServer() async {
+        try? await deps.server.deleteProfileAttachment()
+    }
+
+    /// Where the full-size copy of this person's current photo is, with the profile version it belongs to.
+    public func fullPhotoSource(for accountID: String) -> FullPhotoSource? {
+        if accountID == deps.me.accountID {
+            let ver = OwnProfile.storedVersion(deps.repo)
+            guard ver >= 1, myPhoto != nil, let ref = OwnProfile.ownFull(deps.repo) else { return nil }
+            return FullPhotoSource(account: accountID, ver: ver, ref: ref)
+        }
+        guard let stored = OwnProfile.contactFull(deps.repo, account: accountID),
+              let current = (try? deps.repo.profile(for: accountID)) ?? nil, current.ver == stored.ver, current.photo != nil
+        else { return nil }
+        return FullPhotoSource(account: accountID, ver: stored.ver, ref: stored.full)
+    }
+
+    /// Downloads, checks (size, SHA-256, decryption, a JPEG of at most 1 MB) and returns the full-size photo.
+    public func downloadFullPhoto(_ ref: FullPhotoRef) async -> Data? {
+        try? await FullPhotoTransfer.download(ref, deps: deps)
     }
 
     /// The photo of a contact (from their `profile`, once they are a contact) or the own one; nothing when it does
@@ -68,7 +110,9 @@ extension LiveChatStore {
         let sent = ((try? repo.entries(prefix: OwnProfile.sentPrefix)) ?? [:]).reduce(into: [String: Int]()) {
             $0[String($1.key.dropFirst(OwnProfile.sentPrefix.count))] = OwnProfile.int($1.value)
         }
-        let enqueue = profileEnqueueOverride ?? { [outbox] body, chatID in try outbox.enqueueControl(body, chatID: chatID) }
+        // The full-size copy goes with a version that has a photo, and only then.
+        let full = photo.isEmpty ? nil : OwnProfile.ownFull(repo)
+        let enqueue = profileEnqueueOverride ?? { [outbox] body, chatID in try outbox.enqueueControl(body, chatID: chatID, full: full) }
         let body = ContentEnvelope.Body.profile(name: name, photo: photo.isEmpty ? nil : photo, ver: ver)
         var queued = false
         for chatID in ProfileSender.pending(chats: targets, ownVer: ver, sent: sent) {

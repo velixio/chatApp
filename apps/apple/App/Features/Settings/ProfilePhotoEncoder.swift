@@ -49,4 +49,44 @@ enum ProfilePhotoEncoder {
         guard CGImageDestinationFinalize(destination) else { return nil }
         return output as Data
     }
+
+    /// The full-size copy: the picture with its orientation applied, longest side 1,600 px (never enlarged), JPEG quality
+    /// 0.85, at most 2,000,000 bytes (`FullPhotoSizing` decides the next quality and size). `nil` when it cannot be made.
+    nonisolated static func fullJPEG(from data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let pixelWidth = props[kCGImagePropertyPixelWidth] as? Int, let pixelHeight = props[kCGImagePropertyPixelHeight] as? Int,
+              pixelWidth > 0, pixelHeight > 0 else { return nil }
+        let longest = max(pixelWidth, pixelHeight)   // a small picture is never enlarged
+        var attempt = FullPhotoSizing.first
+        var image: CGImage?
+        var imageSide = 0
+        for _ in 0..<64 {
+            if image == nil || imageSide != attempt.side {
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: min(attempt.side, longest),
+                    kCGImageSourceShouldCacheImmediately: true,
+                ]
+                image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+                imageSide = attempt.side
+            }
+            guard let image, let encoded = encodeKeepingSize(image, quality: attempt.quality) else { return nil }
+            switch FullPhotoSizing.decision(after: attempt, bytes: encoded.count) {
+            case .accept: return encoded
+            case .retry(let next): attempt = next
+            case .giveUp: return nil
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func encodeKeepingSize(_ image: CGImage, quality: Double) -> Data? {
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return output as Data
+    }
 }

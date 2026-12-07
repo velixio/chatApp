@@ -15,6 +15,9 @@ public struct ContentEnvelope: Codable, Sendable, Equatable {
     public var caption: String?
     /// A link preview on `text`; `nil` when absent or invalid (the text is kept).
     public var preview: LinkPreview?
+    /// The full-size copy of the photo on a `profile` that has a photo; `nil` when absent or invalid (the profile
+    /// is kept, as old apps send none).
+    public var full: FullPhotoRef?
 
     public static let maxCaptionLength = 4096
     public static let maxTTL = 31_622_400
@@ -42,7 +45,7 @@ public struct ContentEnvelope: Codable, Sendable, Equatable {
         case unsupported(kind: String)
     }
 
-    public init(v: Int = 1, id: String, at: Int64, body: Body, ttl: Int? = nil, caption: String? = nil, preview: LinkPreview? = nil) {
+    public init(v: Int = 1, id: String, at: Int64, body: Body, ttl: Int? = nil, caption: String? = nil, preview: LinkPreview? = nil, full: FullPhotoRef? = nil) {
         self.v = v
         self.id = id
         self.at = at
@@ -50,6 +53,7 @@ public struct ContentEnvelope: Codable, Sendable, Equatable {
         self.ttl = ttl
         self.caption = caption
         self.preview = preview
+        self.full = full
     }
 
     /// Never throws: bad JSON, a newer version, an unknown kind or a malformed known kind all
@@ -75,6 +79,8 @@ public struct ContentEnvelope: Codable, Sendable, Equatable {
         switch body {
         case .text(let text, _):
             preview = wire.lp?.value.flatMap { $0.valid(in: text) ? $0.preview : nil }
+        case .profile(_, let photo, _):
+            if photo != nil, let ref = wire.full?.value, ref.isValid { full = ref }
         case .photo, .file:
             // An empty caption is the same as none.
             caption = wire.c?.value.map { String($0.prefix(Self.maxCaptionLength)) }.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
@@ -159,6 +165,7 @@ public struct ContentEnvelope: Codable, Sendable, Equatable {
         var ttl: Lenient<Int>?
         var c: Lenient<String>?
         var lp: Lenient<LinkPreview.Wire>?
+        var full: Lenient<FullPhotoRef>?
         var question: String?
         var options: [PollOption]?
         var multi: Bool?
@@ -191,6 +198,7 @@ public struct ContentEnvelope: Codable, Sendable, Equatable {
             case .timer(let secs): k = "timer"; seconds = Lenient(secs)
             case .profile(let profileName, let image, let version):
                 k = "profile"; name = profileName; photo = image.map { Lenient($0.base64EncodedString()) }; ver = Lenient(version)
+                if image != nil { full = env.full.map { Lenient($0) } }
             case .group(let groupName, let image, let version):
                 k = "group"; name = groupName; photo = image.map { Lenient($0.base64EncodedString()) }; ver = Lenient(version)
             case .unsupported(let kind): k = kind

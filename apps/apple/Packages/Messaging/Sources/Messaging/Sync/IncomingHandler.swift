@@ -295,13 +295,16 @@ public struct IncomingHandler: Sendable {
             // Only what a contact says about themselves; my own devices do not write a contact profile for me.
             if account == me.accountID {
                 // Another device of mine changed the profile: adopt it when it is newer; this device sends nothing.
-                try OwnProfile.adopt(name: name, photo: photo, ver: ver, repo: db, me: me.accountID)
+                try OwnProfile.adopt(name: name, photo: photo, ver: ver, full: envelope.full, repo: db, me: me.accountID)
                 return .ignored
             }
             // Only the chat's own peer (in a group: a member, which `groupAccepts` has checked), never a blocked account.
             guard account == chatID || ChatID.isGroup(chatID), try !db.isBlocked(account) else { return .ignored }
             guard ProfileMerge.accept(current: try db.profile(for: account)?.ver, incoming: ver) else { return .ignored }
-            try db.saveProfile(accountID: account, name: name, photo: photo, ver: ver)
+            if try db.saveProfile(accountID: account, name: name, photo: photo, ver: ver) {
+                // The full-size copy belongs to this version only; a version without one clears the old pointer.
+                try OwnProfile.setContactFull(photo == nil ? nil : envelope.full, ver: ver, account: account, repo: db)
+            }
             return .ignored
         }
     }
