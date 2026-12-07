@@ -435,3 +435,20 @@ func TestAccountDeleteKeepsMessageBlobs(t *testing.T) {
 		t.Fatalf("%d blobs left, want the message blob only", n)
 	}
 }
+
+func TestProfileUploadSizeCap(t *testing.T) {
+	x := setup(t)
+	const limit = 1_000_256 // 1,000,000 bytes plus 16 chunks x 16-byte tag
+	if res := x.c.Do(&x.me, "POST", "/v1/attachments?kind=profile", make([]byte, limit+1)); res.Status != 413 {
+		t.Fatalf("over the cap: %s", res)
+	}
+	if n := rows(t, x.d); n != 0 {
+		t.Fatalf("%d rows after a rejected upload", n)
+	}
+	if res := x.c.Do(&x.me, "POST", "/v1/attachments?kind=profile", make([]byte, limit)); res.Status != 200 {
+		t.Fatalf("at the cap: %s", res)
+	}
+	if res := x.c.Do(&x.me, "POST", "/v1/attachments", make([]byte, limit+1)); res.Status != 200 {
+		t.Fatalf("message attachments keep their own limit: %s", res)
+	}
+}

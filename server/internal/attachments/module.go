@@ -65,6 +65,9 @@ func (m *Module) upload(w http.ResponseWriter, r *http.Request) error {
 	if kind != kindMessage && kind != kindProfile {
 		return httpx.Err("bad_request", "kind must be message or profile")
 	}
+	if kind == kindProfile && size > maxProfileBytes {
+		return httpx.Err("too_large", "profile photo is over the size limit")
+	}
 	me := httpx.PrincipalFrom(r.Context()).AccountID
 	now := m.d.Now()
 	if kind == kindProfile {
@@ -118,6 +121,10 @@ func (m *Module) upload(w http.ResponseWriter, r *http.Request) error {
 	httpx.JSON(w, http.StatusOK, out)
 	return nil
 }
+
+// maxProfileBytes is the largest profile photo upload: the 1,000,000-byte photo
+// plus the attachment cipher's 16-byte tag per 65,536-byte chunk (16 chunks).
+const maxProfileBytes = 1_000_000 + 16*((1_000_000+65_535)/65_536)
 
 const (
 	kindMessage = "message"
