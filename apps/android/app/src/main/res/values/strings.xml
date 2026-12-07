@@ -404,6 +404,7 @@
     <string name="settings_profile">Profile</string>
     <string name="profile_edit_name">Edit name</string>
     <string name="profile_change_photo">Change photo</string>
+    <string name="profile_photo_visible_to_operator">Your profile photo is visible to the server operator.</string>
     <string name="profile_remove_photo">Remove photo</string>
     <string name="profile_photo_view">View photo</string>
     <string name="profile_photo_full_loading">Loading the full photo</string>

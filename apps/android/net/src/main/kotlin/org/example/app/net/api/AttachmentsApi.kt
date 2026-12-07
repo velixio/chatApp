@@ -58,6 +58,21 @@ class AttachmentsApi(private val client: ServerClient) {
         client.requestNoContent("DELETE", "/v1/attachments/profile", null, Auth.Session)
     }
 
+    /** `PUT /v1/me/photo`: the small profile photo as a raw JPEG body. The server keeps it unencrypted for its operator. */
+    suspend fun putMyPhoto(jpeg: ByteArray) {
+        val body = object : RequestBody() {
+            override fun contentType(): MediaType = "image/jpeg".toMediaType()
+            override fun contentLength(): Long = jpeg.size.toLong()
+            override fun writeTo(sink: BufferedSink) { sink.write(jpeg) }
+        }
+        client.requestRaw("PUT", "/v1/me/photo", body, emptyMap(), Auth.Session)
+    }
+
+    /** `DELETE /v1/me/photo`; 204 also when there was none. */
+    suspend fun deleteMyPhoto() {
+        client.requestNoContent("DELETE", "/v1/me/photo", null, Auth.Session)
+    }
+
     private fun startsAt(res: ServerClient.StreamResponse, from: Long): Boolean {
         if (res.status != 206) return false
         val m = Regex("""^bytes (\d+)-(\d+)/(\d+|\*)$""").matchEntire(res.headers["content-range"]?.trim() ?: return false) ?: return false

@@ -124,6 +124,12 @@ interface DeliveryApi {
 
     /** `DELETE /v1/attachments/profile`: removes the account's full-size profile photo on the server. */
     suspend fun deleteProfileAttachment() {}
+
+    /** `PUT /v1/me/photo`: the small profile photo (JPEG), stored unencrypted for the server operator. The default does nothing. */
+    suspend fun putMyPhoto(jpeg: ByteArray) {}
+
+    /** `DELETE /v1/me/photo`: removes that copy. The default does nothing. */
+    suspend fun deleteMyPhoto() {}
 }
 
 /**

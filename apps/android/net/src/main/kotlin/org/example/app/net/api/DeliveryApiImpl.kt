@@ -120,6 +120,10 @@ class DeliveryApiImpl(
 
     override suspend fun deleteProfileAttachment() = attachments.deleteProfile()
 
+    override suspend fun putMyPhoto(jpeg: ByteArray) = attachments.putMyPhoto(jpeg)
+
+    override suspend fun deleteMyPhoto() = attachments.deleteMyPhoto()
+
     /**
      * The member list is hostile input: at most 100 distinct accounts, a version of at least 0, a role this version does not
      * know read as `member` (the least it can be). Anything else is refused as `decoding`, like any reply that does not parse.

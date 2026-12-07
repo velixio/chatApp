@@ -7,6 +7,7 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
@@ -302,6 +303,7 @@ class LiveChatStore(
     init {
         receipts.attach(inbox, PendingReceipts(repo))
         reload()
+        syncServerPhoto()
         scope.launch {
             for (item in writes) {
                 try { item.job() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
@@ -573,6 +575,7 @@ class LiveChatStore(
         if (photo != null && !org.example.app.core.people.ProfilePhotoRule.isAcceptable(photo)) return
         write { profileSender.setPhoto(photo); requestFlush() }
         if (photo == null) removeProfilePhotoOnServer()
+        syncServerPhoto()
     }
 
     /** Uploads the full-size copy first, then stores the photo and publishes the profile with `full`. A failed upload still publishes the small photo. */
@@ -585,6 +588,40 @@ class LiveChatStore(
         fullPhotoCache?.remove(device.accountId)
         write { profileSender.setPhoto(photo, ref); requestFlush() }
         if (photo == null) removeProfilePhotoOnServer()
+        syncServerPhoto()
+    }
+
+    private val serverPhotoLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Keeps the server's unencrypted copy of the small profile photo (`PUT/DELETE /v1/me/photo`, shown to the server
+     * operator) in step with the own photo. Runs after the queued profile write, never blocks the caller, ignores
+     * failures (the next app start retries) and never logs the image. The version last uploaded is remembered in
+     * `profile.uploaded`; a photo set before this existed is uploaded once at start.
+     */
+    private fun syncServerPhoto() {
+        if (closed.get()) return
+        scope.launch {
+            try {
+                awaitWrites()
+                serverPhotoLock.withLock {
+                    val photo = profileSender.photo()
+                    val ver = profileSender.ver()
+                    val done = repo.get(UPLOADED_PHOTO_VER)?.decodeToString()?.takeIf { it.isNotEmpty() }
+                    if (photo == null) {
+                        // Removed: tell the server once, and only when a copy was uploaded.
+                        if (done != null) { server.deleteMyPhoto(); repo.set(UPLOADED_PHOTO_VER, ByteArray(0)) }
+                    } else {
+                        // The profile version, plus the photo's hash for a photo set while no version exists yet (no name).
+                        val mark = "$ver:${photo.contentHashCode()}"
+                        if (done != mark) {
+                            server.putMyPhoto(photo)
+                            repo.set(UPLOADED_PHOTO_VER, mark.encodeToByteArray())
+                        }
+                    }
+                }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
     }
 
     /** Asks the server to delete the full-size copy after the photo was removed. Best effort: a failure is ignored. */
@@ -1910,6 +1947,8 @@ class LiveChatStore(
 
     companion object {
         const val CACHED_MESSAGES = 50
+        /** Own-profile version and photo hash last uploaded with `PUT /v1/me/photo`; empty or missing for none. */
+        private const val UPLOADED_PHOTO_VER = "profile.uploaded"
         private const val ORPHAN_BLOB_AGE_MS = 10 * 60 * 1000L
         private const val WRITE_WAIT_MS = 10_000L
         private const val REPORTED_MESSAGES = 10
