@@ -25,9 +25,8 @@ func msg(_ c: MessageContent) -> Message {
 @MainActor @Test func foldersAndRequests() {
     let s = SampleChatStore()
     #expect(s.folders.map(\.name) == ["All", "Unread", "Personal", "Work"])
-    #expect(s.chats(in: .all).allSatisfy { !$0.isRequest })
+    #expect(s.chats(in: .all).contains { $0.isRequest })   // a stranger's chat is an ordinary row
     #expect(s.folderChipTitle(.unread) == "Unread 3")   // Riya, Dev (muted) and Family (muted)
-    #expect(s.messageRequestsRowTitle == "Message requests · 1")
 }
 
 @MainActor @Test func strangerFlow() {
@@ -116,7 +115,7 @@ func msg(_ c: MessageContent) -> Message {
     let s = SampleChatStore()
     let req = s.messageRequests[0]
     s.block(contactID: req.contactID!)
-    #expect(s.messageRequests.isEmpty && s.messageRequestsRowTitle == nil)
+    #expect(s.messageRequests.isEmpty && !s.chats(in: .all).contains { $0.contactID == req.contactID })
 }
 
 @MainActor @Test func addContactByUsername() async {

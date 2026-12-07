@@ -10,6 +10,19 @@ public struct Contact: Identifiable, Hashable, Codable, Sendable {
         self.displayName = displayName
         self.username = username
     }
+
+    /// "@name" for display, or `nil` when no username is known (never a bare "@").
+    public var handle: String? {
+        let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : "@" + name
+    }
+
+    /// The name to show: the display name, else the username, else `unknown` (the caller's localized word).
+    public func shownName(unknown: String) -> String {
+        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        return handle.map { String($0.dropFirst()) } ?? unknown
+    }
 }
 
 /// Shown only on the chat info page (UI design §5).

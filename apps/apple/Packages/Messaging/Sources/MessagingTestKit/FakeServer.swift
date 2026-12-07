@@ -45,6 +45,9 @@ public actor FakeServer {
     private var blocks: [String: Set<String>] = [:]             // account -> blocked accounts
     private var reports: [[String: String]] = []
     private var requestLog: [String] = []
+    /// Accounts whose profile endpoint answers 404, as the real server does when it is not allowed.
+    private var profileHidden: Set<String> = []
+    public func hideProfile(_ id: String) { profileHidden.insert(id) }
     private var requestFailures: [(prefix: String, count: Int, status: Int)] = []
     private var attachments: [String: Data] = [:]
     private var messageSeqs: [String: Int64] = [:]              // "device|conv|clientMsgID" -> seq
@@ -230,7 +233,7 @@ public actor FakeServer {
 
         var shape = rest
         if shape.count == 2, ["conversations", "users", "blocks", "attachments"].contains(shape[0]) { shape[1] = "{}" }
-        if shape.count == 3, shape[0] == "conversations" { shape[1] = "{}" }
+        if shape.count == 3, shape[0] == "conversations" || shape[0] == "accounts" { shape[1] = "{}" }
         if shape.count == 4, shape[0] == "conversations", shape[2] == "accounts" { shape[1] = "{}"; shape[3] = "{}" }
         if shape.count == 5, shape[0] == "conversations", shape[2] == "accounts" { shape[1] = "{}"; shape[3] = "{}" }
         let id = rest.count > 1 ? rest[1] : ""
@@ -248,6 +251,9 @@ public actor FakeServer {
         case "GET /inbox": return inbox(me, query)
         case "POST /inbox/ack": return ack(me, body)
         case "GET /users/{}": return user(id)
+        case "GET /accounts/{}/profile":
+            guard let a = accounts[id], !profileHidden.contains(id) else { return failure(404, "not_found") }
+            return json(200, UserSummaryOut(accountID: id, username: a.username, displayName: a.displayName))
         case "PUT /blocks/{}": blocks[accountID, default: []].insert(id); return noContent()
         case "DELETE /blocks/{}": blocks[accountID, default: []].remove(id); return noContent()
         case "GET /blocks": return ok(BlockList(accountIDs: blocks[accountID, default: []].sorted()))

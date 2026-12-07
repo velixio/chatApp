@@ -9,7 +9,7 @@ final class ChatFlowTests: XCTestCase {
         // Sample mode always reports a connection, so no banner (and no server address) shows.
         XCTAssertTrue(app.element("chatlist.chip.all").waitToExist())
         XCTAssertFalse(app.element("chatlist.strip").exists)
-        XCTAssertEqual(app.element("chatlist.requests").label, "Message requests · 1")
+        XCTAssertFalse(app.element("chatlist.requests").exists)
 
         app.element("chatlist.chip.unread").tap()
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chatlist.row.'"))
@@ -83,16 +83,13 @@ final class ChatFlowTests: XCTestCase {
         XCTAssertEqual(app.switches["verify.toggle"].value as? String, "1")
     }
 
-    func testAcceptRequest() {
+    func testAddRequestFromBar() {
         let app = XCUIApplication.launched()
-        app.element("chatlist.requests").tap()
-        app.element("requests.row.chat-stranger1").tap()
-        app.element("requests.accept").tap()
+        app.element("chatlist.row.chat-stranger1").tap()
+        XCTAssertTrue(app.element("request.bar").waitToExist())
+        app.element("request.add").tap()
         XCTAssertTrue(app.element("chat.composer.field").waitToExist())
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.element("chatlist.row.chat-stranger1").waitToExist())
-        XCTAssertFalse(app.element("chatlist.requests").exists)
+        XCTAssertFalse(app.element("request.bar").exists)
     }
 
     func testAddContactByUsername() {

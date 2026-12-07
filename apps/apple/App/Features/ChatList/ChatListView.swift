@@ -3,7 +3,6 @@ import SwiftUI
 
 enum ChatRoute: Hashable {
     case chat(id: String)
-    case requests
     case archive
     case info(chatID: String)
 }
@@ -71,7 +70,7 @@ struct ChatListView: View {
         NavigationSplitView {
             listColumn(selectedChatID: selectedChatID) { route in
                 switch route {
-                case .chat, .requests, .archive: path = [route]
+                case .chat, .archive: path = [route]
                 case .info: path.append(route)
                 }
             }
@@ -205,14 +204,13 @@ struct ChatDestination: View {
     var body: some View {
         switch route {
         case .chat(let id): ChatView(chatID: id, model: model, open: open)
-        case .requests: MessageRequestsView(model: model, open: open)
         case .archive: ArchiveView(model: model, open: open)
         case .info(let chatID): ChatInfoView(chatID: chatID, model: model)
         }
     }
 }
 
-/// Folder chips, connection banner, message requests row, and chats. Shared by iPhone and Mac.
+/// Folder chips, connection banner, and chats. Shared by iPhone and Mac.
 struct ChatListContent: View {
     @Bindable var model: AppModel
     var selectedChatID: String?
@@ -258,17 +256,6 @@ struct ChatListContent: View {
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
             #endif
-            if let title = model.messageRequestsRowTitle {
-                Button { open(.requests) } label: {
-                    Label(title, systemImage: "tray")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppColor.accent)
-                        .frame(minHeight: 36)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("chatlist.requests")
-            }
-
             if !model.archivedChats.isEmpty {
                 Button { open(.archive) } label: { ArchivedRowView(chats: model.archivedChats).frame(minHeight: 36) }
                     .buttonStyle(.plain)

@@ -138,13 +138,12 @@ private func text(_ message: Message?) -> String? {
         await rig.bob.store.syncInbox()
         let bob = rig.bob.store
         #expect(bob.messageRequests.map(\.id) == ["acc-ana"])
-        #expect(bob.messageRequestsRowTitle == "Message requests · 1")
-        #expect(bob.chats(in: .all).isEmpty)
+        #expect(bob.chats(in: .all).map(\.id) == ["acc-ana"])      // listed like any chat
+        #expect(bob.chats(in: .unread).map(\.id) == ["acc-ana"])
         #expect(bob.chat(id: "acc-ana")?.unreadCount == 1)
 
         bob.accept(requestID: "acc-ana")
         #expect(bob.messageRequests.isEmpty)
-        #expect(bob.messageRequestsRowTitle == nil)
         #expect(bob.chats(in: .all).map(\.id) == ["acc-ana"])
         #expect(bob.contacts.map(\.id) == ["acc-ana"])
         #expect(bob.chats(in: .unread).map(\.id) == ["acc-ana"])
@@ -386,7 +385,8 @@ private func text(_ message: Message?) -> String? {
         #expect(store.safetyNumber(for: "acc-bob")?.isVerified == false)
         #expect(try rig.ana.repo.safety(chatID: "acc-bob")?.verified == nil)
         await store.settle()
-        #expect(await rig.server.requests().count == requestsBefore)
+        // The one-time profile lookup for the new row is expected; nothing else may be sent.
+        #expect(await rig.server.requests().filter { !$0.hasPrefix("GET /v1/accounts/") }.count == requestsBefore)
     }
 
     @Test func systemLineMapping() async throws {
@@ -499,6 +499,20 @@ private func text(_ message: Message?) -> String? {
         #expect(await rig.ana.store.addContact(username: "nobody") == nil)
         #expect(rig.ana.store.ensureChat(with: "acc-bob") == "acc-bob")
         #expect(rig.ana.store.chat(id: "acc-bob")?.isRequest == false)
+    }
+
+    @Test func replyingAcceptsRequest() async throws {
+        let rig = try await Rig.make()
+        try await rig.anaChatsWithBob()
+        rig.ana.store.send(.text("hello"), in: "acc-bob")
+        await rig.ana.store.settle()
+        await rig.bob.store.syncInbox()
+        let bob = rig.bob.store
+        #expect(bob.chat(id: "acc-ana")?.isRequest == true)
+        bob.send(.text("hi back"), in: "acc-ana")
+        #expect(bob.chat(id: "acc-ana")?.isRequest == false)
+        #expect(bob.messageRequests.isEmpty)
+        #expect(bob.contacts.map(\.id) == ["acc-ana"])
     }
 
     @Test func noReadReceiptForRequestUntilAccepted() async throws {

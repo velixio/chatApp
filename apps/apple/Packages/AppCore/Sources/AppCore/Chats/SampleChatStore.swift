@@ -80,7 +80,7 @@ public final class SampleChatStore: ChatStore {
 
     public func chats(in folder: ChatFolder) -> [Chat] {
         ChatListOrder.sorted(allChats
-            .filter { !$0.isRequest && !$0.archived }
+            .filter { !$0.archived }
             .filter { chat in
                 switch folder.kind {
                 case .all: true
@@ -105,11 +105,6 @@ public final class SampleChatStore: ChatStore {
 
     public var messageRequests: [Chat] { allChats.filter(\.isRequest) }
 
-    public var messageRequestsRowTitle: String? {
-        let count = messageRequests.count
-        return count > 0 ? "Message requests · \(count)" : nil
-    }
-
     public func chat(id: String) -> Chat? { allChats.first { $0.id == id } }
 
     public func contact(id: String) -> Contact? {
@@ -122,6 +117,7 @@ public final class SampleChatStore: ChatStore {
 
     public func send(_ content: MessageContent, in chatID: String, replyTo: String?, preview: LinkPreviewCard?) {
         defer { onChange?() }
+        if chat(id: chatID)?.isRequest == true { accept(requestID: chatID) }   // replying accepts a request, exactly like Add
         if case .text = content, let i = index(of: chatID) { allChats[i].draft = nil }
         let sentAt = Date()
         let ttl = timers[chatID] ?? 0
