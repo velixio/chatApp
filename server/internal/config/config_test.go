@@ -97,7 +97,7 @@ func TestLoadOverridesAndOptional(t *testing.T) {
 		SMTPURL: "smtp://u:p@h:587", MailFrom: "hi@x.test", TURNSecret: "s3", Relays: []Relay{{Host: "turn1.x"}},
 		PushGatewayURL: "https://push.test", PushKeyFile: "/k.pem", PushServerID: "srv1",
 		EscrowKeyFile: "/e.pem", AppleAppIDs: []string{"T1.a.b", "T2.c.d"}, DocsDir: "/docs", TrustProxy: true,
-		UpdateCheck: true, UpdateRepo: "velixio/chatApp", UpdateURL: "https://api.github.com/repos/velixio/chatApp/releases/latest",
+		UpdateCheck: true, LogLevel: "info", UpdateRepo: "velixio/chatApp", UpdateURL: "https://api.github.com/repos/velixio/chatApp/releases/latest",
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("cfg = %+v\nwant %+v", cfg, want)
@@ -367,5 +367,21 @@ func TestUpdateConfig(t *testing.T) {
 		if _, _, err := Load(mapEnv(env), noFiles); err == nil {
 			t.Errorf("%s=%q accepted", k, v)
 		}
+	}
+}
+
+func TestLoadLogLevel(t *testing.T) {
+	cfg, _, err := Load(mapEnv(baseEnv()), noFiles)
+	if err != nil || cfg.LogLevel != "info" {
+		t.Fatalf("default: %v %q", err, cfg.LogLevel)
+	}
+	env := baseEnv()
+	env["APP_LOG_LEVEL"] = "DEBUG"
+	if cfg, _, err = Load(mapEnv(env), noFiles); err != nil || cfg.LogLevel != "debug" {
+		t.Fatalf("debug: %v %q", err, cfg.LogLevel)
+	}
+	env["APP_LOG_LEVEL"] = "loud"
+	if _, _, err = Load(mapEnv(env), noFiles); err == nil {
+		t.Fatal("bad level accepted")
 	}
 }

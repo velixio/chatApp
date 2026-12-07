@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/drag0n-flyer/myApp/server/internal/core"
 	"github.com/drag0n-flyer/myApp/server/internal/httpx"
 )
 
@@ -71,6 +72,7 @@ func (m *Module) getInbox(w http.ResponseWriter, r *http.Request) error {
 	if more {
 		items = items[:limit]
 	}
+	m.d.Log.Info("inbox fetched", "dev", core.ShortID(p.DeviceID), "count", len(items), "more", more)
 	httpx.JSON(w, http.StatusOK, struct {
 		Items []InboxItem `json:"items"`
 		More  bool        `json:"more"`
@@ -92,6 +94,7 @@ func (m *Module) ackInbox(w http.ResponseWriter, r *http.Request) error {
 	if _, err := m.d.DB.Exec(r.Context(), `delete from inbox where device_id = $1 and cursor <= $2`, p.DeviceID, *in.UpTo); err != nil {
 		return err
 	}
+	m.d.Log.Info("inbox acked", "dev", core.ShortID(p.DeviceID))
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

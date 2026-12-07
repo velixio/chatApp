@@ -294,15 +294,19 @@ func (m *Module) Push(ctx context.Context, deviceID string, kind core.PushKind, 
 	resp, err := m.hc.Do(req)
 	if err != nil {
 		m.failed.Add(1)
+		m.d.Log.Info("push", "dev", core.ShortID(deviceID), "kind", gwKind, "result", "failed", "status", 0)
 		return errors.New("push: gateway request failed")
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	result := "sent"
 	if resp.StatusCode/100 == 2 {
 		m.sent.Add(1)
 	} else {
 		m.failed.Add(1)
+		result = "failed"
 	}
+	m.d.Log.Info("push", "dev", core.ShortID(deviceID), "kind", gwKind, "result", result, "status", resp.StatusCode)
 	switch {
 	case resp.StatusCode == http.StatusGone:
 		_, err := m.d.DB.Exec(ctx,

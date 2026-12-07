@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -32,6 +33,7 @@ type Config struct {
 	UpdateRepo                                                                     string   // APP_UPDATE_REPO: owner/name whose releases are checked; default velixio/chatApp
 	UpdateURL                                                                      string   // APP_UPDATE_URL: latest-release API URL; default derived from UpdateRepo
 	CrashReportDSN                                                                 string   // CRASH_REPORT_DSN: where panic reports are sent; empty (default) sends none
+	LogLevel                                                                       string   // APP_LOG_LEVEL: debug, info, warn or error; default info
 }
 
 // AndroidApp is an Android app the operator trusts for passkeys: its package
@@ -126,6 +128,10 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	}
 	c.Listen = orDefault(getenv("APP_LISTEN"), ":8080")
 	c.AdminListen = orDefault(getenv("APP_ADMIN_LISTEN"), "127.0.0.1:9090")
+	c.LogLevel = strings.ToLower(orDefault(getenv("APP_LOG_LEVEL"), "info"))
+	if _, err := ParseLogLevel(c.LogLevel); err != nil {
+		return Config{}, Policy{}, err
+	}
 	c.DataDir = orDefault(getenv("APP_DATA_DIR"), "/var/lib/appserver")
 	c.SMTPURL = getenv("APP_SMTP_URL")
 	c.MailFrom = orDefault(getenv("APP_MAIL_FROM"), "no-reply@"+c.Host)
@@ -315,4 +321,19 @@ func parseRelays(s string) []Relay {
 		out = append(out, Relay{Host: host, Region: region})
 	}
 	return out
+}
+
+// ParseLogLevel maps debug, info, warn or error to a slog level.
+func ParseLogLevel(s string) (slog.Level, error) {
+	switch strings.ToLower(s) {
+	case "debug":
+		return slog.LevelDebug, nil
+	case "info", "":
+		return slog.LevelInfo, nil
+	case "warn":
+		return slog.LevelWarn, nil
+	case "error":
+		return slog.LevelError, nil
+	}
+	return 0, fmt.Errorf("config: APP_LOG_LEVEL must be debug, info, warn or error")
 }

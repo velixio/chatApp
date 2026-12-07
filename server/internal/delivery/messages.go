@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/drag0n-flyer/myApp/server/internal/core"
 	"github.com/drag0n-flyer/myApp/server/internal/httpx"
 	"github.com/jackc/pgx/v5"
 )
@@ -62,6 +63,7 @@ func (m *Module) postMessage(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	var seq int64
+	recipients, dup := 0, true
 	err = m.inTx(r.Context(), func(ctx context.Context, tx pgx.Tx) error {
 		// The conversation row lock orders messages and commits, so seq
 		// order is commit order.
@@ -168,6 +170,7 @@ func (m *Module) postMessage(w http.ResponseWriter, r *http.Request) error {
 		}
 
 		s := seq
+		recipients, dup = len(to), false
 		return m.deliver(ctx, tx, to, InboxItem{
 			Kind: "message", ConversationID: id, Seq: &s, Epoch: *in.Epoch,
 			SenderAccountID: p.AccountID, SenderDeviceID: p.DeviceID, Payload: ciphertext, SentAt: now, ExpiresAt: expiresAt,
@@ -176,6 +179,8 @@ func (m *Module) postMessage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	m.d.Log.Info("message accepted", "acct", core.ShortID(p.AccountID), "dev", core.ShortID(p.DeviceID),
+		"conv", core.ShortID(id), "seq", seq, "recipient_devices", recipients, "duplicate", dup)
 	httpx.JSON(w, http.StatusOK, struct {
 		Seq int64 `json:"seq"`
 	}{seq})

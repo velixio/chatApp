@@ -130,3 +130,11 @@ type Deps struct {
 	Live      Disconnector
 	Groups    GroupLeaver // may be nil (modules that never delete accounts)
 }
+
+// ShortID returns the first 8 characters of an ID, for logs.
+func ShortID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
