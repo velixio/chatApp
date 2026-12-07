@@ -63,14 +63,23 @@ final class NotificationActions: NSObject, UNUserNotificationCenterDelegate {
 
     // MARK: UNUserNotificationCenterDelegate (iPhone; the Mac's `MacRinger` forwards responses to `handle`)
 
+    // The completion-handler forms, not the `async` ones: the async bridge calls UIKit's completion handler from a
+    // background thread, and UIKit raises an exception for that (TestFlight crash in 0.4.6 on a notification tap).
+    // Here the handler is always called on the main thread.
+
     /// Unchanged from before: nothing is shown while the app is in the foreground.
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
-        -> UNNotificationPresentationOptions {
-        []
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
+        Task { @MainActor in completionHandler([]) }
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        await handle(response)
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
+        nonisolated(unsafe) let response = response
+        Task { @MainActor in
+            await self.handle(response)
+            completionHandler()
+        }
     }
 
     // MARK: Responses
