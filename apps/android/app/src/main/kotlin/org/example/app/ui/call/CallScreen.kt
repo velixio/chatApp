@@ -135,7 +135,7 @@ object SystemCallClock : CallClock {
     override suspend fun awaitNextSecond() = delay(1_000)
 }
 
-private val ALWAYS_OFF = kotlinx.coroutines.flow.MutableStateFlow(false)
+internal val ALWAYS_OFF = kotlinx.coroutines.flow.MutableStateFlow(false)
 private val ALWAYS_ON = kotlinx.coroutines.flow.MutableStateFlow(true)
 
 private val CallBackdrop = Brush.verticalGradient(listOf(Color(0xFF2A3560), Color(0xFF11142B), Color(0xFF070914)))

@@ -197,7 +197,7 @@ fun VideoStage(
  * or the composition is abandoned. The feed and its role (large or tile) key the renderer: a swap makes new ones, so each has the right z-order. A new [egl] object on a recomposition does not make another renderer.
  */
 @Composable
-private fun FeedView(feed: VideoFeed, egl: EglBase.Context, mirror: Boolean, overlay: Boolean, modifier: Modifier) {
+internal fun FeedView(feed: VideoFeed, egl: EglBase.Context, mirror: Boolean, overlay: Boolean, modifier: Modifier) {
     key(feed, overlay) {
         AndroidView(
             factory = { context ->

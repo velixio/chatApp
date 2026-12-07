@@ -19,11 +19,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.example.app.calls.android.media.CallVideo
+import org.example.app.calls.android.media.VideoFeed
+import org.webrtc.EglBase
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -33,6 +43,9 @@ import org.example.app.ui.Avatar
 private val Backdrop = Brush.verticalGradient(listOf(Color(0xFF2A3560), Color(0xFF11142B), Color(0xFF070914)))
 private val AnswerGreen = Color(0xFF2FB457)
 
+/** Over the caller's video, so the name and the buttons stay readable. */
+private val PreviewScrim = Brush.verticalGradient(listOf(Color(0x99000000), Color(0x33000000), Color(0xB3000000)))
+
 /** A ringing call shown in the app: who is calling, Decline and Answer. Always dark. */
 @Composable
 fun IncomingCallScreen(viewModel: CallViewModel, modifier: Modifier = Modifier) {
@@ -41,6 +54,25 @@ fun IncomingCallScreen(viewModel: CallViewModel, modifier: Modifier = Modifier) 
     // Answering asks for the microphone (and the camera for video) first; a refusal leaves the call ringing.
     val access = rememberCallAccess()
     CallAccessDialog(access)
+    // Early video: the caller's video shows behind the buttons only while this screen is on screen (never on the lock screen).
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.setPreviewVisible(true)
+                Lifecycle.Event.ON_STOP -> viewModel.setPreviewVisible(false)
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            viewModel.setPreviewVisible(false)
+        }
+    }
+    val surface by CallVideo.surface.collectAsStateWithLifecycle()
+    val remoteOn by (surface?.remoteVideoOn ?: ALWAYS_OFF).collectAsStateWithLifecycle()
+    val showPreview = current.isPreviewing && remoteOn
     IncomingCallContent(
         name = viewModel.contactName(current),
         onDecline = viewModel::decline,
@@ -53,6 +85,8 @@ fun IncomingCallScreen(viewModel: CallViewModel, modifier: Modifier = Modifier) 
         modifier = modifier,
         colorKey = current.contactId,
         isVideo = current.isVideoCall,
+        previewFeed = if (showPreview) surface?.remote else null,
+        previewEgl = if (showPreview) surface?.eglContext else null,
     )
 }
 
@@ -61,10 +95,22 @@ fun IncomingCallScreen(viewModel: CallViewModel, modifier: Modifier = Modifier) 
  * of the iPhone's CallKit screen).
  */
 @Composable
-fun IncomingCallContent(name: String, onDecline: () -> Unit, onAnswer: () -> Unit, modifier: Modifier = Modifier, colorKey: String? = null, isVideo: Boolean = false) {
+fun IncomingCallContent(
+    name: String, onDecline: () -> Unit, onAnswer: () -> Unit, modifier: Modifier = Modifier, colorKey: String? = null, isVideo: Boolean = false,
+    /** Early video: the caller's live video, shown full-bleed behind the name and buttons. Null on the lock screen and when there is none. */
+    previewFeed: VideoFeed? = null, previewEgl: EglBase.Context? = null,
+) {
     CallTheme {
         CallBackHandler(onMinimise = null)
         Box(modifier.fillMaxSize().background(Backdrop).consumeTouches()) {
+            val previewing = previewFeed != null && previewEgl != null
+            if (previewFeed != null && previewEgl != null) {
+                val remoteLabel = stringResource(R.string.call_remote_video)
+                Box(Modifier.fillMaxSize().testTag("incoming_preview").semantics { contentDescription = remoteLabel }) {
+                    FeedView(previewFeed, previewEgl, mirror = false, overlay = false, Modifier.fillMaxSize())
+                }
+                Box(Modifier.fillMaxSize().background(PreviewScrim))
+            }
             val landscape = isLandscape()
             val stage: @Composable (Modifier) -> Unit = { m ->
                 Column(
@@ -72,7 +118,7 @@ fun IncomingCallContent(name: String, onDecline: () -> Unit, onAnswer: () -> Uni
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Box(Modifier.padding(bottom = 8.dp).ringingRings(true)) { Avatar(name, size = 160.dp, colorKey = colorKey) }
+                    if (!previewing) Box(Modifier.padding(bottom = 8.dp).ringingRings(true)) { Avatar(name, size = 160.dp, colorKey = colorKey) }
                     Text(name, style = MaterialTheme.typography.headlineLarge, color = Color.White, textAlign = TextAlign.Center)
                     Text(stringResource(if (isVideo) R.string.call_incoming_video else R.string.call_incoming), style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.7f))
                 }
