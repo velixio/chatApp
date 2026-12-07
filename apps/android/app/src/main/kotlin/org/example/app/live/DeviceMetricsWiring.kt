@@ -1,0 +1,186 @@
+package org.example.app.live
+
+import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Debug
+import android.os.PowerManager
+import android.os.Process
+import android.util.Log
+import java.util.concurrent.Executor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.example.app.AppGraph
+import org.example.app.BuildConfig
+import org.example.app.contracts.ServerException
+import org.example.app.core.calls.CallState
+import org.example.app.net.api.DeviceMetricsApi
+import org.example.app.net.diagnostics.DeviceInfo
+import org.example.app.net.diagnostics.DeviceMetricsPolicy
+import org.example.app.net.diagnostics.MetricActivity
+import org.example.app.net.diagnostics.MetricEvent
+import org.example.app.net.diagnostics.PlatformReading
+
+private const val TAG = "DeviceMetrics"
+
+/**
+ * Device health metrics (spec 2026-12-07-device-health-metrics). Reads the platform values and feeds
+ * [DeviceMetricsPolicy], which decides what is kept and when it is sent. Nothing heavy runs at install: the graph is
+ * only touched once the first activity starts.
+ */
+class DeviceMetricsWiring private constructor(private val app: Application, private val graph: () -> AppGraph) {
+    private val policy = DeviceMetricsPolicy()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val uploading = Mutex()
+    private val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
+    private val battery = app.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+    private val lock = Any()
+    private var started = 0
+    private var tickJob: Job? = null
+    private var callWatch: Job? = null
+    private var call: CallState? = null
+    private var thermalStatus = -1
+
+    private fun install() {
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) {
+                val first = synchronized(lock) { ++started == 1 }
+                if (first) onForeground()
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                val last = synchronized(lock) { --started == 0 }
+                if (last) onBackground()
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        })
+        val inline = Executor { it.run() }
+        power.addThermalStatusListener(inline) { status ->
+            val changed = synchronized(lock) { (status != thermalStatus).also { thermalStatus = status } }
+            if (changed && foreground()) record(MetricEvent.Thermal)
+        }
+    }
+
+    private fun foreground() = synchronized(lock) { started > 0 }
+
+    private fun onForeground() {
+        record(MetricEvent.Foreground)
+        tickJob?.cancel()
+        tickJob = scope.launch {
+            while (true) {
+                delay(DeviceMetricsPolicy.TICK_MS)
+                record(MetricEvent.Tick)
+                upload(background = false)
+            }
+        }
+        if (callWatch == null) callWatch = scope.launch { watchCalls() }
+        scope.launch { upload(background = false) }
+    }
+
+    private fun onBackground() {
+        tickJob?.cancel()
+        tickJob = null
+        record(MetricEvent.Background)
+        scope.launch { upload(background = true) }
+    }
+
+    private suspend fun watchCalls() {
+        try {
+            graph().callEngine.state.collect { next ->
+                val was = call?.takeIf { !it.isEnded }
+                val now = next?.takeIf { !it.isEnded }
+                call = now
+                when {
+                    was == null && now != null -> record(MetricEvent.CallStart)
+                    was != null && now == null -> record(MetricEvent.CallEnd)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "call watch stopped: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun activity(): MetricActivity {
+        val c = call ?: return MetricActivity.Idle
+        return if (c.isVideoOn) MetricActivity.CallVideo else MetricActivity.CallAudio
+    }
+
+    private fun record(event: MetricEvent) {
+        try {
+            policy.record(event, activity(), read())
+        } catch (e: Exception) {
+            Log.w(TAG, "sample failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun read(): PlatformReading {
+        val status = power.currentThermalStatus
+        synchronized(lock) { thermalStatus = status }
+        val pct = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val sticky: Intent? = app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val temp = sticky?.takeIf { it.hasExtra(BatteryManager.EXTRA_TEMPERATURE) }?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
+        return PlatformReading(
+            thermalStatus = status,
+            batteryPct = pct,
+            charging = battery.isCharging,
+            lowPower = power.isPowerSaveMode,
+            batteryTempTenthsC = temp,
+            cpuTotalMs = Process.getElapsedCpuTime(),
+            pssKb = Debug.getPss(),
+        )
+    }
+
+    /** Sends queued samples in batches. Skips when not due or when nobody is signed in; failures stay queued. */
+    private suspend fun upload(background: Boolean) {
+        if (!policy.uploadDue(background)) return
+        uploading.withLock {
+            if (!policy.uploadDue(background)) return
+            try {
+                val client = graph().openSession()?.client ?: return
+                val api = DeviceMetricsApi(client)
+                val info = DeviceInfo(Build.MODEL, Build.VERSION.RELEASE, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString())
+                while (true) {
+                    val batch = policy.nextBatch()
+                    if (batch.isEmpty()) return
+                    try {
+                        api.upload(policy.body(info, batch))
+                        policy.uploaded(batch.size)
+                    } catch (e: ServerException) {
+                        // A rejected body (400) would be rejected again: drop it. Anything else stays queued.
+                        if (e.status == 400) policy.uploaded(batch.size) else { policy.uploadFailed(); return }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                policy.uploadFailed()
+                Log.w(TAG, "upload failed: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    companion object {
+        fun install(app: Application, graph: () -> AppGraph) {
+            DeviceMetricsWiring(app, graph).install()
+        }
+    }
+}

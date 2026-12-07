@@ -2,6 +2,7 @@ package org.example.app
 
 import android.app.Application
 import android.content.Context
+import org.example.app.live.DeviceMetricsWiring
 import org.example.app.live.PushWiring
 import org.example.app.reports.CrashReporter
 
@@ -16,5 +17,6 @@ class App : Application() {
         super.onCreate()
         CrashReporter.install(this, getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE))
         PushWiring.install(this) { graph }
+        DeviceMetricsWiring.install(this) { graph }
     }
 }
