@@ -109,8 +109,9 @@ jobs:
           xcodebuild -project apps/apple/App.xcodeproj -scheme AppMac -configuration Release \
             -destination 'generic/platform=macOS' -archivePath "$work/App.xcarchive" \
             "${auth[@]}" DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
-            ENABLE_HARDENED_RUNTIME=YES DEFAULT_SERVER_HOST=chat.maya.me \
-            PASSKEY_DOMAINS=chat.maya.me "${version_args[@]}" archive
+            ENABLE_HARDENED_RUNTIME=YES DEFAULT_SERVER_HOST="$SERVER_HOST" \
+            PASSKEY_DOMAINS="$SERVER_HOST" "${version_args[@]}" archive 2>&1 | tee "$work/archive.log" \
+            || { grep -E "error:|\*\* ARCHIVE FAILED" "$work/archive.log" | head -20 | sed "s/^/::error::/"; exit 1; }
 
           options="$work/ExportOptions.plist"
           plutil -create xml1 "$options"
@@ -118,7 +119,8 @@ jobs:
           plutil -insert teamID -string "$TEAM_ID" "$options"
           plutil -insert signingStyle -string automatic "$options"
           xcodebuild -exportArchive -archivePath "$work/App.xcarchive" \
-            -exportOptionsPlist "$options" -exportPath "$work/export" "${auth[@]}"
+            -exportOptionsPlist "$options" -exportPath "$work/export" "${auth[@]}" 2>&1 | tee "$work/export.log" \
+            || { grep -E "error:|\*\* EXPORT FAILED" "$work/export.log" | head -20 | sed "s/^/::error::/"; exit 1; }
 
           app="$work/export/App.app"
           codesign --verify --deep --strict "$app"
