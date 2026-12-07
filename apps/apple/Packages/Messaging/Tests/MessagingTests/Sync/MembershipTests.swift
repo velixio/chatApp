@@ -191,7 +191,8 @@ private struct Rig {
         try await rig.ana1.syncInbox()
         #expect(try rig.ana1.repo.conversations(chatID: "acc-bob").count == 2)
         let preferred = try #require(try rig.ana1.repo.preferredConversation(chatID: "acc-bob"))
-        #expect(preferred.serverID == min(first, second.serverID))
+        // The one stored last is preferred.
+        #expect(preferred.serverID == second.serverID && preferred.serverID != first)
         #expect(try rig.ana1.safety(with: "acc-bob") == before)
         #expect(try rig.ana1.lines(with: "acc-bob").isEmpty)
     }
