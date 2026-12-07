@@ -100,10 +100,10 @@ import Testing
         q.add(MetricSample(at: t0, event: .callStart, activity: .callVideo, thermal: 2, batteryPct: nil, charging: nil,
                            lowPower: true, cpuMs: 0, memMb: 99))
         q.addMetricKit(Data(#"{"a":1}"#.utf8))
-        let info = DeviceMetricsInfo(platform: "ios", model: "iPhone15,2", os: "27.0", appVersion: "0.5.0", appBuild: "12")
+        let info = DeviceMetricsInfo(platform: "iphone", model: "iPhone15,2", os: "27.0", appVersion: "0.5.0", appBuild: "12")
         let body = try DeviceMetricsBody.encode(q.nextBatch()!, info: info)
         let o = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
-        #expect(o["platform"] as? String == "ios")
+        #expect(o["platform"] as? String == "iphone")
         #expect(o["model"] as? String == "iPhone15,2")
         #expect(o["os"] as? String == "27.0")
         #expect(o["appVersion"] as? String == "0.5.0")

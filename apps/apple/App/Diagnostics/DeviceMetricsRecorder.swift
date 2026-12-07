@@ -161,9 +161,9 @@ final class DeviceMetricsRecorder {
         let bundle = Bundle.main.infoDictionary
         let v = ProcessInfo.processInfo.operatingSystemVersion
         #if os(iOS)
-        let platform = "ios", key = "hw.machine"
+        let platform = "iphone", key = "hw.machine"
         #else
-        let platform = "macos", key = "hw.model"
+        let platform = "mac", key = "hw.model"
         #endif
         return DeviceMetricsInfo(
             platform: platform, model: sysctlString(key) ?? "unknown",
