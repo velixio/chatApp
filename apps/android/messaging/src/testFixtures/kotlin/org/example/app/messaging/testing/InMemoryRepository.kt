@@ -248,6 +248,7 @@ class InMemoryRepository : Repository {
         require(s.conversations.values.none { it.serverId != c.serverId && it.groupId.contentEquals(c.groupId) }) { "group_id" }
         s.conversations[c.serverId] = c
         s.conversationOrder.add(c.serverId)   // a no-op when already present: an update keeps its place
+        Unit
     }
     override fun deleteConversation(serverId: String) = tx { s.conversations.remove(serverId); s.conversationOrder.remove(serverId); s.members.remove(serverId); Unit }
     override fun conversations(chatId: String) = tx { s.conversations.values.filter { it.chatId == chatId } }
