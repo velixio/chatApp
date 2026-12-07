@@ -45,3 +45,12 @@ import Foundation
     e.simulateIncoming(from: Contact(id: "x", displayName: "X", username: "x"), video: true)
     #expect(e.state?.contact == riya && e.state?.phase == .connecting)
 }
+
+@Test func incomingCallHidesInCallControlsUntilAnswered() {
+    let e = engine()
+    e.simulateIncoming(from: Contact(id: "x", displayName: "X", username: "x"), video: true)
+    #expect(e.state?.phase == .incoming && e.state?.isVideoCall == true)
+    #expect(e.state?.showsInCallControls == false)
+    e.answer(video: true)
+    #expect(e.state?.showsInCallControls == true)
+}

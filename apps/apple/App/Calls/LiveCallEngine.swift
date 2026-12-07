@@ -282,7 +282,21 @@ extension LiveCallEngine: @MainActor CallEngine {
     #endif
     func setVideo(_ on: Bool) { if let runner { send(.setVideo(on), to: runner) } }
     func end() { hangUpFromApp(.hangup) }
-    func answer(video: Bool) { if let runner { send(.answer(video: video), to: runner) } }
+    /// Accept in our own UI. iPhone: a call CallKit knows is answered through a `CXAnswerCallAction` request, like
+    /// the system banner; it comes back as `callKitAnswer`. Refused or unknown to CallKit: answer here.
+    func answer(video: Bool) {
+        guard let runner else { return }
+        #if os(iOS)
+        if hasLiveCall, let kit = kitID(runner.callID), let callKit {
+            callKit.requestAnswer(callID: kit) { [weak self] in
+                guard let self, let r = self.runner else { return }
+                self.send(.answer(video: video), to: r)
+            }
+            return
+        }
+        #endif
+        send(.answer(video: video), to: runner)
+    }
     func decline() { hangUpFromApp(.decline) }
 
     /// End or Decline in our own UI. iPhone: a call CallKit knows is ended through a `CXEndCallAction` request, which
