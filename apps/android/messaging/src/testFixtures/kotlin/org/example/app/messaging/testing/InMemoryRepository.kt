@@ -249,7 +249,7 @@ class InMemoryRepository : Repository {
     override fun conversations(chatId: String) = tx { s.conversations.values.filter { it.chatId == chatId } }
     override fun conversation(serverId: String) = tx { s.conversations[serverId] }
     override fun conversationByGroup(groupId: ByteArray) = tx { s.conversations.values.firstOrNull { it.groupId.contentEquals(groupId) } }
-    override fun preferredConversation(chatId: String) = tx { s.conversations.values.firstOrNull { it.chatId == chatId && it.active } }
+    override fun preferredConversation(chatId: String) = tx { s.conversations.values.filter { it.chatId == chatId && it.active }.sortedWith(compareByDescending<ConversationRecord> { it.createdAt }.thenBy { it.serverId }).firstOrNull() }
     override fun setEpoch(serverId: String, epoch: Long) = tx { s.conversations[serverId]?.let { s.conversations[serverId] = it.copy(epoch = epoch) }; Unit }
     override fun pinInnerMode(serverId: String, mode: String): Boolean = tx {
         requireMode(mode)

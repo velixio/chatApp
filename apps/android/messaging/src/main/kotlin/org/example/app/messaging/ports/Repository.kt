@@ -363,7 +363,7 @@ interface Repository {
     fun conversations(chatId: String): List<ConversationRecord>
     fun conversation(serverId: String): ConversationRecord?
     fun conversationByGroup(groupId: ByteArray): ConversationRecord?
-    /** The active conversation with the smallest server ID. */
+    /** The active conversation created or joined last here (`createdAt`); the smallest server ID breaks a tie. */
     fun preferredConversation(chatId: String): ConversationRecord?
     fun setEpoch(serverId: String, epoch: Long)
     /** Pins `inner_mode` only while it is null. A different pinned value is kept, `mode_mismatch` is set and false is returned. */

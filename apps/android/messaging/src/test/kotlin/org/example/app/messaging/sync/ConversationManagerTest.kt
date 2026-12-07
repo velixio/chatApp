@@ -40,6 +40,33 @@ class ConversationManagerTest {
         rig.assertLockDiscipline()
     }
 
+    private fun record(id: String, createdAt: Long, active: Boolean = true, group: Byte = id.last().code.toByte()) =
+        org.example.app.messaging.ports.ConversationRecord(id, "acc-bob", byteArrayOf(group), "e2ee", null, false, 0, active, createdAt)
+
+    @Test
+    fun preferredIsTheNewestActiveConversation() = runTest {
+        val rig = Rig().start()
+        rig.ana1.repo.upsertConversation(record("c-1", createdAt = 100))
+        rig.ana1.repo.upsertConversation(record("c-2", createdAt = 200))
+        rig.ana1.repo.upsertConversation(record("c-3", createdAt = 300, active = false))
+        assertEquals("c-2", rig.ana1.repo.preferredConversation("acc-bob")?.serverId)
+    }
+
+    @Test
+    fun preferredBreaksATieWithTheSmallestId() = runTest {
+        val rig = Rig().start()
+        rig.ana1.repo.upsertConversation(record("c-2", createdAt = 100))
+        rig.ana1.repo.upsertConversation(record("c-1", createdAt = 100))
+        assertEquals("c-1", rig.ana1.repo.preferredConversation("acc-bob")?.serverId)
+    }
+
+    @Test
+    fun preferredIsTheOnlyActiveConversation() = runTest {
+        val rig = Rig().start()
+        rig.ana1.repo.upsertConversation(record("c-1", createdAt = 100))
+        assertEquals("c-1", rig.ana1.repo.preferredConversation("acc-bob")?.serverId)
+    }
+
     @Test
     fun createAddsAllDevicesAndStoresServerMode() = runTest {
         val rig = Rig().start()

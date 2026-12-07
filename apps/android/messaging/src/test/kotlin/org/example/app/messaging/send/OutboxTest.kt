@@ -254,6 +254,43 @@ class OutboxTest {
     }
 
     @Test
+    fun noPeerDeviceMarksTheConversationInactiveAndRetriesOnceInANewOne() = runTest {
+        val rig = Rig().start()
+        val old = rig.ana1.manager.create("acc-bob")
+        var refused = 0
+        val api = object : DeliveryApi by rig.ana1.api {
+            override suspend fun postMessage(id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String): Long {
+                if (id == old.serverId) { refused += 1; throw ServerException(409, "no_peer_device", null, null) }
+                return rig.ana1.api.postMessage(id, epoch, ciphertext, escrow, clientMsgId)
+            }
+        }
+        val outbox = Outbox(rig.ana1.me, rig.ana1.mls, api, rig.ana1.repo, rig.ana1.lock, rig.ana1.clock, rig.ana1.manager, rig.ana1.escrow, syncOnce = {}, readReceiptsEnabled = { true })
+        outbox.send(text("m-1"), rig.ana1.repo.conversation(old.serverId)!!)
+        assertEquals(1, refused)
+        assertFalse(rig.ana1.repo.conversation(old.serverId)!!.active)
+        val fresh = rig.ana1.repo.preferredConversation("acc-bob")!!
+        assertTrue(old.serverId != fresh.serverId)
+        assertEquals(fresh.serverId, rig.posted("m-1").single().conversationId)
+    }
+
+    @Test
+    fun noPeerDeviceTwiceFailsTheSendWithoutLooping() = runTest {
+        val rig = Rig().start()
+        val old = rig.ana1.manager.create("acc-bob")
+        var posts = 0
+        val api = object : DeliveryApi by rig.ana1.api {
+            override suspend fun postMessage(id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String): Long {
+                posts += 1
+                throw ServerException(409, "no_peer_device", null, null)
+            }
+        }
+        val outbox = Outbox(rig.ana1.me, rig.ana1.mls, api, rig.ana1.repo, rig.ana1.lock, rig.ana1.clock, rig.ana1.manager, rig.ana1.escrow, syncOnce = {}, readReceiptsEnabled = { true })
+        val failure = assertFailsWith<OutboxError.Rejected> { outbox.send(text("m-1"), rig.ana1.repo.conversation(old.serverId)!!) }
+        assertEquals("no_peer_device", failure.code)
+        assertEquals(2, posts)
+    }
+
+    @Test
     fun waitsForTheModeMessageWhenServerReadableAndNothingPinned() = runTest {
         val rig = Rig("server_readable").start()
         rig.ana1.manager.create("acc-bob")
