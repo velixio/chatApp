@@ -36,7 +36,6 @@ public final class LiveChatStore: ChatStore {
     private var repo: Repository { deps.repo }
 
     private var meContact: Contact
-    private var ownProfileAsked = false
     var contactRows: [String: ContactRecord] = [:]
     /// What contacts said about themselves (`profile`), by account, read at every reload.
     var profileRows: [String: StoredProfile] = [:]
@@ -82,7 +81,6 @@ public final class LiveChatStore: ChatStore {
         meContact = Contact(id: deps.me.accountID, displayName: Self.placeholderName, username: "")
         recoverPendingUploads()
         reload()
-        fillOwnProfile()
         if let attachments {
             // Download progress and finished sends change what the chat shows.
             Task { [weak self] in
@@ -98,19 +96,14 @@ public final class LiveChatStore: ChatStore {
         reload()
         onChange?()
         for (id, row) in contactRows where row.username.isEmpty { fillProfile(id) }
-        fillOwnProfile()
     }
 
     /// A device that signs in (not signs up) has no own contact row, so the own username is empty. Asks the server
-    /// (`GET /v1/me`) once per sync and fills only the fields that are still empty.
-    private func fillOwnProfile() {
-        guard !closed, !ownProfileAsked, contactRows[deps.me.accountID]?.username.isEmpty ?? true else { return }
-        ownProfileAsked = true
-        let server = deps.server
-        _ = background { [weak self] in
-            guard let me = try? await server.me(), !me.username.isEmpty else { return }
-            await MainActor.run { self?.storeOwnProfile(me) }
-        }
+    /// (`GET /v1/me`) in each inbox sync and fills only the username, and only while it is empty (a filled name would be published to every chat as a profile change).
+    private func fillOwnProfile() async {
+        guard !closed, contactRows[deps.me.accountID]?.username.isEmpty ?? true else { return }
+        guard let me = try? await deps.server.me(), !me.username.isEmpty else { return }
+        storeOwnProfile(me)
     }
 
     private func storeOwnProfile(_ me: Me) {
@@ -119,7 +112,6 @@ public final class LiveChatStore: ChatStore {
         var row = ((try? repo.contact(id: id)) ?? nil)
             ?? ContactRecord(accountID: id, username: me.username, displayName: "", isContact: false, addedAt: deps.now())
         if row.username.isEmpty { row.username = me.username }
-        if row.displayName.isEmpty { row.displayName = DisplayNameRule.forDisplay(me.displayName, fallback: "") }
         try? repo.upsertContact(row)
     }
 
@@ -127,13 +119,13 @@ public final class LiveChatStore: ChatStore {
     /// The push-driven `InboxProcessor.run(events:)` has no change callback: call `refresh()` after it reports.
     public func syncInbox() async {
         guard !closed else { return }
-        ownProfileAsked = false
         await installAutoDownload()
         await installGroupSync()
         _ = try? await inbox.syncOnce()
         // A chat whose first commit's reply was lost is finished here, never started again (MLS profile, step 5).
         await conversations.resumePendingCreates()
         await PendingActions.run(repo: repo, server: deps.server, gate: pendingGate)
+        await fillOwnProfile()
         refresh()
     }
 

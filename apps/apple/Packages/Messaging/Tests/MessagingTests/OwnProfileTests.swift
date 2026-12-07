@@ -61,7 +61,7 @@ private let t0 = Int(testEpochDate.timeIntervalSince1970)
         await ana.store.syncInbox()
         #expect(ana.store.me.username == "ana")
         #expect(try ana.repo.contact(id: "acc-ana")?.username == "ana")
-        #expect(try ana.repo.contact(id: "acc-ana")?.displayName == "Ana")
+        #expect(try ana.repo.contact(id: "acc-ana")?.displayName == "")   // the name is not filled: it would publish a profile
     }
 
     @Test func settingTheNameKeepsAStoredUsername() async throws {
