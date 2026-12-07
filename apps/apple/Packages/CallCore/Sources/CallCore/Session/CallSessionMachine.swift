@@ -1,5 +1,8 @@
 import Foundation
 import AppCore
+#if canImport(os)
+import os
+#endif
 
 /// The call state machine: inputs in, effects out, no I/O. Caller and callee paths.
 public struct CallSessionMachine: Sendable {
@@ -11,6 +14,12 @@ public struct CallSessionMachine: Sendable {
     static let maxPreviewDevices = 4
 
     public private(set) var state: CallState?
+
+    private static func log(_ message: String) {
+        #if canImport(os)
+        Logger(subsystem: "app.messenger", category: "calls").info("\(message, privacy: .public)")
+        #endif
+    }
 
     private var context: CallContext
     private let clock: Clock
@@ -126,6 +135,7 @@ public struct CallSessionMachine: Sendable {
 
         let ceiling = ownCeiling
         let videoOn = video && !VideoLadder.startsOff(ceiling: ceiling, network: context.network, settings: context.settings.call)
+        Self.log("start: isVideoCall=\(video) videoStartsOff=\(video && !videoOn) tier=\(String(describing: videoOn ? VideoLadder.allowed(ceiling: ceiling) : nil))")
         adaptor = QualityAdaptor(ceiling: ceiling, videoWanted: videoOn)
         lastSentMode = adaptor.currentMode
         lastSentTier = adaptor.currentTier
@@ -197,7 +207,8 @@ public struct CallSessionMachine: Sendable {
         let on = video && (state?.isVideoCall ?? false) && !videoStartsOff
         adaptor = QualityAdaptor(ceiling: effectiveCeiling, videoWanted: on)   // fresh start with the answer's video choice
         let tier = adaptor.currentTier
-        lastSentTier = tier
+        // lastSentTier stays nil (set at ring) so syncMedia below emits .setVideo and the camera starts.
+        Self.log("answer: isVideoCall=\(state?.isVideoCall ?? false) videoStartsOff=\(videoStartsOff) tier=\(String(describing: tier))")
         update { $0.phase = .connecting; $0.isVideoOn = tier != nil; $0.isSpeakerOn = on }
         var fx: [CallEffect] = []
         if let sdp = localOfferSDP { fx += sendAnswer(sdp) }
@@ -205,14 +216,12 @@ public struct CallSessionMachine: Sendable {
         // Nothing was captured or played before this point: open the microphone and the other side's audio now.
         fx.append(.openAudio)
         update { $0.isPreviewing = false }
-        if remoteDescriptionSet {
-            // The preview connection is already negotiated: no answer to wait for, and its video choice is made now.
-            if previewIceUp {
-                markActive()
-                update { $0.phase = .active }
-            }
-            fx += syncMedia()
+        if remoteDescriptionSet, previewIceUp {
+            // The preview connection is already negotiated: no answer to wait for.
+            markActive()
+            update { $0.phase = .active }
         }
+        fx += syncMedia()   // the callee's video choice is made now (camera starts on a normal answer too)
         fx.append(.publish(state))
         return fx
     }

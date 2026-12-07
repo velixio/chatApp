@@ -3,12 +3,14 @@ import AVFoundation
 import AppCore
 import CallCore
 import CoreMedia
+import os
 @preconcurrency import WebRTC
 
 /// Camera capture and sender limits for a video tier. UNVERIFIED against WebRTC M156 (not compiled here).
 /// Tier values come from CallCore (`MediaLogic.videoParameters`, which reads `VideoLadder`).
 // @unchecked Sendable: the mutable fields (`position`, `running`, `lastTierStore`) are only touched under `lock`, the rest are immutable `let`s, and WebRTC's sender, source and capturer accept calls from any thread.
 final class VideoController: @unchecked Sendable {
+    private static let log = Logger(subsystem: "app.messenger", category: "calls")
     private let source: RTCVideoSource
     private let track: RTCVideoTrack
     private let sender: RTCRtpSender
@@ -58,7 +60,9 @@ final class VideoController: @unchecked Sendable {
 
     /// `ceiling` is the data mode in effect for the call; the tier is clamped to what it allows.
     func setVideo(_ requested: VideoTier?, ceiling: DataMode) async {
+        Self.log.info("setVideo requested=\(String(describing: requested), privacy: .public) ceiling=\(String(describing: ceiling), privacy: .public) hasCapturer=\(self.capturer != nil, privacy: .public)")
         guard let tier = MediaLogic.effectiveTier(requested, ceiling: ceiling) else {
+            Self.log.info("setVideo: no effective tier, video stopped")
             track.isEnabled = false
             sender.track = nil   // no frames, so the peer sees the video stop
             if let capturer {
@@ -91,7 +95,10 @@ final class VideoController: @unchecked Sendable {
         let (fps, current) = lock.withLock { (running, position) }
         guard let fps, let tier = lastTier else { return }
         let target: AVCaptureDevice.Position = current == .front ? .back : .front
-        guard RTCCameraVideoCapturer.captureDevices().contains(where: { $0.position == target }) else { return }
+        guard RTCCameraVideoCapturer.captureDevices().contains(where: { $0.position == target }) else {
+            Self.log.info("switchCamera: no camera at the target position")
+            return
+        }
         await startCapture(tier: tier, fps: fps, position: target)
     }
 
@@ -100,13 +107,24 @@ final class VideoController: @unchecked Sendable {
 
     private func startCapture(tier: VideoTier, fps: Int, position wanted: AVCaptureDevice.Position) async {
         let devices = RTCCameraVideoCapturer.captureDevices()
-        guard let device = devices.first(where: { $0.position == wanted }) ?? devices.first,
-              let format = Self.format(for: tier, available: RTCCameraVideoCapturer.supportedFormats(for: device)) else { return }
-        guard let capturer else { return }
+        guard let device = devices.first(where: { $0.position == wanted }) ?? devices.first else {
+            Self.log.error("startCapture: no camera device (count=\(devices.count, privacy: .public))")
+            return
+        }
+        guard let format = Self.format(for: tier, available: RTCCameraVideoCapturer.supportedFormats(for: device)) else {
+            Self.log.error("startCapture: no camera format for tier \(String(describing: tier), privacy: .public)")
+            return
+        }
+        guard let capturer else {
+            Self.log.error("startCapture: no capturer")
+            return
+        }
         do {
             try await capturer.startCapture(with: device, format: format, fps: fps)
+            Self.log.info("startCapture: running tier=\(String(describing: tier), privacy: .public) fps=\(fps, privacy: .public)")
             lock.withLock { position = device.position; running = fps; lastTierStore = tier }
         } catch {
+            Self.log.error("startCapture failed: \(String(describing: error), privacy: .public)")
             lock.withLock { running = nil }
         }
     }

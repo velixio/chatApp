@@ -85,6 +85,29 @@ private func active(video: Bool = false) -> (CallSessionMachine, ManualClock) {
         #expect(fx.contains(.configureMedia(policy: .all, video: false)))
     }
 
+    @Test func calleeAnswerOnWifiStartsVideo() {
+        var (m, _, _) = ringing(video: true)
+        _ = m.handle(.localOffer(sdp(myFP)))
+        let fx = m.handle(.answer(video: true))
+        #expect(fx.contains { if case .setVideo(let t, _) = $0 { t != nil } else { false } })
+        #expect(m.state?.isVideoOn == true)
+    }
+
+    @Test func calleeAnswerAsAudioStartsNoVideo() {
+        var (m, _, _) = ringing(video: true)
+        _ = m.handle(.localOffer(sdp(myFP)))
+        let fx = m.handle(.answer(video: false))
+        #expect(!fx.contains { if case .setVideo = $0 { true } else { false } })
+    }
+
+    @Test func callerOnExpensiveNetworkStartsVideoOff() {
+        var m = CallSessionMachine(context: ctx(network: .mobile), clock: ManualClock())
+        let fx = m.handle(.start(contact: bob, video: true, callID: "c1"))
+        #expect(fx.contains(.configureMedia(policy: .all, video: true)))   // invite still says video
+        #expect(!fx.contains { if case .setVideo = $0 { true } else { false } })
+        #expect(m.state?.isVideoCall == true && m.state?.isVideoOn == false)
+    }
+
     @Test func strangerIncomingForcesRelay() {
         let (_, _, fx) = ringing(video: false, context: ctx(isContact: false))
         #expect(fx.contains(.configureMedia(policy: .relay, video: false)))
