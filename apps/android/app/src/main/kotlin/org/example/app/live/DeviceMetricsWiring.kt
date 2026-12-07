@@ -160,28 +160,28 @@ class DeviceMetricsWiring private constructor(private val app: Application, priv
 
     /** Sends queued samples in batches. Skips when not due or when nobody is signed in; failures stay queued. */
     private suspend fun upload(background: Boolean) {
-        if (!policy.uploadDue(background)) return
+        if (!synchronized(policyLock) { policy.uploadDue(background) }) return
         uploading.withLock {
-            if (!policy.uploadDue(background)) return
+            if (!synchronized(policyLock) { policy.uploadDue(background) }) return
             try {
                 val client = graph().openSession()?.client ?: return
                 val api = DeviceMetricsApi(client)
                 val info = DeviceInfo(Build.MODEL, Build.VERSION.RELEASE, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString())
                 while (true) {
-                    val batch = policy.nextBatch()
+                    val batch = synchronized(policyLock) { policy.nextBatch() }
                     if (batch.isEmpty()) return
                     try {
-                        api.upload(policy.body(info, batch))
-                        policy.uploaded(batch.size)
+                        api.upload(synchronized(policyLock) { policy.body(info, batch) })
+                        synchronized(policyLock) { policy.uploaded(batch.size) }
                     } catch (e: ServerException) {
                         // A rejected body (400) would be rejected again: drop it. Anything else stays queued.
-                        if (e.status == 400) policy.uploaded(batch.size) else { policy.uploadFailed(); return }
+                        if (e.status == 400) synchronized(policyLock) { policy.uploaded(batch.size) } else { synchronized(policyLock) { policy.uploadFailed() }; return }
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                policy.uploadFailed()
+                synchronized(policyLock) { policy.uploadFailed() }
                 Log.w(TAG, "upload failed: ${e.javaClass.simpleName}")
             }
         }
