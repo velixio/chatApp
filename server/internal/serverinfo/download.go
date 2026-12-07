@@ -17,6 +17,7 @@ h1{font-size:1.75rem;margin:0 0 1.5rem}
 .b{display:block;box-sizing:border-box;width:100%;padding:.9rem 1rem;border-radius:.75rem;background:#0a84ff;color:#fff;text-align:center;font-size:1.1rem;font-weight:600;text-decoration:none}
 .b.off{background:#e5e5ea;color:#6c6c70}
 .p.me .b{outline:3px solid #111;outline-offset:2px}
+small a{color:inherit}
 small{display:block;margin-top:.4rem;color:#6c6c70}
 @media(prefers-color-scheme:dark){body{background:#000;color:#fff}.b.off{background:#2c2c2e;color:#98989d}.p.me .b{outline-color:#fff}small{color:#98989d}}`
 
@@ -39,10 +40,14 @@ var downloadTmpl = template.Must(template.New("download").Parse(`<!doctype html>
 {{else}}<span class="b off">iPhone</span><small>Coming soon</small>
 {{end}}</div>
 <div class="p" id="android">
-<a class="b" href="{{.Releases}}">Android</a><small>Download the .apk from the newest release</small>
+{{if .Direct}}<a class="b" href="{{.AndroidURL}}">Android</a><small>{{.AndroidNote}}</small>
+{{else}}<a class="b" href="{{.Releases}}">Android</a><small>Download the .apk from the newest release</small>
+{{end}}
 </div>
 <div class="p" id="mac">
-<a class="b" href="{{.Releases}}">Mac</a><small>Open the .dmg from the newest release</small>
+{{if .Direct}}<a class="b" href="{{.MacURL}}">Mac</a><small>{{.MacNote}}</small>
+{{else}}<a class="b" href="{{.Releases}}">Mac</a><small>Open the .dmg from the newest release</small>
+{{end}}
 </div>
 <div class="p" id="windows">
 <span class="b off">Windows</span><small>Coming soon</small>
@@ -50,6 +55,7 @@ var downloadTmpl = template.Must(template.New("download").Parse(`<!doctype html>
 <div class="p" id="linux">
 <span class="b off">Linux</span><small>Coming soon</small>
 </div>
+<p class="p"><small><a href="{{.Releases}}">All releases</a></small></p>
 </main>
 <script>` + downloadJS + `</script>
 </body>
@@ -73,5 +79,15 @@ func (m *Module) download(w http.ResponseWriter, _ *http.Request) error {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", downloadCSP)
-	return downloadTmpl.Execute(w, struct{ TestFlight, Releases string }{m.d.Config.TestFlightURL, releases})
+	data := struct {
+		TestFlight, Releases, AndroidURL, MacURL, AndroidNote, MacNote string
+		Direct                                                         bool
+	}{TestFlight: m.d.Config.TestFlightURL, Releases: releases}
+	if l, ok := m.releases.Links(); ok {
+		data.Direct = true
+		data.AndroidURL, data.MacURL = l.AndroidURL, l.MacURL
+		data.AndroidNote = versionNote(l.Version, l.AndroidSize)
+		data.MacNote = versionNote(l.Version, l.MacSize)
+	}
+	return downloadTmpl.Execute(w, data)
 }
