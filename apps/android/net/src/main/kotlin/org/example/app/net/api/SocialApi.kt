@@ -12,6 +12,10 @@ class SocialApi(private val client: ServerClient) {
     suspend fun lookUpUser(username: String): UserSummary =
         client.request("GET", "/v1/users/${seg(username)}", null, Auth.Session, UserSummary.serializer())
 
+    /** `GET /v1/accounts/{accountID}/profile`: 404 when not allowed or unknown. */
+    suspend fun profile(accountID: String): UserSummary =
+        client.request("GET", "/v1/accounts/${seg(accountID)}/profile", null, Auth.Session, UserSummary.serializer())
+
     /**
      * `POST /v1/contact-links`: a one-time link good for 7 days (`https://<host>/c/<token>`). `too_many` (429) after 20
      * unused links. The token is a secret: the caller must not log it.
