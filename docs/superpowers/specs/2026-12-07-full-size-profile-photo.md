@@ -7,7 +7,7 @@ their photo.
 ## What is shared
 - The small photo stays exactly as today (256 px JPEG, at most 24,576 bytes, inside the
   profile message). Lists, chats and calls keep using it.
-- New: a full-size copy, longest side 1,600 px, JPEG quality 0.85, at most 2 MB. It is
+- New: a full-size copy, longest side 1,600 px, JPEG quality 0.85, at most 1 MB (1,000,000 bytes); the device resizes and recompresses before upload (quality down first, then size) until it fits. It is
   encrypted on the device like any chat photo (random key, AES-GCM, same code path as
   message attachments) and uploaded with the attachments API as kind `profile`.
 - The profile message gains an optional `full` field:
