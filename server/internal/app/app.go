@@ -19,6 +19,7 @@ import (
 	"github.com/drag0n-flyer/myApp/server/internal/calls"
 	"github.com/drag0n-flyer/myApp/server/internal/core"
 	"github.com/drag0n-flyer/myApp/server/internal/delivery"
+	"github.com/drag0n-flyer/myApp/server/internal/diagnostics"
 	"github.com/drag0n-flyer/myApp/server/internal/httpx"
 	"github.com/drag0n-flyer/myApp/server/internal/identity"
 	"github.com/drag0n-flyer/myApp/server/internal/push"
@@ -70,6 +71,7 @@ func New(d core.Deps) *App {
 	tn := turn.New(d)
 	at := attachments.New(d)
 	si := serverinfo.New(d)
+	dg := diagnostics.New(d)
 
 	ad := admin.New(d, admin.Sources{
 		Started:  d.Now(),
@@ -91,7 +93,7 @@ func New(d core.Deps) *App {
 		reporter: rep,
 		router:   httpx.NewRouter(id, d.Log),
 		admin:    ad,
-		modules:  []any{soc, pu, rt, id, dl, cl, tn, at, si, ad},
+		modules:  []any{soc, pu, rt, id, dl, cl, tn, at, si, dg, ad},
 		commands: map[string]core.Command{},
 	}
 	for _, m := range a.modules {

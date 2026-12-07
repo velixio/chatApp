@@ -84,6 +84,19 @@ type sessionBody struct {
 	CSRF               string    `json:"csrf"`
 	IdleTimeoutSeconds int       `json:"idleTimeoutSeconds"`
 	ExpiresAt          time.Time `json:"expiresAt"`
+	Timezone           string    `json:"timezone"`
+}
+
+func TestSessionExposesTimezone(t *testing.T) {
+	m, _ := newTestModule(t)
+	b := setupFirst(t, m, "tzadmin", goodPassword)
+	if s := b.loadSession(); s.Timezone != "Asia/Kolkata" {
+		t.Errorf("default timezone = %q", s.Timezone)
+	}
+	m.d.Config.AdminTimezone = "Europe/Berlin"
+	if s := b.loadSession(); s.Timezone != "Europe/Berlin" {
+		t.Errorf("configured timezone = %q", s.Timezone)
+	}
 }
 
 func getSession(t *testing.T, h http.Handler, c *http.Cookie) sessionBody {

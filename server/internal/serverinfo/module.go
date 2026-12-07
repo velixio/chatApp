@@ -27,12 +27,25 @@ type Module struct {
 
 	updates UpdateSource
 	checker *Checker
+
+	releases *ReleaseResolver // nil when the download URL is not a GitHub releases URL
 }
+
+// SetReleaseResolver replaces the resolver of direct download links (tests).
+func (m *Module) SetReleaseResolver(r *ReleaseResolver) { m.releases = r }
 
 // New returns the serverinfo module.
 func New(d core.Deps) *Module {
 	c := NewChecker(d.Config, d.Log)
-	return &Module{d: d, checker: c, updates: c}
+	m := &Module{d: d, checker: c, updates: c}
+	u := d.Config.DownloadURL
+	if u == "" {
+		u = DefaultDownloadURL
+	}
+	if owner, repo, ok := RepoFromReleasesURL(u); ok {
+		m.releases = NewReleaseResolver(owner, repo, "", nil, nil, d.Log)
+	}
+	return m
 }
 
 // Run looks for a newer release in the background until ctx is done. It does
@@ -46,6 +59,7 @@ func (m *Module) Routes(r *httpx.Router) {
 	r.Public("GET /invite/{code}", m.invite)
 	r.Public("GET /u/{username}", m.staticPage(profilePage))
 	r.Public("GET /c/{token}", m.staticPage(contactLinkPage))
+	r.Public("GET /download", m.download)
 	r.Public("GET /.well-known/apple-app-site-association", m.aasa)
 	r.Public("GET /.well-known/assetlinks.json", m.assetlinks)
 	r.Public("GET /.well-known/security.txt", m.doc("security.txt", "text/plain; charset=utf-8"))

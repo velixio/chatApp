@@ -99,7 +99,7 @@ function render(o) {
     relays.appendChild(table("Call servers", ["Host", "Region", "State", "Reply time"], rows));
   }
   root.appendChild(relays);
-  root.appendChild(el("p", { className: "muted" }, "Updated " + new Date().toLocaleTimeString()));
+  root.appendChild(el("p", { className: "muted" }, "Updated " + formatTime(new Date().toISOString(), true)));
 }
 
 async function load(background) {

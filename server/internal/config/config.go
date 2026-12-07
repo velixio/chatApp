@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/drag0n-flyer/myApp/server/internal/report"
 )
@@ -25,8 +26,11 @@ type Config struct {
 	AppleAppIDs                                                                    []string
 	AndroidApps                                                                    []AndroidApp // APP_ANDROID_APPS; empty accepts no Android passkey origins
 	DocsDir                                                                        string       // APP_DOCS_DIR: operator security.txt and legal pages; empty serves none
+	TestFlightURL                                                                  string       // APP_TESTFLIGHT_URL: public TestFlight link on /download; empty shows Coming soon
+	DownloadURL                                                                    string       // APP_DOWNLOAD_URL: releases page linked from /download; empty uses the project releases page
 	TrustProxy                                                                     bool
 	AdminHosts                                                                     []string // APP_ADMIN_HOSTS: extra Host names the admin listener accepts (lowercase)
+	AdminTimezone                                                                  string   // APP_ADMIN_TIMEZONE: IANA zone the dashboard shows times in (default Asia/Kolkata)
 	AdminAllowHTTP                                                                 bool     // APP_ADMIN_ALLOW_HTTP: cookies for APP_ADMIN_HOSTS are not Secure (plain HTTP)
 	LabMode                                                                        bool     // APP_LAB_MODE=1: lab-only session command; never on a real server
 	UpdateCheck                                                                    bool     // APP_UPDATE_CHECK: look for a newer release on GitHub twice a day; default true
@@ -149,6 +153,8 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	}
 	c.AndroidApps = apps
 	c.DocsDir = getenv("APP_DOCS_DIR")
+	c.TestFlightURL = getenv("APP_TESTFLIGHT_URL")
+	c.DownloadURL = getenv("APP_DOWNLOAD_URL")
 	if v := getenv("APP_TRUST_PROXY"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
@@ -163,6 +169,11 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 			return Config{}, Policy{}, fmt.Errorf("config: APP_ADMIN_ALLOW_HTTP must be true or false")
 		}
 		c.AdminAllowHTTP = b
+	}
+
+	c.AdminTimezone = orDefault(strings.TrimSpace(getenv("APP_ADMIN_TIMEZONE")), "Asia/Kolkata")
+	if _, err := time.LoadLocation(c.AdminTimezone); err != nil {
+		return Config{}, Policy{}, fmt.Errorf("config: APP_ADMIN_TIMEZONE %q is not a valid time zone name (for example Asia/Kolkata)", c.AdminTimezone)
 	}
 
 	for _, h := range splitList(getenv("APP_ADMIN_HOSTS")) {

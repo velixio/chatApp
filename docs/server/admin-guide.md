@@ -50,6 +50,10 @@ A missing file gives 404. To publish a security contact:
 
 At start the server logs a warning if `security.txt` has expired, expires within 30 days, or has no valid `Expires`. Renew the date before then (RFC 9116 treats an expired file as stale). The privacy and terms pages are drafts that need a lawyer's review before use.
 
+## Download page
+
+`GET /download` shows buttons for iPhone, Android, Mac, Windows and Linux (Windows and Linux say "Coming soon"). The server hosts no files. `APP_TESTFLIGHT_URL` is your public TestFlight link for the iPhone button (unset: "Coming soon", no link). `APP_DOWNLOAD_URL` is the releases page the Mac and Android buttons open (default `https://github.com/drag0n-flyer/myApp/releases`). Both are optional; run `docker compose up -d` after changing them.
+
 ## Reverse proxy
 
 The server speaks plain HTTP on `127.0.0.1:8080`. A reverse proxy terminates TLS. The `/v1/ws` endpoint is a WebSocket, so the proxy must pass the upgrade through. Caddy does this by default:
@@ -232,6 +236,8 @@ All of these run on the server (see "Command line"). The dashboard has no other 
 Never publish port 9090. It must stay on `127.0.0.1`. Set `APP_ADMIN_HOSTS` only when you put your own HTTPS proxy in front of it, and give that proxy its own access control.
 
 To use the dashboard over plain HTTP on a trusted local network (for example `http://192.168.0.174:9044/admin/`), list that address in `APP_ADMIN_HOSTS`, publish the admin port on that address, and set `APP_ADMIN_ALLOW_HTTP=true` (default `false`). The session cookie then is not marked Secure for the listed hosts, and the server logs a warning at start-up. Sign-in codes, passwords and session cookies cross the network unencrypted, so anyone on that network can read them. Hosts not listed are still refused.
+
+The dashboard shows all times in India Standard Time (IST) by default. Set `APP_ADMIN_TIMEZONE` to another IANA zone name (for example `Europe/Berlin`) to change it. The server refuses to start if the name is not valid.
 
 Every action is written to the audit log and kept 365 days. The log holds IDs and admin usernames, not passwords or email addresses. Escrow export stays a command-line action.
 
