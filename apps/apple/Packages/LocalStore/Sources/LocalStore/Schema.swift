@@ -117,3 +117,12 @@ let schemaV6: [String] = [
     option_ids TEXT NOT NULL, PRIMARY KEY(chat_id, message_id, account_id)) STRICT
     """,
 ]
+
+/// The server's sequence number of each message this device sent, so a "delivered" item (conversation plus seq) finds it.
+let schemaV8: [String] = [
+    """
+    CREATE TABLE sent_seq(conversation_id TEXT NOT NULL, seq INTEGER NOT NULL, \
+    message_id TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, PRIMARY KEY(conversation_id, seq)) STRICT
+    """,
+    "CREATE INDEX sent_seq_message ON sent_seq(message_id)",
+]

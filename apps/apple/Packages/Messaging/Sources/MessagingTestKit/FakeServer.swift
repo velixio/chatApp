@@ -47,6 +47,8 @@ public actor FakeServer {
     private var requestLog: [String] = []
     private var requestFailures: [(prefix: String, count: Int, status: Int)] = []
     private var attachments: [String: Data] = [:]
+    private var receivedEvents: Set<String> = []               // "conv|seq|recipientAccount": one delivered item each
+    private var clientIDs: [String: String] = [:]               // "conv|seq" -> the sender's clientMsgID
     private var messageSeqs: [String: Int64] = [:]              // "device|conv|clientMsgID" -> seq
     private var subscribers: [String: [UUID: AsyncStream<ServerEvent>.Continuation]] = [:]
     private var messageLog: [String: [StoredMessage]] = [:]      // conversation -> messages in seq order
@@ -247,6 +249,7 @@ public actor FakeServer {
         case "PUT /conversations/{}/accounts/{}/role": return setRole(me, id, rest[3], body)
         case "GET /inbox": return inbox(me, query)
         case "POST /inbox/ack": return ack(me, body)
+        case "POST /inbox/received": return received(me, body)
         case "GET /users/{}": return user(id)
         case "PUT /blocks/{}": blocks[accountID, default: []].insert(id); return noContent()
         case "DELETE /blocks/{}": blocks[accountID, default: []].remove(id); return noContent()
@@ -524,6 +527,7 @@ public actor FakeServer {
         c.nextSeq += 1
         conversations[id] = c
         messageSeqs[key] = seq
+        clientIDs["\(id)|\(seq)"] = b.clientMsgID
         messageLog[id, default: []].append(StoredMessage(
             seq: seq, epoch: b.epoch, senderDeviceID: me.device, ciphertext: b.ciphertext.data, escrow: b.escrow?.data,
             expiresAt: b.expiresAt))
@@ -549,6 +553,27 @@ public actor FakeServer {
         let page = Array(all.prefix(limit))
         struct Page: Encodable { let items: [InboxItem]; let more: Bool }
         return json(200, Page(items: page, more: all.count > page.count))
+    }
+
+    private struct ReceivedBody: Decodable {
+        struct Entry: Decodable { let conversationID: String; let seq: Int64 }
+        let messages: [Entry]
+    }
+
+    /// Server design "delivered": an entry counts only when this device's own inbox still holds that message item, from
+    /// another account; the sending device then gets one `delivered` item per recipient account.
+    private func received(_ me: Caller, _ body: Data) -> (Data, HTTPURLResponse) {
+        guard let b: ReceivedBody = decode(body), b.messages.count <= 100 else { return failure(400, "bad_request") }
+        for entry in b.messages {
+            guard let held = inboxes[me.device, default: []].first(where: {
+                $0.kind == "message" && $0.conversationID == entry.conversationID && $0.seq == entry.seq && $0.senderAccountID != me.account
+            }) else { continue }
+            guard receivedEvents.insert("\(entry.conversationID)|\(entry.seq)|\(me.account)").inserted else { continue }
+            let payload = (try? JSONSerialization.data(withJSONObject: ["clientMsgID": clientIDs["\(entry.conversationID)|\(entry.seq)"] ?? ""])) ?? Data()
+            deliver(to: held.senderDeviceID, kind: "delivered", conversation: entry.conversationID, seq: entry.seq, epoch: 0,
+                    from: me, payload: payload)
+        }
+        return noContent()
     }
 
     private func ack(_ me: Caller, _ body: Data) -> (Data, HTTPURLResponse) {

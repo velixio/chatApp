@@ -236,6 +236,11 @@ public struct NotificationProcessor: Sendable {
             return (incoming, result) as (Incoming, AppliedIncoming)?
         }
         guard let (incoming, result) = applied else { return .drop }
+        // The push never carries the conversation or seq the server wants for the delivered tick: fetch the item,
+        // which reports it before acknowledging it. Best effort (the stored message is already safe).
+        if case .stored(let message) = result, message.senderAccount != deps.me.accountID, !message.undecryptable {
+            _ = try? await inbox.syncOnce(maxItems: 20)
+        }
         return try decide(incoming: incoming, result: result)
     }
 
