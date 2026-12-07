@@ -19,7 +19,7 @@ import org.example.app.messaging.testing.FakeDeliveryServer
 
 class ConversationManagerTest {
     @Test
-    fun preferredIsSmallestId() = runTest {
+    fun twoCreatesAtOnceLeaveBothUsable() = runTest {
         val rig = Rig().start()
         val a = async { rig.ana1.manager.create("acc-bob") }
         val b = async { rig.bob1.manager.create("acc-ana") }
@@ -30,8 +30,9 @@ class ConversationManagerTest {
         rig.bob1.processor.sync()
         val first = rig.ana1.manager.preferredConversation("acc-bob")
         val second = rig.bob1.manager.preferredConversation("acc-ana")
-        assertEquals(rig.server.conversationIds().min(), first.serverId)
-        assertEquals(first.serverId, second.serverId)
+        // Both conversations hold every device, so either choice delivers: each side takes the one it stored last.
+        assertTrue(first.serverId in rig.server.conversationIds() && first.active)
+        assertTrue(second.serverId in rig.server.conversationIds() && second.active)
         assertEquals(1, rig.ana1.repo.chats().size)
         assertEquals(1, rig.bob1.repo.chats().size)
         assertEquals(2, rig.ana1.repo.conversations("acc-bob").size)

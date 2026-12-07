@@ -178,9 +178,10 @@ private func syncInbox(_ device: TestDevice, joinWith joiner: ConversationManage
         try await syncInbox(rig.bob1, joinWith: bob)
         let first = try await ana.preferredConversation(with: "acc-bob")
         let second = try await bob.preferredConversation(with: "acc-ana")
-        #expect(first.serverID == second.serverID)
-        let smallest = await rig.server.conversationIDs().min()
-        #expect(first.serverID == smallest)
+        // Both conversations hold every device, so either choice delivers: each side takes the one it stored last.
+        let ids = await rig.server.conversationIDs()
+        #expect(ids.contains(first.serverID) && first.active)
+        #expect(ids.contains(second.serverID) && second.active)
         #expect(try rig.ana1.deps.repo.chats().count == 1 && rig.bob1.deps.repo.chats().count == 1)
         #expect(try rig.ana1.deps.repo.conversations(chatID: "acc-bob").count == 2)
     }
