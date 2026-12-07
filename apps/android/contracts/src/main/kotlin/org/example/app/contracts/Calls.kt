@@ -26,9 +26,13 @@ data class CallSignalPayload(
     val candidate: IceCandidate? = null,
     @Serializable(with = DataModeCeilingSerializer::class) val ceiling: DataMode? = null,
     val videoOn: Boolean? = null,
+    /** `ring` only: the caller can stream a preview before the answer (docs/protocol/calls.md, Early video). */
+    val preview: Boolean? = null,
+    /** `previewAnswer`, and `candidate` from the caller before `call.answered`: the callee device it is for. */
+    val toDeviceID: String? = null,
 ) {
     @Suppress("EnumEntryName")
-    enum class Kind { ring, offer, answer, candidate, renegotiate, renegotiateAnswer, modeChange }
+    enum class Kind { ring, offer, answer, candidate, renegotiate, renegotiateAnswer, modeChange, previewOffer, previewAnswer, previewStop }
 }
 
 /** Writes and reads the camel-case name (`ultraLow`, `dataSaver`, `balanced`, `high`); rejects anything else. */

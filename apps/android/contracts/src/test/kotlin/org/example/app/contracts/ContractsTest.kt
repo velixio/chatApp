@@ -63,6 +63,38 @@ class ContractsTest {
         assertEquals(0, PushPadding.unpad(ByteArray(3072))!!.size)
     }
 
+    /** docs/protocol/test-vectors/call-signal-preview.json: every `p` decodes, and encodes back to the same JSON. */
+    @Test
+    fun earlyVideoVectorsDecodeAndEncode() {
+        var dir: File? = File("").absoluteFile
+        while (dir != null && !File(dir, "docs/protocol/test-vectors/call-signal-preview.json").exists()) dir = dir.parentFile
+        val file = File(checkNotNull(dir) { "repo root not found" }, "docs/protocol/test-vectors/call-signal-preview.json")
+        val cases = Json.parseToJsonElement(file.readText()).jsonObject["cases"]!!.jsonArray
+        assertEquals(6, cases.size)
+        val kinds = mutableListOf<CallSignalPayload.Kind>()
+        for (case in cases) {
+            val name = case.jsonObject["name"]!!.jsonPrimitive.content
+            val p = case.jsonObject["p"]!!
+            val decoded = Json.decodeFromJsonElement(CallSignalPayload.serializer(), p)
+            assertEquals("b2c4e8a0-31d5-4f6a-8e07-9a1b3c5d7e2f", decoded.callID, name)
+            assertEquals(p, Json.encodeToJsonElement(CallSignalPayload.serializer(), decoded), name)
+            kinds += decoded.kind
+        }
+        assertEquals(
+            listOf(
+                CallSignalPayload.Kind.ring, CallSignalPayload.Kind.ring, CallSignalPayload.Kind.previewOffer,
+                CallSignalPayload.Kind.previewAnswer, CallSignalPayload.Kind.candidate, CallSignalPayload.Kind.previewStop,
+            ),
+            kinds,
+        )
+        val ringWithPreview = Json.decodeFromJsonElement(CallSignalPayload.serializer(), cases[0].jsonObject["p"]!!)
+        assertEquals(true, ringWithPreview.preview)
+        assertNull(Json.decodeFromJsonElement(CallSignalPayload.serializer(), cases[1].jsonObject["p"]!!).preview)
+        val answer = Json.decodeFromJsonElement(CallSignalPayload.serializer(), cases[3].jsonObject["p"]!!)
+        assertEquals("d5e6f708-1a2b-4c3d-9e4f-5a6b7c8d9e0f", answer.toDeviceID)
+        assertEquals("d5e6f708-1a2b-4c3d-9e4f-5a6b7c8d9e0f", Json.decodeFromJsonElement(CallSignalPayload.serializer(), cases[4].jsonObject["p"]!!).toDeviceID)
+    }
+
     @Test
     fun callsigCeilingIsString() {
         val json = Json
