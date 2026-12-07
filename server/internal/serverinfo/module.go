@@ -46,6 +46,7 @@ func (m *Module) Routes(r *httpx.Router) {
 	r.Public("GET /invite/{code}", m.invite)
 	r.Public("GET /u/{username}", m.staticPage(profilePage))
 	r.Public("GET /c/{token}", m.staticPage(contactLinkPage))
+	r.Public("GET /download", m.download)
 	r.Public("GET /.well-known/apple-app-site-association", m.aasa)
 	r.Public("GET /.well-known/assetlinks.json", m.assetlinks)
 	r.Public("GET /.well-known/security.txt", m.doc("security.txt", "text/plain; charset=utf-8"))
