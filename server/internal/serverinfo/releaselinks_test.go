@@ -15,12 +15,15 @@ import (
 	"github.com/drag0n-flyer/myApp/server/internal/testkit"
 )
 
-func asset(tag, suffix string, size int) string {
-	return fmt.Sprintf(`{"name":"app-%s-%s","size":%d,"browser_download_url":"https://github.com/o/r/releases/download/v%s/app-%s-%s"}`, tag, suffix, size, tag, tag, suffix)
-}
-
-func release(tag string, draft, pre bool, assets ...string) string {
-	return fmt.Sprintf(`{"tag_name":"v%s","draft":%t,"prerelease":%t,"assets":[%s]}`, tag, draft, pre, strings.Join(assets, ","))
+func latest(version string, android, mac bool) string {
+	parts := []string{fmt.Sprintf(`"version":%q,"tag":"v%s","publishedAt":"2026-12-07T00:00:00Z"`, version, version)}
+	if android {
+		parts = append(parts, fmt.Sprintf(`"android":{"url":"https://github.com/o/r/releases/download/v%s/app-v%s-android.apk","size":214400000}`, version, version))
+	}
+	if mac {
+		parts = append(parts, fmt.Sprintf(`"mac":{"url":"https://github.com/o/r/releases/download/v%s/app-v%s-mac.dmg","size":90000000}`, version, version))
+	}
+	return "{" + strings.Join(parts, ",") + "}"
 }
 
 type fakeGitHub struct {
@@ -34,12 +37,8 @@ type fakeGitHub struct {
 func newFakeGitHub(t *testing.T, body string) *fakeGitHub {
 	f := &fakeGitHub{body: body, code: 200}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/repos/o/r/releases/tags/") {
-			http.NotFound(w, r) // own-version lookup: not in this fake
-			return
-		}
 		f.hits.Add(1)
-		if r.URL.Path != "/repos/o/r/releases" || r.URL.Query().Get("per_page") != "10" || r.Header.Get("User-Agent") != "app-server" {
+		if r.URL.Path != "/o/r/releases/download/app-latest/latest.json" || r.Header.Get("User-Agent") != "app-server" {
 			http.Error(w, "bad", 400)
 			return
 		}
@@ -99,29 +98,27 @@ func TestRepoFromReleasesURL(t *testing.T) {
 }
 
 func TestDownloadDirectLinks(t *testing.T) {
-	both := func(v string) []string {
-		return []string{asset(v, "android.apk", 214_400_000), asset(v, "mac.dmg", 90_000_000)}
-	}
-	f := newFakeGitHub(t, "["+strings.Join([]string{
-		release("0.5.0", true, false, both("0.5.0")...),                 // draft: skipped
-		release("0.4.9", false, true, asset("0.4.9", "android.apk", 1)), // one file only: skipped
-		release("0.4.8", false, true, both("0.4.8")...),                 // prerelease is fine
-		release("0.4.7", false, false, both("0.4.7")...),
-	}, ",")+"]")
+	f := newFakeGitHub(t, latest("0.4.8", true, true))
 	r := serverinfo.NewReleaseResolver("o", "r", f.srv.URL, nil, nil, nil)
 	r.Refresh(context.Background())
 	body := page(t, r)
 	for _, want := range []string{
-		`href="https://github.com/o/r/releases/download/v0.4.8/app-0.4.8-android.apk"`,
-		`href="https://github.com/o/r/releases/download/v0.4.8/app-0.4.8-mac.dmg"`,
+		`href="https://github.com/o/r/releases/download/v0.4.8/app-v0.4.8-android.apk"`,
+		`href="https://github.com/o/r/releases/download/v0.4.8/app-v0.4.8-mac.dmg"`,
 		"Version 0.4.8 · 214 MB", "Version 0.4.8 · 90 MB", "All releases", `href="` + defaultReleases + `"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in %s", want, body)
 		}
 	}
-	if strings.Contains(body, "0.5.0") || strings.Contains(body, "0.4.7") {
-		t.Error("wrong release picked")
+}
+
+func TestDownloadMissingPlatformFallsBack(t *testing.T) {
+	f := newFakeGitHub(t, latest("0.4.8", true, false))
+	r := serverinfo.NewReleaseResolver("o", "r", f.srv.URL, nil, nil, nil)
+	r.Refresh(context.Background())
+	if body := page(t, r); strings.Contains(body, "Version ") {
+		t.Errorf("expected fallback: %s", body)
 	}
 }
 
@@ -140,7 +137,7 @@ func TestDownloadAPIFailureFallsBack(t *testing.T) {
 }
 
 func TestDownloadFirstRequestRefreshesInBackground(t *testing.T) {
-	f := newFakeGitHub(t, "["+release("0.4.7", false, false, asset("0.4.7", "android.apk", 1_000_000), asset("0.4.7", "mac.dmg", 2_000_000))+"]")
+	f := newFakeGitHub(t, latest("0.4.7", true, true))
 	r := serverinfo.NewReleaseResolver("o", "r", f.srv.URL, nil, nil, nil)
 	if body := page(t, r); strings.Contains(body, "Version ") {
 		t.Fatal("first render must use the fallback")
@@ -152,13 +149,13 @@ func TestDownloadFirstRequestRefreshesInBackground(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if body := page(t, r); !strings.Contains(body, "Version 0.4.7 · 1 MB") {
+	if body := page(t, r); !strings.Contains(body, "Version 0.4.7 · 214 MB") {
 		t.Errorf("background refresh not used: %s", body)
 	}
 }
 
 func TestDownloadCacheHonoured(t *testing.T) {
-	f := newFakeGitHub(t, "["+release("0.4.7", false, false, asset("0.4.7", "android.apk", 1_000_000), asset("0.4.7", "mac.dmg", 2_000_000))+"]")
+	f := newFakeGitHub(t, latest("0.4.7", true, true))
 	clk := &clock{t: time.Unix(1_700_000_000, 0)}
 	r := serverinfo.NewReleaseResolver("o", "r", f.srv.URL, nil, clk.now, nil)
 	r.Refresh(context.Background())
@@ -187,23 +184,5 @@ func TestDownloadCacheHonoured(t *testing.T) {
 	}
 	if l, ok := r.Links(); !ok || l.Version != "0.4.7" {
 		t.Fatal("last good value lost after failed refresh")
-	}
-}
-
-// GitHub's list order is not reliable: the highest app version wins, other tags are ignored.
-func TestDownloadPicksHighestVersionInAnyOrder(t *testing.T) {
-	both := func(v string) []string {
-		return []string{asset(v, "android.apk", 1_000_000), asset(v, "mac.dmg", 1_000_000)}
-	}
-	f := newFakeGitHub(t, "["+strings.Join([]string{
-		release("0.2.2", false, false, both("0.2.2")...),
-		release("0.10.1", false, true, both("0.10.1")...),
-		release("0.4.7", false, true, both("0.4.7")...),
-		`{"tag_name":"webrtc-m156.1","draft":false,"prerelease":false,"assets":[]}`,
-	}, ",")+"]")
-	r := serverinfo.NewReleaseResolver("o", "r", f.srv.URL, nil, nil, nil)
-	r.Refresh(context.Background())
-	if body := page(t, r); !strings.Contains(body, "Version 0.10.1") {
-		t.Errorf("want 0.10.1, got %s", body)
 	}
 }
