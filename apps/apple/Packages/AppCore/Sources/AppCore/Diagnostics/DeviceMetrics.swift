@@ -60,7 +60,8 @@ public enum DeviceMetrics {
         return now.timeIntervalSince(lastTick) >= tickInterval
     }
 
-    /// 0 nominal, 1 fair, 2 serious, 3 critical.
+    #if canImport(Darwin)
+    /// 0 nominal, 1 fair, 2 serious, 3 critical. `ProcessInfo.ThermalState` exists only on Apple platforms.
     public static func thermal(_ state: ProcessInfo.ThermalState) -> Int {
         switch state {
         case .nominal: 0
@@ -70,6 +71,7 @@ public enum DeviceMetrics {
         @unknown default: 3
         }
     }
+    #endif
 
     /// A call wins over the scene; no call in the background is idle.
     public static func activity(foreground: Bool, call: MetricCallKind?) -> MetricActivity {
