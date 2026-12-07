@@ -1,7 +1,5 @@
 package org.example.app.net
 
-import android.os.Build
-
 /** The `X-Device-OS` header sent on every request to our own server: `Android <release>; <model>`. */
 object DeviceOsHeader {
     const val NAME = "X-Device-OS"
@@ -15,9 +13,15 @@ object DeviceOsHeader {
         return "$os; $m"
     }
 
-    private val cached: String? by lazy { runCatching { value(Build.VERSION.RELEASE, Build.MODEL) }.getOrNull() }
+    @Volatile
+    private var cached: String? = null
 
-    /** The header for this device, computed once. */
+    /** Set once at app start (this module is plain JVM, so it cannot read `android.os.Build` itself). */
+    fun install(release: String?, model: String?) {
+        cached = value(release, model)
+    }
+
+    /** The header for this device, or null before [install]. */
     fun current(): String? = cached
 
     private fun isPart(s: String) = s.isNotEmpty() && s.length <= 64 && s.all { it in ' '..'~' }
