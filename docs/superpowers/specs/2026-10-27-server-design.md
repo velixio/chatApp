@@ -145,7 +145,7 @@ All later tables reference `accounts(id)` or `devices(id)` with `on delete casca
 
 ## 7. HTTP API
 
-JSON in and out. Authenticated endpoints need `Authorization: Bearer <session token>`. Errors look like `{"error":{"code":"<code>","message":"<english, for logs>","details"?:{…}}}`. Status 429 adds `Retry-After`. Apps also send `X-App-Version: <platform>/<version> (<build>)` (platform `ios`, `macos` or `android`; the ` (<build>)` part is optional; for example `ios/0.4.3 (57)`) on every request, including the WebSocket upgrade. The server stores it per device when it changes, and silently ignores a missing or malformed value.
+JSON in and out. Authenticated endpoints need `Authorization: Bearer <session token>`. Errors look like `{"error":{"code":"<code>","message":"<english, for logs>","details"?:{…}}}`. Status 429 adds `Retry-After`. Apps also send `X-App-Version: <platform>/<version> (<build>)` (platform `ios`, `macos` or `android`; the build part in parentheses is optional; for example `ios/0.4.3 (57)`) on every request, including the WebSocket upgrade. The server stores it per device when it changes, and silently ignores a missing or malformed value.
 
 | Code | Status | Code | Status |
 |---|---|---|---|
