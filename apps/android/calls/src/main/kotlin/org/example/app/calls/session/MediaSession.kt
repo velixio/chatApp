@@ -29,6 +29,25 @@ interface MediaSession {
 
     /** `ceiling` is the call's data-mode ceiling (own setting and the peer's, whichever is lower); the tier must be clamped to it. */
     suspend fun setVideo(tier: VideoTier?, ceiling: DataMode)
+    /**
+     * Audio is closed from [configure] on: the microphone is not attached and incoming audio is disabled. This opens
+     * both. The machine asks for it only after the answer (callee) or `call.answered` (caller).
+     */
+    suspend fun setAudioOpen(open: Boolean) {}
+
+    // Early video, caller. One preview connection per ringing callee device, all from the call's one camera source.
+
+    /** Sets the device's offer on a new connection (video only, sent at the lowest tier once [previewVideo] turns it on) and returns the answer. */
+    suspend fun previewAccept(device: String, sdp: String, send: AudioProfile, receive: AudioProfile): String =
+        throw UnsupportedOperationException("no preview connections")
+
+    suspend fun previewAdd(device: String, candidate: IceCandidate) {}
+    suspend fun previewVideo(device: String, on: Boolean) {}
+    suspend fun previewClose(device: String) {}
+
+    /** The device's preview connection becomes this session's connection. The unused one is closed. */
+    suspend fun previewPromote(device: String) {}
+
     suspend fun setMuted(on: Boolean)
     suspend fun setNoiseSuppression(mode: NoiseSuppression)
     suspend fun stats(): MediaStats

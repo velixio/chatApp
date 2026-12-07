@@ -73,6 +73,8 @@ internal class SinkSet<T : Any> {
         return true
     }
 
+    fun forEach(action: (T) -> Unit) = items.toList().forEach(action)
+
     /** True if [item] was attached (and so should be removed from the track). */
     fun remove(item: T): Boolean = items.remove(item)
 

@@ -63,6 +63,8 @@ class LiveCallEngine(
     private val strangers: MissedCallRecorder,
     private val clock: Clock,
     private val newCallId: () -> String = { UUID.randomUUID().toString().lowercase() },
+    /** Early video: the phone is unlocked and its screen is on, so a caller's video may be shown now. Never true on the lock screen. */
+    private val unlockedAndOn: () -> Boolean = { false },
 ) : CallEngine, IncomingCallSink {
     companion object {
         const val TICK_MS = 1_000L
@@ -94,6 +96,8 @@ class LiveCallEngine(
     private var outgoing = false
     private var isContact = false
     private var network: NetworkType? = null
+    /** The incoming-call screen is on screen (set by the UI). Only touched from the queue. */
+    private var previewVisible = false
     private var shownPhase: CallPhase? = null
     /** The call the phone shows (Telecom, ringtone, notification, service) until it is reported ended. Any thread. */
     @Volatile private var shownCall: String? = null
@@ -207,6 +211,12 @@ class LiveCallEngine(
 
     override fun reset() = enqueue {
         if (_state.value?.isEnded == true) _state.value = null
+    }
+
+    /** Early video: the machine learns whether this device can show the caller's video now (it sends `previewOffer` or `previewStop`). */
+    override fun setPreviewVisible(visible: Boolean) = enqueue {
+        previewVisible = visible
+        if (live) run(machine.handle(CallEvent.ContextChanged(callContext(isContact))))
     }
 
     /**
@@ -344,6 +354,12 @@ class LiveCallEngine(
         is CallEffect.SetAudioMaxBitrate -> quietly { it.setAudioMaxBitrate(effect.bps) }
         is CallEffect.SetVideo -> quietly { it.setVideo(effect.tier, effect.ceiling) }
         is CallEffect.SetMuted -> quietly { it.setMuted(effect.on) }
+        CallEffect.OpenAudio -> quietly { it.setAudioOpen(true) }
+        is CallEffect.PreviewAccept -> previewAccept(effect)
+        is CallEffect.PreviewAddCandidate -> quietly { it.previewAdd(effect.device, effect.candidate) }
+        is CallEffect.PreviewVideo -> quietly { it.previewVideo(effect.device, effect.on) }
+        is CallEffect.PreviewClose -> quietly { it.previewClose(effect.device) }
+        is CallEffect.PreviewPromote -> mediaStep { it.previewPromote(effect.device); null }
         is CallEffect.SetNoiseSuppression -> quietly { it.setNoiseSuppression(effect.mode) }
         is CallEffect.End -> {
             closeMedia()
@@ -400,6 +416,19 @@ class LiveCallEngine(
             throw e
         } catch (_: Exception) {
             CallEvent.LocalFailure
+        }
+    }
+
+    /** A preview that cannot be set up is dropped and the call goes on: it never fails the call. */
+    private suspend fun previewAccept(effect: CallEffect.PreviewAccept): CallEvent? {
+        val s = session ?: return null
+        return try {
+            CallEvent.LocalPreviewAnswer(effect.device, s.previewAccept(effect.device, effect.sdp, effect.send, effect.receive))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            quietly { it.previewClose(effect.device) }
+            null
         }
     }
 
@@ -547,7 +576,7 @@ class LiveCallEngine(
     }
 
     private fun callContext(contact: Boolean): CallContext {
-        val c = context(contact)
+        val c = context(contact).copy(canShowPreview = previewVisible && unlockedAndOn())
         return network?.let { c.copy(network = it) } ?: c
     }
 

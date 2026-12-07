@@ -121,6 +121,13 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     private var videoTrack: VideoTrack? = null
     private var videoSender: RtpSender? = null
     private var remoteTrack: VideoTrack? = null
+    private var remoteAudio: MediaStreamTrack? = null // the other person's audio, disabled until [setAudioOpen]
+    private var mainObserver: Observer? = null
+    private var iceServers: List<IceServer> = emptyList()
+    private var icePolicy = IceTransportPolicy.All
+    private var muted = false
+    private var audioOpen = false
+    private val previews = LinkedHashMap<String, PreviewConnection>() // early video, caller: one connection per ringing callee device
     private val remoteSinks = SinkSet<VideoSink>()
     private val localSinks = SinkSet<VideoSink>()
     private var pendingTier: VideoTier? = null // video wanted while the camera permission was missing
@@ -133,7 +140,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     private var bweVideoBitrate = 0 // the video sender's cap while video is on
     private var bweMax: Int? = null // the ceiling last applied
     private var closed = false
-    private val aggregator = MediaStatsAggregator()
+    private var aggregator = MediaStatsAggregator()
 
     private val remoteOn = MutableStateFlow(false)
     private val front = MutableStateFlow(true)
@@ -192,33 +199,40 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             if (pc != null) throw MediaSessionException("already configured")
         }
         val f = WebRtcFactory.shared(appContext)
-        val config = PeerConnection.RTCConfiguration(
-            iceServers.map {
-                PeerConnection.IceServer.builder(it.urls).setUsername(it.username).setPassword(it.credential).createIceServer()
-            },
-        ).apply {
-            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
-            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
-            rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
-            iceTransportsType = when (policy) {
-                IceTransportPolicy.Relay -> PeerConnection.IceTransportsType.RELAY
-                IceTransportPolicy.All -> PeerConnection.IceTransportsType.ALL
-            }
+        synchronized(lock) {
+            this.iceServers = iceServers
+            icePolicy = policy
         }
-        val peer = f.createPeerConnection(config, Observer()) ?: throw MediaSessionException("no peer connection")
+        val observer = Observer(null)
+        val peer = f.createPeerConnection(rtcConfig(iceServers, policy), observer) ?: throw MediaSessionException("no peer connection")
         try {
             attach(f, peer, video)
         } catch (e: Exception) {
             peer.dispose()
             throw e
         }
+        synchronized(lock) { mainObserver = observer }
         // Every call has a video line (see [attach]), so the surface and the remote-video monitor exist whatever [video] is.
         // Counting cameras does not open one.
         cameras = try { Camera2Enumerator(appContext).deviceNames.size } catch (_: Exception) { 0 }
         startRemoteVideoMonitor()
         // Under the lock, with the closed check: a close that ran in between must not leave its surface published.
         synchronized(lock) { if (!closed) CallVideo.publish(surface) }
+    }
+
+    private fun rtcConfig(iceServers: List<IceServer>, policy: IceTransportPolicy) = PeerConnection.RTCConfiguration(
+        iceServers.map {
+            PeerConnection.IceServer.builder(it.urls).setUsername(it.username).setPassword(it.credential).createIceServer()
+        },
+    ).apply {
+        sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+        continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+        bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+        rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+        iceTransportsType = when (policy) {
+            IceTransportPolicy.Relay -> PeerConnection.IceTransportsType.RELAY
+            IceTransportPolicy.All -> PeerConnection.IceTransportsType.ALL
+        }
     }
 
     /**
@@ -246,6 +260,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             aTrack = f.createAudioTrack("audio0", aSource)
             beforeAudioTransceiverForTesting?.invoke()
             aSender = peer.addTrack(aTrack, STREAM_IDS)
+            closeAudio(peer, aSender) // nothing is captured or heard until setAudioOpen(true)
             vSource = f.createVideoSource(false)
             vTrack = f.createVideoTrack("video0", vSource).apply { setEnabled(false) } // off until setVideo(tier)
             val sender = peer.addTrack(vTrack, STREAM_IDS)
@@ -254,7 +269,9 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             val transceiver = peer.transceivers.first { it.sender.id() == sender.id() }
             vRemote = transceiver.receiver.track() as? VideoTrack
             preferH264(f, transceiver)
+            val aRemote = remoteAudioOf(peer, aSender)
             synchronized(lock) {
+                remoteAudio = aRemote
                 if (closed) throw MediaSessionException("closed while configuring")
                 pc = peer
                 audioSource = aSource
@@ -274,6 +291,15 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             throw e
         }
     }
+
+    /** The audio sender sends no track and the other person's audio is disabled, until [setAudioOpen]. */
+    private fun closeAudio(peer: PeerConnection, sender: RtpSender) {
+        sender.setTrack(null, false)
+        remoteAudioOf(peer, sender)?.setEnabled(false)
+    }
+
+    private fun remoteAudioOf(peer: PeerConnection, sender: RtpSender): MediaStreamTrack? =
+        peer.transceivers.firstOrNull { it.sender.id() == sender.id() }?.receiver?.track()
 
     override suspend fun makeOffer(receive: AudioProfile, iceRestart: Boolean): String {
         val peer = requirePc()
@@ -362,7 +388,138 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     }
 
     override suspend fun setMuted(on: Boolean) {
-        synchronized(lock) { audioTrack }?.setEnabled(!on)
+        synchronized(lock) { muted = on; audioTrack }?.setEnabled(!on)
+    }
+
+    override suspend fun setAudioOpen(open: Boolean) {
+        val (sender, track, remote) = synchronized(lock) {
+            audioOpen = open
+            Triple(audioSender, audioTrack, remoteAudio)
+        }
+        remote?.setEnabled(open)
+        sender?.setTrack(if (open) track else null, false)
+    }
+
+    // Early video, caller. Each preview connection has its own audio and video lines (as the call's has), so the connection
+    // can become the call's own. Its video track reads the call's one video source: one camera, one capturer.
+
+    override suspend fun previewAccept(device: String, sdp: String, send: AudioProfile, receive: AudioProfile): String {
+        val f = WebRtcFactory.shared(appContext)
+        val (servers, policy, aSource, vSource) = synchronized(lock) {
+            if (closed || pc == null) throw MediaSessionException("not configured")
+            if (device in previews) throw MediaSessionException("preview exists")
+            Quad(iceServers, icePolicy, audioSource ?: throw MediaSessionException("no audio source"), videoSource ?: throw MediaSessionException("no video source"))
+        }
+        val observer = Observer(device)
+        val peer = f.createPeerConnection(rtcConfig(servers, policy), observer) ?: throw MediaSessionException("no peer connection")
+        try {
+            val aTrack = f.createAudioTrack("audio0", aSource)
+            val aSender = peer.addTrack(aTrack, STREAM_IDS)
+            closeAudio(peer, aSender) // a preview never sends audio
+            val vTrack = f.createVideoTrack("video0", vSource).apply { setEnabled(false) } // off until previewVideo(on)
+            val vSender = peer.addTrack(vTrack, STREAM_IDS)
+            val transceiver = peer.transceivers.first { it.sender.id() == vSender.id() }
+            preferH264(f, transceiver)
+            val connection = PreviewConnection(
+                peer, observer, aTrack, aSender, vTrack, vSender, transceiver.receiver.track() as? VideoTrack, remoteAudioOf(peer, aSender), send,
+            )
+            setRemote(peer, SessionDescription(SessionDescription.Type.OFFER, SdpMunger.apply(send, sdp)))
+            val answer = create(peer, offer = false, MediaConstraints())
+            val munged = SdpMunger.apply(receive, answer)
+            setLocal(peer, SessionDescription(SessionDescription.Type.ANSWER, munged))
+            synchronized(lock) {
+                if (closed) throw MediaSessionException("closed")
+                previews[device] = connection
+            }
+            return munged
+        } catch (e: Exception) {
+            observer.active = false
+            peer.dispose()
+            throw e
+        }
+    }
+
+    override suspend fun previewAdd(device: String, candidate: IceCandidate) {
+        val peer = synchronized(lock) { previews[device]?.pc } ?: return
+        val c = org.webrtc.IceCandidate(candidate.sdpMid ?: "", candidate.sdpMLineIndex, candidate.sdp)
+        suspendCancellableCoroutine { k ->
+            peer.addIceCandidate(c, object : AddIceObserver {
+                override fun onAddSuccess() = k.resume(Unit)
+                override fun onAddFailure(error: String) = k.resumeWithException(MediaSessionException("add preview candidate: $error"))
+            })
+        }
+    }
+
+    /** On: the lowest tier goes out on this connection, and the camera starts if nothing has started it. Off: this connection stops, and the camera if nothing else needs it. */
+    override suspend fun previewVideo(device: String, on: Boolean) {
+        if (on && synchronized(lock) { capturing == null }) CallService.cameraGranted(appContext)
+        synchronized(lock) {
+            if (closed) return
+            val p = previews[device] ?: return
+            if (on) {
+                val spec = VideoLadder.spec(VideoTier.P180)
+                val params = p.videoSender.parameters
+                params.encodings.forEach {
+                    it.maxBitrateBps = spec.maxBps
+                    it.maxFramerate = spec.fps
+                }
+                p.videoSender.setParameters(params)
+                if (capturing == null) startCapture(VideoTier.P180)
+                p.videoTrack.setEnabled(true)
+            } else {
+                p.videoTrack.setEnabled(false)
+            }
+            p.sending = on
+            if (!on) stopCaptureIfIdle()
+        }
+    }
+
+    override suspend fun previewClose(device: String) {
+        val p = synchronized(lock) {
+            val removed = previews.remove(device) ?: return
+            removed.observer.active = false
+            removed.videoTrack.setEnabled(false)
+            stopCaptureIfIdle()
+            removed
+        }
+        p.pc.dispose() // closes the connection and disposes its transceivers and tracks
+    }
+
+    override suspend fun previewPromote(device: String) {
+        val old: PeerConnection?
+        val oldObserver: Observer?
+        val promoted: PreviewConnection
+        synchronized(lock) {
+            if (closed) throw MediaSessionException("closed")
+            promoted = previews.remove(device) ?: throw MediaSessionException("no preview connection")
+            // The renderers on the screen move to the tracks of the connection that stays.
+            val oldRemote = remoteTrack
+            val oldLocal = videoTrack
+            remoteSinks.forEach { oldRemote?.removeSink(it); promoted.remoteVideo?.addSink(it) }
+            localSinks.forEach { oldLocal?.removeSink(it); promoted.videoTrack.addSink(it) }
+            old = pc
+            oldObserver = mainObserver
+            oldObserver?.active = false
+            pc = promoted.pc
+            mainObserver = promoted.observer
+            promoted.observer.device = null // its events are the call's from now on
+            audioTrack = promoted.audioTrack
+            audioSender = promoted.audioSender
+            videoTrack = promoted.videoTrack
+            videoSender = promoted.videoSender
+            remoteTrack = promoted.remoteVideo
+            remoteAudio = promoted.remoteAudio
+            promoted.audioTrack.setEnabled(!muted)
+            bweMax = null // the ceiling is applied again on the new connection
+            aggregator = MediaStatsAggregator() // its counters start from zero on the new connection
+        }
+        old?.dispose()
+        applySendProfile(promoted.send)
+    }
+
+    /** Behind `lock`. The camera stops when no preview sends and the call's own video is off. */
+    private fun stopCaptureIfIdle() {
+        if (previews.values.none { it.sending } && videoTrack?.enabled() != true) stopCapture()
     }
 
     /** RNNoise follows the setting at once; WebRTC's own noise suppression is set when the call starts. */
@@ -378,6 +535,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
 
     override suspend fun close() {
         val peer: PeerConnection?
+        val toClose: List<PreviewConnection>
         synchronized(lock) {
             if (closed) return
             closed = true
@@ -389,8 +547,13 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             stopCapture()
             peer = pc
             pc = null
+            mainObserver?.active = false
+            toClose = previews.values.toList()
+            previews.clear()
+            toClose.forEach { it.observer.active = false }
         }
         scope.cancel()
+        toClose.forEach { it.pc.dispose() }
         peer?.dispose() // closes the connection and disposes its transceivers and tracks
         synchronized(lock) {
             videoSource?.dispose()
@@ -578,13 +741,41 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         override fun onSetFailure(error: String) = Unit
     }
 
-    private inner class Observer : PeerConnection.Observer {
+    /** One preview connection of a caller (early video). */
+    private class PreviewConnection(
+        val pc: PeerConnection,
+        val observer: Observer,
+        val audioTrack: AudioTrack,
+        val audioSender: RtpSender,
+        val videoTrack: VideoTrack,
+        val videoSender: RtpSender,
+        val remoteVideo: VideoTrack?,
+        val remoteAudio: MediaStreamTrack?,
+        val send: AudioProfile,
+        var sending: Boolean = false,
+    )
+
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
+    /**
+     * A connection's events. A preview connection (`device` set) reports as [MediaEvent.PreviewIce] and
+     * [MediaEvent.PreviewCandidate]; once promoted, `device` is null and it reports as the call's own. A connection that
+     * was closed or replaced ([active] false) reports nothing.
+     */
+    private inner class Observer(@Volatile var device: String?) : PeerConnection.Observer {
+        @Volatile var active = true
+
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
-            MediaLogic.iceState(state.name)?.let { channel.trySend(MediaEvent.IceStateChanged(it)) }
+            if (!active) return
+            val d = device
+            MediaLogic.iceState(state.name)?.let { channel.trySend(if (d == null) MediaEvent.IceStateChanged(it) else MediaEvent.PreviewIce(d, it)) }
         }
 
         override fun onIceCandidate(candidate: org.webrtc.IceCandidate) {
-            channel.trySend(MediaEvent.LocalCandidate(IceCandidate(candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex)))
+            if (!active) return
+            val c = IceCandidate(candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex)
+            val d = device
+            channel.trySend(if (d == null) MediaEvent.LocalCandidate(c) else MediaEvent.PreviewCandidate(d, c))
         }
 
         override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
