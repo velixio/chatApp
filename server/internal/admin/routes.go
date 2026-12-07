@@ -65,6 +65,7 @@ func (m *Module) mux(wrap func(h apiFunc, public bool) http.Handler) *http.Serve
 	api("POST /admin/api/invites/{id}/revoke", m.revokeInvite)
 	api("GET /admin/api/accounts", m.listAccounts)
 	api("GET /admin/api/accounts/{id}", m.getAccount)
+	api("GET /admin/api/accounts/{id}/photo", m.accountPhoto)
 	api("POST /admin/api/accounts/{id}/devices/{deviceID}/revoke", m.revokeDevice)
 	api("POST /admin/api/accounts/{id}/delete", m.deleteAccount)
 	api("POST /admin/api/accounts/{id}/suspend", m.suspendAccount)

@@ -25,6 +25,9 @@ type accountRow struct {
 	// UnknownApps counts the devices that reported none (older apps).
 	Apps        []appVersion `json:"apps"`
 	UnknownApps int          `json:"unknownApps"`
+	// HasPhoto and PhotoUpdatedAt describe the server-visible profile photo.
+	HasPhoto       bool       `json:"hasPhoto"`
+	PhotoUpdatedAt *time.Time `json:"photoUpdatedAt"`
 }
 
 type appVersion struct {
@@ -59,7 +62,8 @@ func (m *Module) listAccounts(w http.ResponseWriter, r *http.Request, s Session)
 		        (select coalesce(jsonb_agg(jsonb_build_object('platform', x.p, 'version', x.v, 'os', x.o) order by x.p, x.v, x.o), '[]')
 		           from (select distinct app_platform p, app_version v, coalesce(os_version, '') o from devices
 		                 where account_id = a.id and app_platform is not null) x),
-		        (select count(*) from devices d where d.account_id = a.id and d.app_platform is null)
+		        (select count(*) from devices d where d.account_id = a.id and d.app_platform is null),
+		        (select p.updated_at from account_photos p where p.account_id = a.id)
 		 from accounts a
 		 where starts_with(a.username, $1) and a.username > $2
 		 order by a.username limit $3`, prefix, after, pageSize+1)
@@ -72,13 +76,14 @@ func (m *Module) listAccounts(w http.ResponseWriter, r *http.Request, s Session)
 		var a accountRow
 		var email string
 		var apps []byte
-		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &email, &a.CreatedAt, &a.Devices, &a.Suspended, &apps, &a.UnknownApps); err != nil {
+		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &email, &a.CreatedAt, &a.Devices, &a.Suspended, &apps, &a.UnknownApps, &a.PhotoUpdatedAt); err != nil {
 			return err
 		}
 		if err := json.Unmarshal(apps, &a.Apps); err != nil {
 			return err
 		}
 		a.Email = maskEmail(email)
+		a.HasPhoto = a.PhotoUpdatedAt != nil
 		out = append(out, a)
 	}
 	if err := rows.Err(); err != nil {
@@ -121,8 +126,10 @@ func (m *Module) getAccount(w http.ResponseWriter, r *http.Request, s Session) e
 	var email string
 	var suspendedAt *time.Time
 	err := m.d.DB.QueryRow(ctx,
-		`select id::text, username, display_name, email, created_at, suspended_at from accounts where id = $1`, id).
-		Scan(&a.ID, &a.Username, &a.DisplayName, &email, &a.CreatedAt, &suspendedAt)
+		`select id::text, username, display_name, email, created_at, suspended_at,
+		        (select p.updated_at from account_photos p where p.account_id = accounts.id)
+		 from accounts where id = $1`, id).
+		Scan(&a.ID, &a.Username, &a.DisplayName, &email, &a.CreatedAt, &suspendedAt, &a.PhotoUpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpx.Err("not_found", "account not found")
 	}
@@ -155,7 +162,31 @@ func (m *Module) getAccount(w http.ResponseWriter, r *http.Request, s Session) e
 		"id": a.ID, "username": a.Username, "displayName": a.DisplayName, "email": a.Email,
 		"createdAt": a.CreatedAt, "devices": devices,
 		"suspended": suspendedAt != nil, "suspendedAt": suspendedAt,
+		"hasPhoto": a.PhotoUpdatedAt != nil, "photoUpdatedAt": a.PhotoUpdatedAt,
 	})
+	return nil
+}
+
+// accountPhoto answers GET /admin/api/accounts/{id}/photo with the account's
+// server-visible profile photo. Viewing it is not audited.
+func (m *Module) accountPhoto(w http.ResponseWriter, r *http.Request, s Session) error {
+	id := r.PathValue("id")
+	if !uuidRE.MatchString(id) {
+		return httpx.Err("not_found", "photo not found")
+	}
+	var jpeg []byte
+	err := m.d.DB.QueryRow(r.Context(), `select jpeg from account_photos where account_id = $1`, id).Scan(&jpeg)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpx.Err("not_found", "photo not found")
+	}
+	if err != nil {
+		return err
+	}
+	h := w.Header()
+	h.Set("Content-Type", "image/jpeg")
+	h.Set("Cache-Control", "private, no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(jpeg)
 	return nil
 }
 

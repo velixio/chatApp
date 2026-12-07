@@ -1,4 +1,4 @@
-import { api, el, clear, ready, fail, notice, showError, formatTime, definitionList, table, panel, emptyState, badge, confirmDialog, withBusy, focusOn, latestRelease, appVersionText } from "./common.js";
+import { avatar, api, el, clear, ready, fail, notice, showError, formatTime, definitionList, table, panel, emptyState, badge, confirmDialog, withBusy, focusOn, latestRelease, appVersionText } from "./common.js";
 
 const root = document.getElementById("account");
 const id = new URLSearchParams(window.location.search).get("id");
@@ -129,6 +129,7 @@ function render(acc) {
   root.appendChild(
     panel(
       "Details",
+      el("div", { className: "account-photo" }, avatar(acc, 96)),
       definitionList([
         ["Username", acc.suspended ? el("span", {}, acc.username, " ", badge("Suspended", "warn")) : acc.username],
         ["Display name", acc.displayName],
