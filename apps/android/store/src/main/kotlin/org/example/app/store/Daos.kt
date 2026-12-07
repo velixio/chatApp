@@ -80,8 +80,9 @@ interface ConversationDao {
     @Query("SELECT * FROM conversations WHERE server_id = :id") fun get(id: String): ConversationEntity?
     @Query("DELETE FROM conversations WHERE server_id = :id") fun delete(id: String)
     @Query("SELECT * FROM conversations WHERE group_id = :groupId") fun byGroup(groupId: ByteArray): ConversationEntity?
-    @Query("SELECT * FROM conversations WHERE chat_id = :chatId AND active = 1 ORDER BY server_id LIMIT 1")
+    @Query("SELECT * FROM conversations WHERE chat_id = :chatId AND active = 1 ORDER BY rowid DESC LIMIT 1")
     fun preferred(chatId: String): ConversationEntity?
+    @Query("UPDATE conversations SET active = 0 WHERE server_id = :id") fun deactivate(id: String)
     @Query("UPDATE conversations SET epoch = :epoch WHERE server_id = :id") fun setEpoch(id: String, epoch: Long)
     @Query("UPDATE conversations SET mode = :mode WHERE server_id = :id") fun setMode(id: String, mode: String)
     @Query("UPDATE conversations SET inner_mode = :mode WHERE server_id = :id") fun setInnerMode(id: String, mode: String)

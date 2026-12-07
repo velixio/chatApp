@@ -11,6 +11,7 @@ import org.example.app.contracts.Encrypted
 import org.example.app.contracts.GroupId
 import org.example.app.contracts.MlsEngine
 import org.example.app.contracts.ServerException
+import org.example.app.core.groups.ChatID
 import org.example.app.core.people.Expiry
 import org.example.app.messaging.content.ContentCodec
 import org.example.app.messaging.content.ContentEnvelope
@@ -340,6 +341,7 @@ class Outbox(
         var reusable = stored
         var staleRetried = false
         var modeRetried = false
+        var peerRetried = false
         val plaintext = try {
             ContentCodec.encode(envelope)
         } catch (_: IllegalArgumentException) {
@@ -409,6 +411,20 @@ class Outbox(
                         }
                     }
                     e.code == "stale_epoch" -> throw OutboxError.Retryable
+                    // The peer has no device left in this 1:1 conversation: it is dead for sending. Mark it inactive and
+                    // go once through the normal choice, which creates a new conversation when none is left. A second
+                    // refusal falls to the `else` branch below (409 is not transient: the message fails).
+                    e.code == "no_peer_device" && !peerRetried && !ChatID.isGroup(conversation.chatId) -> {
+                        peerRetried = true
+                        conversation = try {
+                            repo.deactivateConversation(conversation.serverId)
+                            conversations.preferredConversation(conversation.chatId)
+                        } catch (c: CancellationException) {
+                            throw c
+                        } catch (x: Exception) {
+                            throw retryOrPause(x)
+                        }
+                    }
                     e.code == "escrow_required" || e.code == "escrow_forbidden" -> {
                         if (modeRetried) {
                             noteMismatch(conversation, paused = false)

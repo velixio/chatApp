@@ -60,7 +60,7 @@ class ConversationManager(
 
     internal suspend fun <T> critical(block: suspend () -> T): T = lock.withLock { withContext(NonCancellable) { block() } }
 
-    /** The active conversation with the smallest server ID, created when there is none. Sends a pending `mode` envelope first. */
+    /** The newest active conversation (smallest server ID on a tie), created when there is none. Sends a pending `mode` envelope first. */
     suspend fun preferredConversation(contactId: String): ConversationRecord {
         // A group chat has no peer to make a one-to-one conversation with: only its own active conversation is used.
         if (ChatID.isGroup(contactId)) {

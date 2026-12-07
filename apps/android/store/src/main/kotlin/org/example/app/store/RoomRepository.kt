@@ -231,6 +231,7 @@ class RoomRepository(
     override fun conversation(serverId: String) = conversations.get(serverId)?.toRecord()
     override fun conversationByGroup(groupId: ByteArray) = conversations.byGroup(groupId)?.toRecord()
     override fun preferredConversation(chatId: String) = conversations.preferred(chatId)?.toRecord()
+    override fun deactivateConversation(serverId: String) = conversations.deactivate(serverId)
     override fun setEpoch(serverId: String, epoch: Long) = conversations.setEpoch(serverId, epoch)
     override fun pinInnerMode(serverId: String, mode: String): Boolean {
         requireMode(mode)

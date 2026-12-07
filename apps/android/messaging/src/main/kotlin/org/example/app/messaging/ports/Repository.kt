@@ -363,8 +363,10 @@ interface Repository {
     fun conversations(chatId: String): List<ConversationRecord>
     fun conversation(serverId: String): ConversationRecord?
     fun conversationByGroup(groupId: ByteArray): ConversationRecord?
-    /** The active conversation with the smallest server ID. */
+    /** The active conversation first stored here most recently (insertion order; a later update keeps its place). */
     fun preferredConversation(chatId: String): ConversationRecord?
+    /** Sets only `active = false`, so a concurrent change to the epoch or mode is not overwritten. A no-op for an unknown ID. */
+    fun deactivateConversation(serverId: String)
     fun setEpoch(serverId: String, epoch: Long)
     /** Pins `inner_mode` only while it is null. A different pinned value is kept, `mode_mismatch` is set and false is returned. */
     fun pinInnerMode(serverId: String, mode: String): Boolean
