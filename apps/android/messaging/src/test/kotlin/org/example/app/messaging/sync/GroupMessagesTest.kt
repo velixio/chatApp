@@ -244,7 +244,7 @@ class GroupMessagesTest {
         cat.outbox.flush()
         ana.processor.sync()
         assertTrue(ana.repo.receipts("b-1").isEmpty())
-        assertEquals(listOf("acc-cat"), ana.repo.receipts("m-1").map { it.accountId })
+        assertEquals(listOf("acc-cat"), ana.repo.receipts("m-1").map { it.accountId }.distinct(), "cat: its delivered tick and its read")
         assertFalse(bob.repo.message("b-1") == null)
     }
 

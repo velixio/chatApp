@@ -2,10 +2,10 @@ package org.example.app.messaging
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import org.example.app.messaging.content.ContentEnvelope
 import org.example.app.messaging.ports.ContactRecord
 import org.example.app.messaging.ports.ConversationRecord
@@ -22,6 +22,7 @@ class NotificationProcessorReceiptsTest {
         rig.bob1.repo.upsertContact(ContactRecord("acc-ana", "ana", "Ana", true, NOW))
         val conv = rig.ana1.manager.create("acc-bob")
         rig.bob1.processor.sync()
+        rig.server.receivedReports.clear() // the sync reported the new chat's mode message (seq 1); the test's message is seq 2
         rig.bob1.receipts.attach(rig.bob1.processor, PendingReceipts(rig.bob1.repo))
         return Setup(rig, conv, rig.bob1.notifications(receipts = rig.bob1.receipts), PendingReceipts(rig.bob1.repo))
     }
@@ -89,9 +90,9 @@ class NotificationProcessorReceiptsTest {
         assertTrue(s.rig.server.receivedReports.isEmpty(), "nothing under the gate")
         val acksBefore = s.rig.server.calls.count { it == "acc-bob/bob1 ack" }
         s.np.afterMessagePush()
-        assertEquals(listOf("acc-bob/bob1" to listOf(s.conv.serverId to 1L)), s.rig.server.receivedReports)
+        assertEquals(listOf("acc-bob/bob1" to listOf(s.conv.serverId to 2L)), s.rig.server.receivedReports)
         assertEquals(acksBefore, s.rig.server.calls.count { it == "acc-bob/bob1 ack" }, "the push path acks nothing")
-        assertEquals(1, s.rig.server.pending("acc-ana/ana1").count { it.kind == "delivered" }, "the sender's device has the event")
+        assertEquals(1, s.rig.server.pending("acc-ana/ana1").count { it.kind == "delivered" && it.seq == 2L }, "the sender's device has the event")
         s.rig.assertLockDiscipline()
     }
 
@@ -113,11 +114,18 @@ class NotificationProcessorReceiptsTest {
     fun theFlushRunsOutsideTheGate() = runTest {
         val s = setup()
         s.pushed("m-1")
-        // The lock is not re-entrant, like MlsGate: a flush inside it never returns (the send needs the lock).
-        val finished = withTimeoutOrNull(5_000) { s.rig.bob1.lock.withLock { s.np.afterMessagePush() }; true }
-        assertNull(finished, "a flush inside the gate hangs")
-        assertEquals(0, s.rig.bobPosts().size)
-        // Outside it, the same flush sends.
+        // The lock is not re-entrant, like MlsGate: a flush inside it cannot send (the send needs the lock). The send waits
+        // for the lock without being cancellable, so the flush is launched and checked, not timed out.
+        val inside = s.rig.bob1.lock.withLock {
+            val job = launch { s.np.afterMessagePush() }
+            runCurrent()
+            assertTrue(job.isActive, "a flush inside the gate waits for the lock")
+            assertEquals(0, s.rig.bobPosts().size)
+            job
+        }
+        inside.join()
+        assertEquals(1, s.rig.bobPosts().size, "it sends once the gate is released")
+        // Outside it, a flush has nothing left to send and does not hang.
         s.np.afterMessagePush()
         assertEquals(1, s.rig.bobPosts().size)
     }
