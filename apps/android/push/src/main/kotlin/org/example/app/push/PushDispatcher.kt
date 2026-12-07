@@ -105,6 +105,14 @@ class PushDispatcher(
         } catch (_: Exception) {
             NotificationOutcome.Generic
         }
+        // Outside the gate (it is not re-entrant, and a send takes the MLS lock): the delivered receipts the push path left.
+        try {
+            handler.afterMessagePush()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The markers stay; the next flush or drain sends them.
+        }
         when (outcome) {
             // Out of time: announce now, as the iPhone does. The fetch replaces it with the real notification.
             null -> {

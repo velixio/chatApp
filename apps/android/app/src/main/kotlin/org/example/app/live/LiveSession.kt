@@ -141,7 +141,7 @@ class LiveSession(
     )
 
     /** What a push shows (D7). */
-    val notifications = NotificationProcessor(device, mls, repo, clock, handler, membership, sealer, inbox)
+    val notifications = NotificationProcessor(device, mls, repo, clock, handler, membership, sealer, inbox, receipts = chatStore.receipts)
 
     /** The live socket for this session's host. */
     val socket: SocketHandle = platform.socket(client)

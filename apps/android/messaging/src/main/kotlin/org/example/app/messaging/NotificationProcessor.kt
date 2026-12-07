@@ -28,6 +28,8 @@ import org.example.app.messaging.sync.InboxProcessor
 import org.example.app.messaging.sync.LocalDevice
 import org.example.app.messaging.sync.Membership
 import org.example.app.messaging.sync.OwnDeviceNotices
+import org.example.app.messaging.send.PendingReceipts
+import org.example.app.messaging.send.Receipts
 
 /** How a call ended, as this device learned it over the live connection. Local knowledge only. */
 class EndedCall(val reason: String, val answered: Boolean)
@@ -71,7 +73,21 @@ class NotificationProcessor(
     private val inbox: InboxProcessor,
     private val endedCalls: EndedCalls = EndedCalls { null },
     private val strings: NotificationStrings = NotificationStrings(),
+    /** Sends the delivered receipts a push leaves pending. Null: they wait for the next drain. */
+    private val receipts: Receipts? = null,
 ) : PushPayloadHandler {
+    private val pending = PendingReceipts(repo)
+
+    /** Called by the dispatcher after it released `MlsGate`: sends the delivered receipts [onMessagePush] recorded. */
+    override suspend fun afterMessagePush() {
+        try {
+            receipts?.flushPending(pending)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The markers stay for the next drain.
+        }
+    }
 
     override suspend fun onMessagePush(padded: ByteArray): NotificationOutcome {
         val payload = PushPadding.unpad(padded) ?: return NotificationOutcome.Generic
@@ -129,7 +145,12 @@ class NotificationProcessor(
                 if (!repo.markProcessed(hash, clock.now())) AppliedResult.Ignored
                 else {
                     unreadable?.let { g -> repo.conversationByGroup(g.raw) }?.let { Membership.markUnreadable(it.serverId, repo) }
-                    handler.apply(incoming, raw, repo, keys)
+                    handler.apply(incoming, raw, repo, keys).also { result ->
+                        // The push path never sends (the gate is held): the receipt goes out after the gate or at the next drain.
+                        if (result is AppliedResult.Stored && result.message.senderAccount != me.accountId && !result.message.undecryptable) {
+                            pending.record(result.message.id, result.message.chatId)
+                        }
+                    }
                 }
             }
             decide(applied)
