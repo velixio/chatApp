@@ -31,7 +31,9 @@ struct ChatInfoView: View {
                     VStack(spacing: 8) {
                         Avatar(name: contact.displayName, colorKey: contact.id, size: 96)
                         Text(contact.displayName).font(.title.weight(.semibold)).multilineTextAlignment(.center)
-                        Text("@\(contact.username)").foregroundStyle(AppColor.textSecondary)
+                        if let handle = contact.handle {
+                            Text(verbatim: handle).foregroundStyle(AppColor.textSecondary)
+                        }
                         HStack(spacing: 10) {
                             action("Audio", "phone") { model.startCall(contactID: contact.id, video: false) }
                             action("Video", "video") { model.startCall(contactID: contact.id, video: true) }
