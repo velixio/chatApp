@@ -31,6 +31,12 @@ The sending device (the one that posted the message) gets a normal inbox item, o
 
 Note the reuse of the sender fields: `senderAccountID` is the recipient account that now holds the message.
 
+## Version gate
+
+Apps up to 0.4.3 treat an unknown inbox kind as an MLS message and would show an undecryptable bubble. So the server queues a `delivered` item, and stores its receipt row, only when the sending device's stored app version (from `X-App-Version`) is 0.4.4 or newer. A device with no stored version, or an older one, gets nothing. The minimum is the constant `minDeliveredVersion` in `server/internal/delivery/received.go`.
+
+Receipt rows are kept as long as inbox rows (`retention.inboxDays`), so a late retry cannot produce a second event.
+
 ## Matching
 
 The sender matches on `conversationID` and `seq`, the value its `POST /v1/conversations/{id}/messages` call returned. The payload also holds the sender's own `clientMsgID` while the server still remembers it (7 days); it is absent after that. In a group the client gets one event per recipient account and aggregates per member.

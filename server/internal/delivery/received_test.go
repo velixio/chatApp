@@ -3,6 +3,7 @@ package delivery_test
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 
 	"github.com/drag0n-flyer/myApp/server/internal/core"
@@ -54,6 +55,7 @@ func (w world) deliveredFor(t *testing.T, p core.Principal, conv string) []deliv
 
 func TestReceivedDirectHappyPath(t *testing.T) {
 	w := newWorld(t)
+	w.setVersion(t, w.ana1, "0.4.4")
 	id := w.joined(t)
 	seq := w.seqOf(t, w.post(t, w.ana1, id, 1, "hi", "m1", nil))
 	if st := w.received(t, w.bob1, id, seq); st != 204 {
@@ -78,6 +80,7 @@ func TestReceivedDirectHappyPath(t *testing.T) {
 
 func TestReceivedIdempotentAndOncePerAccount(t *testing.T) {
 	w := newWorld(t)
+	w.setVersion(t, w.ana1, "0.4.4")
 	id := w.joined(t)
 	seq := w.seqOf(t, w.post(t, w.ana1, id, 1, "hi", "m1", nil))
 	for i := 0; i < 2; i++ {
@@ -96,6 +99,7 @@ func TestReceivedIdempotentAndOncePerAccount(t *testing.T) {
 
 func TestReceivedOnlyForOwnMessages(t *testing.T) {
 	w := newWorld(t)
+	w.setVersion(t, w.ana1, "0.4.4")
 	id := w.joined(t)
 	seq := w.seqOf(t, w.post(t, w.ana1, id, 1, "hi", "m1", nil))
 	// Same answer for a stranger, a wrong seq, an unknown conversation.
@@ -143,6 +147,7 @@ func TestReceivedBadRequests(t *testing.T) {
 
 func TestReceivedOfflineSenderGetsItLater(t *testing.T) {
 	w := newWorld(t)
+	w.setVersion(t, w.ana1, "0.4.4")
 	id := w.joined(t)
 	seq := w.seqOf(t, w.post(t, w.ana1, id, 1, "hi", "m1", nil))
 	w.received(t, w.bob1, id, seq)
@@ -168,6 +173,7 @@ func TestReceivedOfflineSenderGetsItLater(t *testing.T) {
 
 func TestReceivedSendersOwnDeviceDoesNotTrigger(t *testing.T) {
 	w := newWorld(t)
+	w.setVersion(t, w.ana1, "0.4.4")
 	id := w.joined(t)
 	seq := w.seqOf(t, w.post(t, w.ana1, id, 1, "hi", "m1", nil))
 	// ana2 holds a copy of the message but is the sender's own account.
@@ -189,6 +195,7 @@ func TestReceivedSendersOwnDeviceDoesNotTrigger(t *testing.T) {
 
 func TestReceivedGroupOneEventPerAccount(t *testing.T) {
 	w := newGroupWorld(t)
+	w.setVersion(t, w.ana1, "0.4.4")
 	id := w.group(t)
 	seq := w.seqOf(t, w.post(t, w.ana1, id, 1, "hi", "g1", nil))
 	w.received(t, w.bob1, id, seq)
@@ -210,6 +217,7 @@ func TestReceivedGroupOneEventPerAccount(t *testing.T) {
 
 func TestReceivedServerReadable(t *testing.T) {
 	w := newWorld(t)
+	w.setVersion(t, w.ana1, "0.4.4")
 	id := w.joined(t)
 	if _, err := w.d.DB.Exec(context.Background(), `update conversations set mode = 'server_readable' where id = $1`, id); err != nil {
 		t.Fatal(err)
@@ -219,5 +227,87 @@ func TestReceivedServerReadable(t *testing.T) {
 	w.received(t, w.bob1, id, seq)
 	if got := w.deliveredFor(t, w.ana1, id); len(got) != 1 {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func (w world) setVersion(t *testing.T, p core.Principal, v string) {
+	t.Helper()
+	var arg any
+	if v != "" {
+		arg = v
+	}
+	if _, err := w.d.DB.Exec(context.Background(), `update devices set app_platform = 'ios', app_version = $2 where id = $1`, p.DeviceID, arg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w world) receiptRows(t *testing.T) int {
+	t.Helper()
+	var n int
+	if err := w.d.DB.QueryRow(context.Background(), `select count(*) from delivered_receipts`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestReceivedVersionGate(t *testing.T) {
+	for _, c := range []struct {
+		version string
+		want    int
+	}{{"0.4.3", 0}, {"0.4.10", 1}, {"0.4.4", 1}, {"1.0", 1}, {"0.3.99", 0}, {"", 0}} {
+		w := newWorld(t)
+		id := w.joined(t)
+		w.setVersion(t, w.ana1, c.version)
+		seq := w.seqOf(t, w.post(t, w.ana1, id, 1, "hi", "m1", nil))
+		if st := w.received(t, w.bob1, id, seq); st != 204 {
+			t.Fatalf("status %d", st)
+		}
+		if got := w.deliveredFor(t, w.ana1, id); len(got) != c.want {
+			t.Fatalf("version %q: got %+v", c.version, got)
+		}
+		if n := w.receiptRows(t); n != c.want {
+			t.Fatalf("version %q: %d receipt rows", c.version, n)
+		}
+	}
+}
+
+func TestReceivedAfterAckIgnored(t *testing.T) {
+	w := newWorld(t)
+	w.setVersion(t, w.ana1, "0.4.4")
+	id := w.joined(t)
+	seq := w.seqOf(t, w.post(t, w.ana1, id, 1, "hi", "m1", nil))
+	if _, err := w.d.DB.Exec(context.Background(), `delete from inbox where device_id = $1`, w.bob1.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	if st := w.received(t, w.bob1, id, seq); st != 204 {
+		t.Fatalf("status %d", st)
+	}
+	if got := w.deliveredFor(t, w.ana1, id); len(got) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestReceivedConcurrentBatchesOppositeOrder(t *testing.T) {
+	w := newWorld(t)
+	w.setVersion(t, w.ana1, "0.4.4")
+	w.setVersion(t, w.ana2, "0.4.4")
+	id := w.joined(t)
+	// Messages from two different sender devices, both held by bob1.
+	s1 := w.seqOf(t, w.post(t, w.ana1, id, 1, "a", "m1", nil))
+	s2 := w.seqOf(t, w.post(t, w.ana2, id, 1, "b", "m2", nil))
+	for round := 0; round < 10; round++ {
+		var wg sync.WaitGroup
+		sts := make([]int, 2)
+		for i, order := range [][]int64{{s1, s2}, {s2, s1}} {
+			wg.Add(1)
+			go func() { defer wg.Done(); sts[i] = w.received(t, w.bob1, id, order...) }()
+		}
+		wg.Wait()
+		if sts[0] != 204 || sts[1] != 204 {
+			t.Fatalf("statuses %v", sts)
+		}
+	}
+	if len(w.deliveredFor(t, w.ana1, id)) != 1 || len(w.deliveredFor(t, w.ana2, id)) != 1 {
+		t.Fatal("expected one event each")
 	}
 }
