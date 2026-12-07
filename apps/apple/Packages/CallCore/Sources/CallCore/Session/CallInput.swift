@@ -7,8 +7,18 @@ public struct CallContext: Sendable {
     public var network: NetworkType
     /// False for message-request senders and unknown contacts, so relay privacy treats them as strangers.
     public var isContact: Bool
-    public init(server: ServerPolicy, settings: UserSettings, network: NetworkType, isContact: Bool) {
+    /// Early video: strictly a saved contact and not blocked. Unlike `isContact` there is no lenient default for an
+    /// unknown contact; false means no preview in either direction.
+    public var isSavedContact: Bool
+    /// Early video: this device can show the caller's video right now (iPhone: app open and unlocked; Mac: the
+    /// incoming card is visible). Pushed with `.contextChanged` whenever it changes.
+    public var canShowPreview: Bool
+    /// This device's own ID: a `previewAnswer` or caller candidate addressed to another device is dropped.
+    public var deviceID: String
+    public init(server: ServerPolicy, settings: UserSettings, network: NetworkType, isContact: Bool,
+                isSavedContact: Bool = false, canShowPreview: Bool = false, deviceID: String = "") {
         self.server = server; self.settings = settings; self.network = network; self.isContact = isContact
+        self.isSavedContact = isSavedContact; self.canShowPreview = canShowPreview; self.deviceID = deviceID
     }
 }
 
@@ -26,6 +36,10 @@ public enum CallInput: Sendable {
     /// A payload from `fromDeviceID` that failed to open. Only the answering device can end the call this way.
     case remoteRejected(CallSealError, fromDeviceID: String)
     case media(MediaEvent)
+    /// Caller, early video: an event from one callee device's preview connection.
+    case previewMedia(device: String, MediaEvent)
+    /// Caller, early video: the engine's answer to a `.previewAccept`.
+    case previewLocalAnswer(device: String, String)
     case localOffer(String)
     case localAnswer(String)
     case stats(MediaStats)
