@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct FullPhotoRefTests {
     static let good = FullPhotoRef(id: "abc_DEF-1", key: Data(repeating: 7, count: 32),
-                                   sha256: String(repeating: "ab", count: 32), size: 1_500_000, w: 1600, h: 1200)
+                                   sha256: String(repeating: "ab", count: 32), size: 900_000, w: 1600, h: 1200)
 
     @Test func goodRefIsValid() { #expect(Self.good.isValid) }
 

@@ -5,7 +5,7 @@ import Testing
 
 private let smallJPEG = Data([0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x01, 0x00, 0x01, 0x00, 0x01, 0x01, 0x11, 0x00]) + Data(count: 100)
 private let ref = FullPhotoRef(id: "att_1", key: Data(repeating: 3, count: 32), sha256: String(repeating: "0f", count: 32),
-                               size: 1_200_000, w: 1600, h: 900)
+                               size: 900_000, w: 1600, h: 900)
 
 @Suite struct FullPhotoEnvelopeTests {
     @Test func fullRoundTripsOnAProfileWithAPhoto() {
@@ -48,7 +48,7 @@ private let ref = FullPhotoRef(id: "att_1", key: Data(repeating: 3, count: 32), 
         let decoded = ContentEnvelope.decode(Data(bad.utf8))
         #expect(decoded.body == .profile(name: "Ann", photo: smallJPEG, ver: 4))
         #expect(decoded.full == nil)
-        let wrongType = good.replacingOccurrences(of: "\"size\":1200000", with: "\"size\":\"big\"")
+        let wrongType = good.replacingOccurrences(of: "\"size\":900000", with: "\"size\":\"big\"")
         #expect(ContentEnvelope.decode(Data(wrongType.utf8)).full == nil)
     }
 }
