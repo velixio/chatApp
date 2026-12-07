@@ -41,6 +41,24 @@ private func published(_ fx: [CallEffect]) -> CallState? {
         #expect(m.state?.effectiveMode == ceiling)
     }
 
+    @Test func videoCallStartsTheCameraWhileRinging() {
+        let (_, _, fx) = started(video: true, context: ctx(network: .wifi))
+        let cfg = fx.firstIndex(of: .configureMedia(policy: .all, video: true))
+        let cam = fx.firstIndex { if case .setVideo(let t, _) = $0 { t != nil } else { false } }
+        #expect(cfg != nil && cam != nil && cfg! < cam!)   // after the media is configured
+    }
+
+    @Test func audioCallDoesNotStartTheCamera() {
+        let (_, _, fx) = started(video: false, context: ctx(network: .wifi))
+        #expect(!fx.contains { if case .setVideo = $0 { true } else { false } })
+    }
+
+    @Test func unansweredVideoCallClosesTheMediaWhichStopsTheCamera() {
+        var (m, _, _) = started(video: true, context: ctx(network: .wifi))
+        let fx = m.handle(.server(.ended(callID: "c1", reason: "missed")))
+        #expect(fx.contains(.closeMedia))
+    }
+
     @Test func strangerForcesRelay() {
         let (_, _, fx) = started(context: ctx(isContact: false))
         #expect(fx.contains(.configureMedia(policy: .relay, video: false)))
