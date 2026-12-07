@@ -24,7 +24,7 @@ The server keeps only what it needs to deliver your messages and calls. Each ite
 
 - **Account data:** your username, your email address, and your display name. The display name is stored as plain text.
 - **Phone number, optional:** only if you add one to your account. Other people can find you by it only if you turn on "Find me by phone", which is off by default.
-- **Device data:** a device ID the server assigns to each of your devices, its name and type (for example iPhone or Mac), and when it was last seen. The device ID is linked to your account. It is not an advertising identifier.
+- **Device data:** a device ID the server assigns to each of your devices, its name and type (for example iPhone or Mac), when it was last seen, and which version of the app it runs. The device ID is linked to your account. It is not an advertising identifier.
 - **Crash reports:** when the app crashes, a report of what the app was doing (no message content, contacts or other personal content) is sent to the operator so the problem can be fixed. Crash reports are not linked to your account. How they are sent and how long they are kept: TO BE FILLED IN.
 - **Conversation membership:** which accounts are in a conversation together, and which of their devices are in it.
 - **Message timing and size:** when a message was sent and how large it is. Not what it says in end-to-end encrypted chats.
@@ -37,7 +37,7 @@ The server keeps only what it needs to deliver your messages and calls. Each ite
 For reference, this is the full list of what the server operator can see, as written in the server design:
 
 - accounts, usernames, emails, display names
-- device names, platforms, last-seen times
+- device names, platforms, last-seen times, and the app version each device reports
 - which accounts share a conversation, and which devices are in it
 - message timing and sizes
 - call timing between accounts
