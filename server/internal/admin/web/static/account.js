@@ -100,6 +100,11 @@ function appCell(d) {
   return d.appVersion ? appVersionText(d.appPlatform, d.appVersion, d.appBuild, latest) : "Unknown";
 }
 
+// osCell shows "iOS 27.1 · iPhone15,2" (text nodes, so values are escaped).
+function osCell(d) {
+  return [d.osVersion, d.deviceModel].filter(Boolean).join(" · ") || "Unknown";
+}
+
 function render(acc) {
   current = acc;
   clear(root);
@@ -140,9 +145,9 @@ function render(acc) {
     const body = devices.map((d) => {
       const b = el("button", { type: "button", className: "secondary", "aria-label": "Sign out this device: " + d.name }, "Sign out");
       b.addEventListener("click", () => signOutDevice(acc, d, b));
-      return [d.name, badge(PLATFORMS[d.platform] || d.platform), formatTime(d.createdAt), formatTime(d.lastSeenAt), appCell(d), b];
+      return [d.name, badge(PLATFORMS[d.platform] || d.platform), formatTime(d.createdAt), formatTime(d.lastSeenAt), appCell(d), osCell(d), b];
     });
-    devPanel.appendChild(table("Devices", ["Name", "Type", "Added", "Last seen", "App", "Action"], body));
+    devPanel.appendChild(table("Devices", ["Name", "Type", "Added", "Last seen", "App", "System", "Action"], body));
   }
   root.appendChild(devPanel);
   if (!acc.suspended) {

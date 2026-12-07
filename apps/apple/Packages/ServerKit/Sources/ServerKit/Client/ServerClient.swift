@@ -151,6 +151,7 @@ public actor ServerClient {
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let appVersion { req.setValue(appVersion, forHTTPHeaderField: AppVersionHeader.name) }
+        if let os = DeviceOSHeader.current { req.setValue(os, forHTTPHeaderField: DeviceOSHeader.name) }
         if let body {
             req.httpBody = body
             req.setValue(contentType, forHTTPHeaderField: "Content-Type")
@@ -252,6 +253,7 @@ public actor ServerClient {
         req.httpMethod = "GET"
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let appVersion { req.setValue(appVersion, forHTTPHeaderField: AppVersionHeader.name) }
+        if let os = DeviceOSHeader.current { req.setValue(os, forHTTPHeaderField: DeviceOSHeader.name) }
         req.setValue("Bearer \(s.token)", forHTTPHeaderField: "Authorization")
         guard let (data, response) = try? await transport.send(req) else { return false }
         return response.statusCode == 401 && Self.mapError(data: data, response: response).code == "unauthorized"

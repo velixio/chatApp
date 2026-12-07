@@ -16,7 +16,10 @@ let loaded = false;
 // appsCell lists the app versions an account's devices run, e.g.
 // "iPhone 0.4.3 · Mac 0.4.2", and "Unknown" for devices that report none.
 function appsCell(a) {
-  const parts = (a.apps || []).map((x) => appVersionText(x.platform, x.version, "", latest));
+  const parts = (a.apps || []).map((x) => {
+    const v = appVersionText(x.platform, x.version, "", latest);
+    return x.os ? el("span", {}, v, el("span", { className: "muted" }, " on " + x.os)) : v;
+  });
   if (a.unknownApps > 0) parts.push("Unknown");
   if (parts.length === 0) return "—";
   const out = [];
