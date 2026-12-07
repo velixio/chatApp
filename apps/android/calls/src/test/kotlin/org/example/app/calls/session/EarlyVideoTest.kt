@@ -272,6 +272,55 @@ class EarlyVideoTest {
         assertEquals(setOf("d1", "d2"), own.previewCloses().toSet())
     }
 
+    private fun stopFrom(device: String) = RemoteSignal(CallSignalPayload(Kind.previewStop, "c1"), device)
+
+    @Test fun cameraOffWhileRingingKeepsEveryPreviewWithoutVideo() {
+        val c = calling()
+        c.m.handle(CallEvent.SetVideo(false))
+        c.m.offerFrom("d1")
+        val fx = c.m.handle(CallEvent.LocalPreviewAnswer("d1", sdp(MY_FP)))
+        assertNotNull(fx.signal(Kind.previewAnswer))
+        assertTrue(fx.previewVideos().none { it.on })
+    }
+
+    @Test fun turningTheCameraOffAndOnMidPreviewFollowsOnEveryPreview() {
+        val c = previewing("d1", "d2")
+        val off = c.m.handle(CallEvent.SetVideo(false)).previewVideos()
+        assertEquals(setOf(CallEffect.PreviewVideo("d1", false), CallEffect.PreviewVideo("d2", false)), off.toSet())
+        val on = c.m.handle(CallEvent.SetVideo(true)).previewVideos()
+        assertEquals(setOf(CallEffect.PreviewVideo("d1", true), CallEffect.PreviewVideo("d2", true)), on.toSet())
+    }
+
+    @Test fun aPreviewStopBeforeTheAnswerKeepsThatDevicesVideoOff() {
+        val c = calling()
+        c.m.offerFrom("d1")
+        c.m.handle(stopFrom("d1"))
+        val fx = c.m.handle(CallEvent.LocalPreviewAnswer("d1", sdp(MY_FP)))
+        assertTrue(fx.previewVideos().none { it.on })
+        // Turning the camera back on does not restart a stopped device.
+        assertTrue(c.m.handle(CallEvent.SetVideo(true)).previewVideos().none { it.on })
+    }
+
+    @Test fun promotedDeviceThatSentPreviewStopStillGetsVideoAfterTheOffer() {
+        val c = previewing("d1")
+        c.m.handle(stopFrom("d1"))
+        c.m.handle(CallEvent.Server(CallServerEvent.Answered("c1", "d1")))
+        val fx = c.m.handle(RemoteSignal(offerPayload(), "d1"))
+        assertTrue(fx.videoEffects().isNotEmpty(), "the real call video is sent again after the swap")
+    }
+
+    @Test fun calleePreviewIceChangesWhileRingingDoNotMoveTheCall() {
+        val r = ringing()
+        r.m.handle(RemoteSignal(previewAnswer(ME), "dA"))
+        r.m.handle(CallEvent.Media(MediaEvent.IceStateChanged(IceState.Connected)))
+        val fx = r.m.handle(CallEvent.Media(MediaEvent.IceStateChanged(IceState.Disconnected)))
+        assertTrue(fx.isEmpty())
+        assertEquals(CallPhase.Incoming, r.m.state?.phase)
+        r.m.handle(CallEvent.Media(MediaEvent.IceStateChanged(IceState.Connected)))
+        assertEquals(CallPhase.Incoming, r.m.state?.phase, "recovery does not answer the call")
+        assertTrue(r.m.handle(CallEvent.Answer(true)).sendsFrame(CallFrame.ANSWER))
+    }
+
     // Interop
 
     @Test fun anOldStyleOfferOnlyExchangeIsUnchanged() {

@@ -120,7 +120,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
     private var lastSentCeiling: DataMode? = null
 
     // Early video (docs/protocol/calls.md). Caller and callee share `ringPreview`: the ring said a preview may stream.
-    private class Preview(val fingerprint: String?, var send: AudioProfile? = null, var answered: Boolean = false, var iceUp: Boolean = false)
+    private class Preview(val fingerprint: String?, var send: AudioProfile? = null, var answered: Boolean = false, var iceUp: Boolean = false, var stopped: Boolean = false)
     private var ringPreview = false
     /** Callee: `previewOffer` went out; it stays out after a stop (a device's second offer would be ignored). */
     private var previewSent = false
@@ -360,6 +360,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
             pinnedFingerprint = mine.fingerprint
             negotiatedSend = mine.send
             pendingLocalCandidates.clear()   // gathered by the connection that was not used
+            lastSentTier = null; lastSentCeiling = null   // the swapped-in connection gets the call's real video again
         } else if (mine != null) {
             fx += CallEffect.PreviewClose(device)
         }
@@ -444,7 +445,8 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
             ),
         )
         (earlyRemoteCandidates.remove(device) ?: emptyList<IceCandidate>()).forEach { fx += CallEffect.PreviewAddCandidate(device, it) }
-        fx += CallEffect.PreviewVideo(device, true)
+        // Never turns the camera on by itself: only while the caller's video is on and the device did not stop.
+        if (state?.isVideoOn == true && !preview.stopped) fx += CallEffect.PreviewVideo(device, true)
         return fx
     }
 
@@ -474,8 +476,10 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
 
     /** Caller: the callee device can no longer show the preview; its video stops. */
     private fun remotePreviewStop(device: String): List<CallEffect> {
-        if (!outgoing || answeringDevice != null || previews[device]?.answered != true) return emptyList()
-        return listOf(CallEffect.PreviewVideo(device, false))
+        val preview = previews[device]
+        if (!outgoing || answeringDevice != null || preview == null) return emptyList()
+        preview.stopped = true   // remembered even if the answer is not out yet
+        return if (preview.answered) listOf(CallEffect.PreviewVideo(device, false)) else emptyList()
     }
 
     private fun remoteCandidate(p: CallSignalPayload, device: String): List<CallEffect> {
@@ -678,6 +682,8 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
                 val phase = state?.phase
                 val up = e.state == IceState.Connected || e.state == IceState.Completed
                 if (!outgoing) iceUp = up
+                // A ringing callee's prewarmed connection (early video) must not drive reconnecting, answering or giving up.
+                if (!outgoing && state?.phase == CallPhase.Incoming) return emptyList()
                 if (isLive && up && (phase == CallPhase.Connecting || phase == CallPhase.Ringing)) {
                     markActive()
                     update { it.copy(phase = CallPhase.Active) }
@@ -845,7 +851,11 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         lastSentTier = tier
         lastSentCeiling = ceiling
         update { it.copy(isVideoOn = tier != null) }
-        return listOf(CallEffect.SetVideo(tier, ceiling), CallEffect.Publish(state))
+        val fx = mutableListOf<CallEffect>(CallEffect.SetVideo(tier, ceiling), CallEffect.Publish(state))
+        if (outgoing && answeringDevice == null) {   // ringing: every preview follows the camera, except a device that stopped
+            for ((d, p) in previews) if (p.answered && !p.stopped) fx += CallEffect.PreviewVideo(d, tier != null)
+        }
+        return fx
     }
 
     private fun contextChanged(c: CallContext): List<CallEffect> {

@@ -70,6 +70,21 @@ fun IncomingCallScreen(viewModel: CallViewModel, modifier: Modifier = Modifier) 
             viewModel.setPreviewVisible(false)
         }
     }
+    // Unlocking (or the screen going off) mid-ring: ask the engine to look at the phone's state again.
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    DisposableEffect(appContext, viewModel) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
+                if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) viewModel.setPreviewVisible(true)
+            }
+        }
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_USER_PRESENT)
+            addAction(android.content.Intent.ACTION_SCREEN_OFF)
+        }
+        androidx.core.content.ContextCompat.registerReceiver(appContext, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { appContext.unregisterReceiver(receiver) }
+    }
     val surface by CallVideo.surface.collectAsStateWithLifecycle()
     val remoteOn by (surface?.remoteVideoOn ?: ALWAYS_OFF).collectAsStateWithLifecycle()
     val showPreview = current.isPreviewing && remoteOn
