@@ -13,8 +13,8 @@ import org.example.app.net.models.UploadedAttachment
 import org.example.app.contracts.AttachmentRef
 
 class AttachmentsApi(private val client: ServerClient) {
-    /** Sends the bytes as they are (already encrypted) with an exact `Content-Length`. */
-    suspend fun upload(bytes: InputStream, length: Long): AttachmentRef {
+    /** Sends the bytes as they are (already encrypted) with an exact `Content-Length`. [kind] is null for a message attachment, `profile` for the full-size profile photo. */
+    suspend fun upload(bytes: InputStream, length: Long, kind: String? = null): AttachmentRef {
         val body = object : RequestBody() {
             override fun contentType(): MediaType = "application/octet-stream".toMediaType()
             override fun contentLength(): Long = length
@@ -23,7 +23,7 @@ class AttachmentsApi(private val client: ServerClient) {
                 bytes.source().use { sink.writeAll(it) }
             }
         }
-        val res = client.requestRaw("POST", "/v1/attachments", body, emptyMap(), Auth.Session)
+        val res = client.requestRaw("POST", if (kind == null) "/v1/attachments" else "/v1/attachments?kind=$kind", body, emptyMap(), Auth.Session)
         val u = decodeBody(res.body, UploadedAttachment.serializer())
         return AttachmentRef(u.id, u.expiresAt)
     }
@@ -41,6 +41,21 @@ class AttachmentsApi(private val client: ServerClient) {
             throw ServerException(res.status, "bad_range", null, null)
         }
         return res.body
+    }
+
+    /** `Range: bytes=from-toInclusive`; a 200 (a server that ignores Range) or a 206 whose `Content-Range` starts at [from]. */
+    suspend fun downloadRange(id: String, from: Long, toInclusive: Long): InputStream {
+        val res = client.openStream("/v1/attachments/${seg(id)}", mapOf("Range" to "bytes=$from-$toInclusive"), Auth.Session)
+        if (res.status == 206 && !startsAt(res, from)) {
+            res.body.close()
+            throw ServerException(res.status, "bad_range", null, null)
+        }
+        return res.body
+    }
+
+    /** Removes the account's full-size profile photo (`DELETE /v1/attachments/profile`). */
+    suspend fun deleteProfile() {
+        client.requestNoContent("DELETE", "/v1/attachments/profile", null, Auth.Session)
     }
 
     private fun startsAt(res: ServerClient.StreamResponse, from: Long): Boolean {

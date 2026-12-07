@@ -23,6 +23,7 @@ import org.example.app.core.groups.GroupNameRule
 import org.example.app.core.people.Expiry
 import org.example.app.core.people.TimerChoice
 import org.example.app.core.profile.DisplayNameRule
+import org.example.app.core.profile.FullPhotoRef
 import java.util.Base64
 
 /** Message payload: versioned JSON with short keys, carried as the MLS application-message plaintext. */
@@ -75,9 +76,11 @@ sealed interface ContentEnvelope {
     /** A contact's name and photo. Never stored as a message. */
     class Profile(
         override val id: String, override val at: Long, val name: String, val photo: ByteArray?, val ver: Int, override val v: Int = 1,
+        /** The full-size copy of [photo]; only with a photo. Null when absent or invalid (old apps send none). */
+        val full: FullPhotoRef? = null,
     ) : ContentEnvelope {
         override fun equals(other: Any?) = other is Profile && id == other.id && at == other.at && name == other.name &&
-            (photo contentEquals other.photo) && ver == other.ver && v == other.v
+            (photo contentEquals other.photo) && ver == other.ver && v == other.v && full == other.full
         override fun hashCode() = id.hashCode() + ver
     }
 
@@ -155,6 +158,8 @@ object ContentCodec {
             is ContentEnvelope.Timer -> head(env, "timer") { put("seconds", env.seconds) }
             is ContentEnvelope.Profile -> head(env, "profile") {
                 put("name", env.name); env.photo?.let { put("photo", b64(it)) }; put("ver", env.ver)
+                // The full-size copy goes only with a photo.
+                if (env.photo != null) env.full?.let { put("full", fullJson(it)) }
             }
             is ContentEnvelope.Group -> head(env, "group") {
                 put("name", env.name); env.photo?.let { put("photo", b64(it)) }; put("ver", env.ver)
@@ -269,7 +274,27 @@ object ContentCodec {
         val ver = o["ver"].int()?.takeIf { it >= 1 } ?: return null
         val photoEl = o["photo"]
         val photo = if (photoEl == null || photoEl is JsonNull) null else photo(photoEl.str() ?: return null) ?: return null
-        return ContentEnvelope.Profile(id, at, name, photo, ver)
+        // A malformed or invalid `full`, or one on a profile without a photo, is dropped and the profile kept.
+        val full = if (photo == null) null else fullRef(o["full"])
+        return ContentEnvelope.Profile(id, at, name, photo, ver, full = full)
+    }
+
+    /** `{"id","key" (base64),"sha256" (hex),"size","w","h"}`; null unless it passes [FullPhotoRef.isValid]. */
+    internal fun fullRef(e: JsonElement?): FullPhotoRef? {
+        val o = e as? JsonObject ?: return null
+        return try {
+            val key = Base64.getDecoder().decode(o["key"].str() ?: return null)
+            FullPhotoRef(
+                o["id"].str() ?: return null, key, o["sha256"].str() ?: return null,
+                o["size"].int() ?: return null, o["w"].int() ?: return null, o["h"].int() ?: return null,
+            ).takeIf { it.isValid }
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    internal fun fullJson(f: FullPhotoRef): JsonElement = buildJsonObject {
+        put("id", f.id); put("key", b64(f.key)); put("sha256", f.sha256); put("size", f.size); put("w", f.w); put("h", f.h)
     }
 
     /**

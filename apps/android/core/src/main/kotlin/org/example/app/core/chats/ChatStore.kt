@@ -195,6 +195,17 @@ interface ChatStore {
     val profiles: StateFlow<Map<String, org.example.app.core.people.Profile>> get() = NO_PROFILES
     /** Sets or removes (null) the person's own photo, a JPEG that passes `ProfilePhotoRule`, and tells the contacts. */
     fun setMyPhoto(photo: ByteArray?) {}
+    /**
+     * Like [setMyPhoto], with [fullJpeg], the full-size copy (longest side 1,600 px, at most 1,000,000 bytes), which is
+     * uploaded first; when the upload fails the profile still goes out with the small photo only.
+     */
+    suspend fun setMyPhoto(photo: ByteArray?, fullJpeg: ByteArray?) { setMyPhoto(photo) }
+    /** Where the full-size copy of this person's current photo is (the own one for the signed-in account), or null. */
+    fun fullPhotoSource(accountId: String): org.example.app.core.profile.FullPhotoSource? = null
+    /** The full-size photo when it is already on the device, else null; never touches the network. */
+    fun cachedFullPhoto(source: org.example.app.core.profile.FullPhotoSource): ByteArray? = null
+    /** The cached full-size photo, or the downloaded (and verified) one, stored for next time; null when it could not be loaded. */
+    suspend fun loadFullPhoto(source: org.example.app.core.profile.FullPhotoSource): ByteArray? = null
     /** Tells the contacts the person's name and photo when they differ from what was last announced. */
     fun announceProfile() {}
 

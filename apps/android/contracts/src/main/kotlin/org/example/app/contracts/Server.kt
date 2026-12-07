@@ -115,6 +115,15 @@ interface DeliveryApi {
     suspend fun devices(): List<DeviceRecord>
     suspend fun uploadAttachment(bytes: InputStream, length: Long): AttachmentRef
     suspend fun downloadAttachment(id: String, fromByte: Long): InputStream
+
+    /** `POST /v1/attachments?kind=profile`: the full-size profile photo, already encrypted. It does not expire, so `expiresAt` is null. */
+    suspend fun uploadProfileAttachment(bytes: InputStream, length: Long): AttachmentRef = throw UnsupportedOperationException()
+
+    /** `GET` with `Range: bytes=from-toInclusive`. The caller closes the stream and refuses a body longer than the range. */
+    suspend fun downloadAttachmentRange(id: String, from: Long, toInclusive: Long): InputStream = throw UnsupportedOperationException()
+
+    /** `DELETE /v1/attachments/profile`: removes the account's full-size profile photo on the server. */
+    suspend fun deleteProfileAttachment() {}
 }
 
 /**
@@ -153,4 +162,5 @@ class DeviceRecord(
     val current: Boolean,
 )
 
-class AttachmentRef(val id: String, val expiresAt: Instant)
+/** [expiresAt] is null for a profile photo, which does not expire with message retention. */
+class AttachmentRef(val id: String, val expiresAt: Instant?)

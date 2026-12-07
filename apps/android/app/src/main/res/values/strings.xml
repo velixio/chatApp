@@ -405,6 +405,9 @@
     <string name="profile_edit_name">Edit name</string>
     <string name="profile_change_photo">Change photo</string>
     <string name="profile_remove_photo">Remove photo</string>
+    <string name="profile_photo_view">View photo</string>
+    <string name="profile_photo_full_loading">Loading the full photo</string>
+    <string name="profile_photo_full_failed">Couldn\'t load the full photo</string>
     <string name="profile_photo_choose">Choose a photo</string>
     <string name="profile_photo_take">Take a photo</string>
     <string name="profile_photo_error">Couldn\'t use that photo. Try another.</string>

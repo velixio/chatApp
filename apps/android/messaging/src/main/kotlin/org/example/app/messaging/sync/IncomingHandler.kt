@@ -46,6 +46,8 @@ class IncomingHandler(
     private val log: (String) -> Unit = { System.err.println(it) },
     /** True when the bytes of a received profile photo decode as an image. The app passes its image decoder; the default accepts. */
     private val photoDecodable: (ByteArray) -> Boolean = { true },
+    /** Where the full-size profile photos are cached: an older version's file goes when a newer profile arrives. */
+    private val fullPhotoCache: org.example.app.messaging.media.FullPhotoCache? = null,
 ) {
     /**
      * Design 17: my own accepted commit comes back as an inbox item. When the stored epoch is already past it there
@@ -303,10 +305,16 @@ class IncomingHandler(
                 if (photoOk) {
                     if (account == me.accountId) {
                         // From another device of my own account: a higher version replaces my stored profile.
-                        org.example.app.messaging.send.ProfileSender.adopt(repo, me.accountId, envelope.name, envelope.photo, envelope.ver)
+                        if (org.example.app.messaging.send.ProfileSender.adopt(repo, me.accountId, envelope.name, envelope.photo, envelope.ver, envelope.full)) {
+                            fullPhotoCache?.remove(me.accountId)
+                        }
                     } else if ((account == chatId || isGroupChat(chatId, repo)) && !repo.isBlocked(account)) {
                         // Applied only for the chat's own peer (in a group, a listed member: the sender was checked above), and never for a blocked account.
-                        repo.saveProfile(account, envelope.name, envelope.photo, envelope.ver)
+                        if (repo.saveProfile(account, envelope.name, envelope.photo, envelope.ver)) {
+                            // The full-size copy belongs to this version only; a version without one clears the old pointer.
+                            org.example.app.messaging.media.FullPhotoStore.setContact(repo, account, envelope.ver, if (envelope.photo == null) null else envelope.full)
+                            fullPhotoCache?.remove(account)
+                        }
                     }
                 }
                 AppliedResult.Ignored
