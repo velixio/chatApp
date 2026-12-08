@@ -1,12 +1,14 @@
 package org.example.app.live
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 import android.app.Activity
 import android.app.Application
 import android.content.SharedPreferences
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
-import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +26,6 @@ import org.example.app.net.api.AppLogsApi
 import org.example.app.net.diagnostics.AppLogsPolicy
 import org.example.app.net.diagnostics.DeviceInfo
 
-private const val TAG = "AppLogs"
 private const val KEY_LAST_UPLOADED = "appLogsLastUploadedMs"
 
 /**
@@ -75,12 +76,13 @@ class AppLogsWiring private constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "crash collect failed: ${e.javaClass.simpleName}")
+                AppLog.fail(LogOp.AppTask, LogField.err(e))
             }
         }
     }
 
     private fun onForeground() {
+        AppLog.ok(LogOp.AppForeground)
         tickJob?.cancel()
         tickJob = scope.launch {
             while (true) {
@@ -91,6 +93,7 @@ class AppLogsWiring private constructor(
     }
 
     private fun onBackground() {
+        AppLog.ok(LogOp.AppBackground)
         tickJob?.cancel()
         tickJob = null
         scope.launch { upload(AppLogsPolicy.Trigger.Background) }
@@ -145,7 +148,7 @@ class AppLogsWiring private constructor(
                 throw e
             } catch (e: Exception) {
                 policy.uploadFailed()
-                Log.w(TAG, "upload failed: ${e.javaClass.simpleName}")
+                AppLog.fail(LogOp.AppTask, LogField.err(e))
             }
         }
     }

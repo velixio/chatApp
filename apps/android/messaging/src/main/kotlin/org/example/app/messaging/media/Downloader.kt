@@ -1,5 +1,8 @@
 package org.example.app.messaging.media
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
@@ -131,21 +134,32 @@ class Downloader(
         if (blob.length() == att.csz) return blob
         val part = File(blobDir, "$stem.enc.part")
         if (part.length() > att.csz) part.delete()
+        val startedAt = System.currentTimeMillis()
         try {
             try {
-                fetch(att, part)
-            } catch (e: ServerException) {
-                // A server that ignores Range cannot resume: start again from zero, once.
-                if (e.code != "bad_range" || part.length() == 0L) throw e
+                try {
+                    fetch(att, part)
+                } catch (e: ServerException) {
+                    // A server that ignores Range cannot resume: start again from zero, once.
+                    if (e.code != "bad_range" || part.length() == 0L) throw e
+                    part.delete()
+                    fetch(att, part)
+                }
+                AttachmentCipher.checkDigest(part, att.dg)
+            } catch (e: AttachmentException) {
                 part.delete()
-                fetch(att, part)
+                throw e
             }
-            AttachmentCipher.checkDigest(part, att.dg)
-        } catch (e: AttachmentException) {
-            part.delete()
+            if (!part.renameTo(blob)) throw IOException("cannot store the attachment")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val ms = LogField.ms(System.currentTimeMillis() - startedAt)
+            if (e is ServerException) AppLog.fail(LogOp.MediaDownload, LogField.id(att.id), LogField.code(e.status), ms)
+            else AppLog.fail(LogOp.MediaDownload, LogField.id(att.id), LogField.err(e), ms)
             throw e
         }
-        if (!part.renameTo(blob)) throw IOException("cannot store the attachment")
+        AppLog.ok(LogOp.MediaDownload, LogField.id(att.id), LogField.bytes(att.csz), LogField.ms(System.currentTimeMillis() - startedAt))
         return blob
     }
 

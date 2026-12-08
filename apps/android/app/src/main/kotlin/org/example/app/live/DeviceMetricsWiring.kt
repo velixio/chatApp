@@ -1,5 +1,8 @@
 package org.example.app.live
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 import android.app.Activity
 import android.app.Application
 import android.content.Context
@@ -11,7 +14,6 @@ import android.os.Bundle
 import android.os.Debug
 import android.os.PowerManager
 import android.os.Process
-import android.util.Log
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -34,7 +36,6 @@ import org.example.app.net.diagnostics.MetricActivity
 import org.example.app.net.diagnostics.MetricEvent
 import org.example.app.net.diagnostics.PlatformReading
 
-private const val TAG = "DeviceMetrics"
 private const val ENGINE_POLL_MS = 2_000L
 
 /**
@@ -86,7 +87,7 @@ class DeviceMetricsWiring private constructor(
                 if (changed && foreground()) scope.launch { record(MetricEvent.Thermal) }
             }
         } catch (e: RuntimeException) {
-            Log.w(TAG, "thermal listener unavailable: ${e.javaClass.simpleName}")
+            AppLog.fail(LogOp.AppTask, LogField.err(e))
         }
     }
 
@@ -139,7 +140,7 @@ class DeviceMetricsWiring private constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "call watch stopped: ${e.javaClass.simpleName}")
+            AppLog.fail(LogOp.AppTask, LogField.err(e))
         }
     }
 
@@ -158,7 +159,7 @@ class DeviceMetricsWiring private constructor(
             val reading = read()
             synchronized(policyLock) { policy.record(event, activity(), reading) }
         } catch (e: Exception) {
-            Log.w(TAG, "sample failed: ${e.javaClass.simpleName}")
+            AppLog.fail(LogOp.AppTask, LogField.err(e))
         }
     }
 
@@ -203,7 +204,7 @@ class DeviceMetricsWiring private constructor(
                 throw e
             } catch (e: Exception) {
                 synchronized(policyLock) { policy.uploadFailed() }
-                Log.w(TAG, "upload failed: ${e.javaClass.simpleName}")
+                AppLog.fail(LogOp.AppTask, LogField.err(e))
             }
         }
     }

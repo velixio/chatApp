@@ -1,8 +1,11 @@
 package org.example.app.media
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogKind
+import org.example.app.core.log.LogOp
 import android.media.MediaCodec
 import android.media.MediaFormat
-import android.util.Log
 import org.example.app.messaging.media.MediaPlan
 import org.webrtc.OpusVoiceEncoder
 
@@ -129,7 +132,6 @@ internal class PlatformVoiceEncoder private constructor(private val codec: Media
     }
 
     companion object {
-        private const val TAG = "VoiceEncoder"
 
         /** The header's pre-skip when it was read and in range ([OpusHeadPreSkip.parse]), else the standard 312. */
         internal fun preSkipOrDefault(header: Int?): Int = header ?: VoiceNoteFinisher.DEFAULT_PRE_SKIP
@@ -156,13 +158,14 @@ internal class PlatformVoiceEncoder private constructor(private val codec: Media
          */
         internal fun start(
             codec: MediaCodec,
-            log: (String) -> Unit = { Log.w(TAG, it) },
+            log: (String) -> Unit = {},
             begin: (MediaCodec) -> Unit,
         ): PlatformVoiceEncoder? = try {
             begin(codec)
             PlatformVoiceEncoder(codec)
         } catch (e: Exception) {
             val name = runCatching { codec.name }.getOrNull() ?: MediaFormat.MIMETYPE_AUDIO_OPUS
+            AppLog.retry(LogOp.MediaEncode, LogField.kind(LogKind.Voice), LogField.err(e))
             log("phone Opus encoder $name did not start (${e.javaClass.simpleName}: ${e.message}); using the bundled one")
             runCatching { codec.release() }
             null

@@ -1,5 +1,9 @@
 package org.example.app.push
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogKind
+import org.example.app.core.log.LogOp
 import android.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -56,6 +60,7 @@ class PushDispatcher(
             "message" -> Kind.Message
             "call" -> Kind.Call
             else -> {
+                AppLog.ok(LogOp.PushReceived, LogField.kind(LogKind.Other))
                 effects.pushHandled(highPriority, showedSomething = false)
                 return
             }
@@ -65,6 +70,7 @@ class PushDispatcher(
         } catch (_: IllegalArgumentException) {
             null
         }
+        AppLog.ok(LogOp.PushReceived, LogField.kind(if (kind == Kind.Call) LogKind.Call else LogKind.Message))
         dispatch(kind, padded, highPriority)
     }
 
@@ -74,10 +80,12 @@ class PushDispatcher(
             KIND_MESSAGE -> Kind.Message
             KIND_CALL -> Kind.Call
             else -> {
+                AppLog.ok(LogOp.PushReceived, LogField.kind(LogKind.Other))
                 effects.pushHandled(highPriority = true, showedSomething = false)
                 return
             }
         }
+        AppLog.ok(LogOp.PushReceived, LogField.kind(if (kind == Kind.Call) LogKind.Call else LogKind.Message))
         dispatch(kind, content.copyOfRange(1, content.size), highPriority = true)
     }
 
@@ -102,7 +110,8 @@ class PushDispatcher(
             withTimeoutOrNull(budgetMs) { MlsGate.withLock { handler.onMessagePush(padded) } }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLog.fail(LogOp.PushDecrypt, LogField.kind(LogKind.Message), LogField.err(e))
             NotificationOutcome.Generic
         }
         // Outside the gate (it is not re-entrant, and a send takes the MLS lock): the delivered receipts the push path left.
@@ -116,6 +125,7 @@ class PushDispatcher(
         when (outcome) {
             // Out of time: announce now, as the iPhone does. The fetch replaces it with the real notification.
             null -> {
+                AppLog.retry(LogOp.PushOutOfTime, LogField.kind(LogKind.Message), LogField.ms(budgetMs))
                 // The fetch counts this push when it ends, so the notice is not counted here.
                 effects.enqueueInboxFetch(highPriority)
                 effects.show(NotificationOutcome.Generic)
@@ -131,6 +141,7 @@ class PushDispatcher(
 
     private fun show(outcome: NotificationOutcome, highPriority: Boolean) {
         effects.show(outcome)
+        AppLog.ok(LogOp.PushNotificationShown)
         effects.pushHandled(highPriority, showedSomething = true)
     }
 
@@ -144,9 +155,11 @@ class PushDispatcher(
             withTimeoutOrNull(budgetMs) { MlsGate.withLock { handler.onCallPush(padded) } }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLog.fail(LogOp.PushDecrypt, LogField.kind(LogKind.Call), LogField.err(e))
             null
         }
+        if (outcome == null) AppLog.retry(LogOp.PushOutOfTime, LogField.kind(LogKind.Call), LogField.ms(budgetMs))
         when (outcome) {
             is RingOutcome.Ring -> {
                 ring.ring(outcome)

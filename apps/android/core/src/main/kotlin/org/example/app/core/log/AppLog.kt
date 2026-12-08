@@ -111,6 +111,8 @@ class LogField private constructor(val key: String, val value: String) {
         fun from(v: Int) = LogField("from", v.toString())
         fun to(v: Int) = LogField("to", v.toString())
         fun clean(v: Boolean) = LogField("clean", v.toString())
+        fun build(v: Int) = LogField("build", v.toString())
+        fun sdk(v: Int) = LogField("sdk", v.toString())
         fun granted(v: Boolean) = LogField("granted", v.toString())
         fun kind(v: LogKind) = LogField("kind", v.word)
         fun reason(v: LogKind) = LogField("reason", v.word)

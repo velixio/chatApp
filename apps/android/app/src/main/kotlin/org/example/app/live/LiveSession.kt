@@ -74,7 +74,6 @@ import org.example.app.store.DbKey
 import org.example.app.store.RoomRepository
 import org.example.app.store.TextFold
 
-private const val TAG = "LiveSession"
 
 /** The server's default `limits.attachmentBytes` (server/internal/config). TODO(I1): read it from `/v1/server`. */
 private const val DEFAULT_ATTACHMENT_BYTES = 104_857_600L
