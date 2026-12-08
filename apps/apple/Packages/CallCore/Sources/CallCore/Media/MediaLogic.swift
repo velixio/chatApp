@@ -40,12 +40,18 @@ public enum MediaLogic {
         return audio.wireBudget + max(0, videoBitrate)
     }
 
-    /// The video part of the estimator ceiling: while video is on, the highest tier the data-mode ceiling allows (so the
-    /// estimate can probe above the current tier and the adaptor can step up); 0 when video is off. A ceiling at the
-    /// current tier's budget would pin the estimate there and make a step-up impossible.
+    /// The video part of the estimator ceiling: while video is on, enough for the highest tier the data-mode ceiling
+    /// allows (so the estimate can probe above the current tier and the adaptor can step up); 0 when video is off.
+    /// The adaptor holds the top tier only at an estimate of need / `stepDownMargin` and steps up to it at
+    /// need x `stepUpMargin` (need = audio budget + the tier's minimum), so the cap is at least the larger of the tier's
+    /// max bitrate and that step-up estimate minus the audio budget. A lower cap pins the estimate below what the
+    /// adaptor needs and the top tier can never hold.
     public static func bweVideoCeiling(tier: VideoTier?, ceiling: DataMode) -> Int {
         guard tier != nil else { return 0 }
-        return VideoLadder.spec(VideoLadder.allowed(ceiling: ceiling) ?? .p180).maxBps
+        let top = VideoLadder.spec(VideoLadder.allowed(ceiling: ceiling) ?? .p180)
+        let audio = AudioProfile.for(ceiling).wireBudget
+        let stepUp = Int((Double(audio + top.minBps) * QualityAdaptor.stepUpMargin).rounded(.up)) - audio
+        return max(top.maxBps, stepUp)
     }
 
     /// A tier never exceeds what the data-mode ceiling allows.

@@ -37,6 +37,9 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
 
         /** Samples after a step-up (10 s) in which a low estimate alone does not step down: WebRTC ramps up gradually. */
         const val STEP_UP_GRACE_SAMPLES = 5
+
+        /** Samples with an estimate (10 s) after the call or its video starts in which a low estimate alone does not step down. */
+        const val STARTUP_GRACE_SAMPLES = 5
     }
 
     private data class Level(val mode: DataMode, val tier: VideoTier?)
@@ -48,6 +51,7 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
     private var samplesSinceStepUp: Int? = null // set from a step-up until its grace period ends
     private var failedStepUps = 0
     private var holdOff = 0
+    private var startupSamples: Int? = if (current.tier != null) 0 else null // counts samples with an estimate from the call or video start
 
     val currentMode: DataMode get() = current.mode
     val currentTier: VideoTier? get() = current.tier
@@ -68,6 +72,7 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
         val turnedOn = on && !videoWanted
         videoWanted = on
         clamp()
+        if (turnedOn) startupSamples = 0
         // Jump straight to the best level the last known bandwidth supports instead of waiting for good samples.
         val avail = lastAvail
         if (turnedOn && avail != null) {
@@ -76,6 +81,14 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
             if (idx >= 0) {
                 ladder.subList(0, idx + 1).firstOrNull { fits(it, avail) }?.let { current = it }
             }
+        }
+        // A user turning video on is never refused for a low estimate: while the call was audio only, the estimate sat at
+        // the audio budget (it could never show room for video), and a degraded audio mode would keep video off too.
+        // Start at the lowest tier at the ceiling mode, which raises the cap; the startup grace gives the estimate time
+        // to climb, and loss or a still-low estimate after it steps down again.
+        if (turnedOn && current.tier == null) {
+            current = Level(ceiling, VideoTier.P180)
+            samplesSinceStepUp = 0
         }
         goodRun = 0
     }
@@ -106,7 +119,13 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
             samplesSinceStepUp = n + 1
             graceEnded = n + 1 >= STEP_UP_GRACE_SAMPLES
         }
-        val inGrace = samplesSinceStepUp != null && !graceEnded
+        var startupEnded = true
+        startupSamples?.let { n ->
+            startupSamples = n + 1
+            startupEnded = n + 1 >= STARTUP_GRACE_SAMPLES
+            if (startupEnded) startupSamples = null
+        }
+        val inGrace = (samplesSinceStepUp != null && !graceEnded) || !startupEnded
         val lowEstimate = avail < need(ladder[idx]) * STEP_DOWN_MARGIN ||
             (current.tier != null && avail < AUDIO_ONLY_BELOW)
         val bandwidthBad = lowEstimate && !inGrace

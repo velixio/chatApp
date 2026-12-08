@@ -2,6 +2,7 @@ package org.example.app.calls.session
 
 import org.example.app.calls.policy.IceState
 import org.example.app.calls.policy.MediaStats
+import org.example.app.calls.policy.QualityAdaptor
 import org.example.app.contracts.CallSealException
 import org.example.app.contracts.CallSignalPayload
 import org.example.app.contracts.CallSignalPayload.Kind
@@ -71,8 +72,54 @@ class MidCallTest {
         assertFalse(fx.hasAcceptOffer())
     }
 
+    /**
+     * Whatever the audio call looked like (healthy, capped at the audio budget, degraded by loss or a weak estimate),
+     * pressing video on starts video at once: a tier goes to the media layer and the screen is not audio only.
+     */
+    private fun expectVideoStarts(m: CallMachine) {
+        val fx = m.handle(CallEvent.SetVideo(true))
+        val tiers = fx.filterIsInstance<CallEffect.SetVideo>().map { it.tier }
+        assertTrue(tiers.isNotEmpty() && tiers.all { it != null })
+        assertEquals(true, m.state?.isVideoOn)
+        assertTrue(m.state?.banner != CallBanner.AudioOnly)
+        repeat(3) { // the first low estimates after the request do not take it away again
+            m.handle(CallEvent.Stats(MediaStats(availableOutgoingBitrate = 75_000.0, bweCeiling = 75_000.0)))
+            assertEquals(true, m.state?.isVideoOn)
+            assertTrue(m.state?.banner != CallBanner.AudioOnly)
+        }
+    }
+
+    @Test fun callerVideoOnAfterAudioCallDegradedByLoss() {
+        val m = callerActive()
+        repeat(2) { m.handle(CallEvent.Stats(MediaStats(availableOutgoingBitrate = 600_000.0, inboundLossFraction = 0.2))) }
+        assertTrue(m.state?.effectiveMode != CoreMode.High)
+        expectVideoStarts(m)
+    }
+
+    @Test fun callerVideoOnAfterAudioCallWithWeakEstimate() {
+        val m = callerActive()
+        m.handle(CallEvent.Stats(MediaStats(availableOutgoingBitrate = 600_000.0)))
+        m.handle(CallEvent.Stats(MediaStats(availableOutgoingBitrate = 20_000.0)))
+        assertTrue(m.state?.effectiveMode != CoreMode.High)
+        expectVideoStarts(m)
+    }
+
+    @Test fun calleeVideoOnAfterAudioCallDegradedByLoss() {
+        val m = calleeActive()
+        repeat(2) { m.handle(CallEvent.Stats(MediaStats(availableOutgoingBitrate = 600_000.0, inboundLossFraction = 0.2))) }
+        assertTrue(m.state?.effectiveMode != CoreMode.High)
+        expectVideoStarts(m)
+    }
+
+    @Test fun calleeVideoOnAfterAudioCallCappedAtTheAudioBudget() {
+        val m = calleeActive()
+        m.handle(CallEvent.Stats(MediaStats(availableOutgoingBitrate = 75_000.0, bweCeiling = 75_000.0)))
+        expectVideoStarts(m)
+    }
+
     @Test fun statsDriveAdaptor() {
         val m = callerActive(video = true)
+        repeat(QualityAdaptor.STARTUP_GRACE_SAMPLES) { m.handle(CallEvent.Stats(MediaStats(availableOutgoingBitrate = 1_000_000.0))) }
         val fx = m.handle(CallEvent.Stats(MediaStats(availableOutgoingBitrate = 55_000.0)))
         assertTrue(CallEffect.SetVideo(null, DataMode.High) in fx && CallEffect.SetAudioMaxBitrate(16_000) in fx)
         assertEquals(CallBanner.AudioOnly, m.state?.banner)

@@ -106,7 +106,7 @@ Requirements:
 
 #### Video
 - H.264 with Apple's hardware encoder (VideoToolbox) by default; no Apple chip encodes AV1 in hardware as of October 2026.
-- Starting ladder: ~180p at 15 fps for 100 kbps, ~270p at 15 fps for 150–200 kbps, ~360p at 15–20 fps for 300 kbps.
+- Ladder (owner 2026-12-08: High streams up to 1080p): 180p at 15 fps up to 100 kbps, 270p at 15 fps up to 200 kbps, 360p at 20 fps up to 600 kbps, 540p at 30 fps up to 1.2 Mbps, 720p at 30 fps up to 2.5 Mbps, 1080p at 30 fps up to 4.5 Mbps. High allows up to 1080p, Balanced up to 360p, Data saver and Ultra-low 180p. The adaptor only climbs as far as bandwidth allows; when a camera cannot deliver a size, the best format it has is used.
 - Video starts off in Ultra-low and Data saver; the user can turn it on.
 - Reduce resolution, frame rate, and bitrate dynamically, and switch to audio-only automatically below ~60 kbps available.
 

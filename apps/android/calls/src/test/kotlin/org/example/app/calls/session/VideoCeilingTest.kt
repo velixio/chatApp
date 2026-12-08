@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 import org.example.app.core.calls.DataMode as CoreMode
 
 private const val CALLEE_FP = "sha-256 11:22:33"
-private fun good() = MediaStats(availableOutgoingBitrate = 900_000.0, roundTripTime = 0.05)
+private fun good() = MediaStats(availableOutgoingBitrate = 6_000_000.0, roundTripTime = 0.05)
 private fun offer(ceiling: DataMode?) =
     CallSignalPayload(Kind.offer, "c1", sdp = sdp(CALLEE_FP), dtlsFingerprint = CALLEE_FP, ceiling = ceiling)
 private fun CallEffect.SetVideo.within(c: DataMode, max: VideoTier) = ceiling == c && (tier ?: VideoTier.P180) <= max
@@ -37,9 +37,9 @@ class VideoCeilingTest {
         m.handle(CallEvent.Server(CallServerEvent.Answered("c1", "d1")))
         val v = m.handle(CallEvent.SetPreference(ModePreference.Fixed(CoreMode.Balanced))).videoEffects()
         assertTrue(v.isNotEmpty())
-        assertTrue(v.all { it.within(DataMode.Balanced, VideoTier.P270) })
-        val all = (0 until 12).flatMap { m.handle(CallEvent.Stats(good())) }
-        assertTrue(all.videoEffects().all { it.within(DataMode.Balanced, VideoTier.P270) })
+        assertTrue(v.all { it.within(DataMode.Balanced, VideoTier.P360) })
+        val all = (0 until 40).flatMap { m.handle(CallEvent.Stats(good())) }
+        assertTrue(all.videoEffects().all { it.within(DataMode.Balanced, VideoTier.P360) })
     }
 
     @Test fun raisingTheSettingUnclampsToTheHigherTier() {
@@ -47,8 +47,8 @@ class VideoCeilingTest {
         m.handle(CallEvent.SetPreference(ModePreference.Fixed(CoreMode.Balanced)))
         val raise = m.handle(CallEvent.SetPreference(ModePreference.Fixed(CoreMode.High))).videoEffects()
         assertTrue(raise.any { it.ceiling == DataMode.High })
-        val all = (0 until 12).flatMap { m.handle(CallEvent.Stats(good())) }
-        assertTrue(all.videoEffects().any { it.tier == VideoTier.P360 && it.ceiling == DataMode.High })
+        val all = (0 until 40).flatMap { m.handle(CallEvent.Stats(good())) }
+        assertTrue(all.videoEffects().any { it.tier == VideoTier.P1080 && it.ceiling == DataMode.High })
     }
 
     @Test fun peerCeilingArrivingLowerClampsImmediately() {
@@ -56,7 +56,7 @@ class VideoCeilingTest {
         m.handle(CallEvent.Start(bob, true, "c1"))
         m.handle(CallEvent.Server(CallServerEvent.Answered("c1", "d1")))
         val v = m.handle(RemoteSignal(offer(DataMode.Balanced), "d1")).videoEffects()
-        assertTrue(v.any { it.within(DataMode.Balanced, VideoTier.P270) })
+        assertTrue(v.any { it.within(DataMode.Balanced, VideoTier.P360) })
         val m2 = caller(peerCeiling = null)
         val fx2 = m2.handle(RemoteSignal(CallSignalPayload(Kind.modeChange, "c1", ceiling = DataMode.UltraLow), "d1"))
         assertTrue(fx2.videoEffects().all { it.ceiling == DataMode.UltraLow })
@@ -67,7 +67,7 @@ class VideoCeilingTest {
         val m = machine()
         m.handle(CallEvent.Start(bob, true, "c1"))
         m.handle(CallEvent.Server(CallServerEvent.Answered("c1", "d1")))
-        assertEquals(listOf(CallEffect.SetVideo(VideoTier.P360, DataMode.High)), m.handle(RemoteSignal(offer(null), "d1")).videoEffects())
+        assertEquals(listOf(CallEffect.SetVideo(VideoTier.P1080, DataMode.High)), m.handle(RemoteSignal(offer(null), "d1")).videoEffects())
     }
 
     /** The callee's first answer from the caller sends the tier with the call's ceiling, peer's ceiling from the ring included. */
@@ -77,7 +77,7 @@ class VideoCeilingTest {
         m.handle(CallEvent.LocalOffer(sdp(CALLEE_FP)))
         m.handle(CallEvent.Answer(true))
         val ans = CallSignalPayload(Kind.answer, "c1", sdp = sdp("sha-256 AB:CD"), dtlsFingerprint = "sha-256 AB:CD")
-        assertEquals(listOf(CallEffect.SetVideo(VideoTier.P270, DataMode.Balanced)), m.handle(RemoteSignal(ans, "dA")).videoEffects())
+        assertEquals(listOf(CallEffect.SetVideo(VideoTier.P360, DataMode.Balanced)), m.handle(RemoteSignal(ans, "dA")).videoEffects())
     }
 
     /** Every ceiling change re-sends a running tier, also when the tier itself stays the same. */

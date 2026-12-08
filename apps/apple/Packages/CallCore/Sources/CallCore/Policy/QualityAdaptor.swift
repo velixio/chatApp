@@ -28,6 +28,9 @@ public struct QualityAdaptor: Sendable {
     public static let maxHoldOffFactor = 4
     /// Samples after a step-up (10 s) in which a low estimate alone does not step down: WebRTC ramps up gradually.
     public static let stepUpGraceSamples = 5
+    /// Samples with an estimate (10 s) after the call or its video starts in which a low estimate alone does not step
+    /// down: WebRTC's first estimates are low and ramp up. Loss still steps down.
+    public static let startupGraceSamples = 5
 
     private struct Level: Equatable { var mode: DataMode; var tier: VideoTier? }
 
@@ -40,11 +43,13 @@ public struct QualityAdaptor: Sendable {
     private var samplesSinceStepUp: Int?   // set from a step-up until its grace period ends
     private var failedStepUps = 0
     private var holdOff = 0
+    private var startupSamples: Int?       // counts samples with an estimate from the call or video start
 
     public init(ceiling: DataMode, videoWanted: Bool) {
         self.ceiling = ceiling
         self.videoWanted = videoWanted
         self.current = Level(mode: ceiling, tier: videoWanted ? VideoLadder.allowed(ceiling: ceiling) : nil)
+        if current.tier != nil { startupSamples = 0 }
     }
 
     public mutating func setCeiling(_ c: DataMode) {
@@ -62,6 +67,7 @@ public struct QualityAdaptor: Sendable {
         let turnedOn = on && !videoWanted
         videoWanted = on
         clamp()
+        if turnedOn { startupSamples = 0 }
         // Jump straight to the best level the last known bandwidth supports instead of waiting for good samples.
         if turnedOn, let avail = lastAvail {
             let ladder = levels()
@@ -70,10 +76,11 @@ public struct QualityAdaptor: Sendable {
                 current = target
             }
         }
-        // Audio only at the ceiling mode means the estimate is capped at the audio budget, not low: it can never show
-        // room for video. Start at the lowest tier, which raises the cap; the grace period gives the estimate time to
-        // climb, and loss or a still-low estimate afterwards steps down again. A degraded mode (real loss) stays audio.
-        if turnedOn, current.tier == nil, current.mode == ceiling, VideoLadder.allowed(ceiling: ceiling) != nil {
+        // A user turning video on is never refused for a low estimate: while the call was audio only, the estimate sat at
+        // the audio budget (it could never show room for video), and a degraded audio mode would keep video off too.
+        // Start at the lowest tier at the ceiling mode, which raises the cap; the startup grace gives the estimate time
+        // to climb, and loss or a still-low estimate after it steps down again.
+        if turnedOn, current.tier == nil, VideoLadder.allowed(ceiling: ceiling) != nil {
             current = Level(mode: ceiling, tier: .p180)
             samplesSinceStepUp = 0
         }
@@ -104,7 +111,13 @@ public struct QualityAdaptor: Sendable {
             samplesSinceStepUp = n + 1
             graceEnded = n + 1 >= Self.stepUpGraceSamples
         }
-        let inGrace = samplesSinceStepUp != nil && !graceEnded
+        var startupEnded = true
+        if let n = startupSamples {
+            startupSamples = n + 1
+            startupEnded = n + 1 >= Self.startupGraceSamples
+            if startupEnded { startupSamples = nil }
+        }
+        let inGrace = (samplesSinceStepUp != nil && !graceEnded) || !startupEnded
         let lowEstimate = avail < Double(need(ladder[idx])) * Self.stepDownMargin
             || (current.tier != nil && avail < Self.audioOnlyBelow)
         let bandwidthBad = lowEstimate && !inGrace

@@ -4,6 +4,7 @@ import kotlinx.coroutines.test.runTest
 import org.example.app.calls.policy.IceState
 import org.example.app.calls.policy.IceTransportPolicy
 import org.example.app.calls.policy.MediaStats
+import org.example.app.calls.policy.QualityAdaptor
 import org.example.app.contracts.CallSealException
 import org.example.app.contracts.CallSignalPayload
 import org.example.app.contracts.CallSignalPayload.Kind
@@ -353,6 +354,7 @@ class OutgoingCallTest {
         s.m.handle(RemoteSignal(offer(), "d1"))
         s.m.handle(CallEvent.LocalAnswer(sdp(FP)))
         s.m.handle(CallEvent.Media(MediaEvent.IceStateChanged(IceState.Connected)))
+        repeat(QualityAdaptor.STARTUP_GRACE_SAMPLES) { s.m.handle(CallEvent.Stats(MediaStats(availableOutgoingBitrate = 1_000_000.0))) }
         val fx = s.m.handle(
             CallEvent.Stats(MediaStats(availableOutgoingBitrate = 20_000.0, bytesSent = 1000, bytesReceived = 500, packetsSent = 10, packetsReceived = 5)),
         )

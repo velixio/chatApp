@@ -231,6 +231,7 @@ private func published(_ fx: [CallEffect]) -> CallState? {
         _ = m.handle(.remote(offer(), fromDeviceID: "d1"))
         _ = m.handle(.localAnswer(sdp()))
         _ = m.handle(.media(.iceState(.connected)))
+        for _ in 0..<QualityAdaptor.startupGraceSamples { _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 1_000_000))) }
         let fx = m.handle(.stats(MediaStats(availableOutgoingBitrate: 20_000, bytesSent: 1000, bytesReceived: 500,
                                             packetsSent: 10, packetsReceived: 5)))
         #expect(m.state?.effectiveMode == .ultraLow && m.state?.quality == .weak)

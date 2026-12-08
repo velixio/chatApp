@@ -373,10 +373,11 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
     public func setVideo(_ tier: VideoTier?, ceiling: DataMode) async {
         let controller = lock.withLock { videoController }
         guard let controller else { return }
-        await controller.setVideo(tier, ceiling: ceiling)
-        // The estimator may probe up to the highest tier the ceiling allows, not just the current tier's budget.
+        // The estimator may probe up to the highest tier the ceiling allows, not just the current tier's budget. It is
+        // raised before the camera starts: while the call was audio only it sat at the audio budget.
         let video = MediaLogic.bweVideoCeiling(tier: MediaLogic.effectiveTier(tier, ceiling: ceiling), ceiling: ceiling)
         applyBweCeiling(videoBitrate: video)
+        await controller.setVideo(tier, ceiling: ceiling)
     }
 
     public func setMuted(_ on: Bool) async {

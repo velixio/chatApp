@@ -15,12 +15,21 @@ final class MediaLogicTests: XCTestCase {
         XCTAssertEqual((0...6).compactMap { MediaLogic.iceState(fromRTCRaw: $0) }, want)
     }
 
-    /// The plan's video ladder: 100k / 200k / 300k, never above what the ceiling allows.
+    /// The video ladder (owner 2026-12-08: High streams up to 720p): 100k / 200k / 600k / 1.2M / 2.5M, never above
+    /// what the ceiling allows.
     func testVideoCapsMatchLadderAndCeiling() {
         XCTAssertEqual(MediaLogic.videoParameters(.p180).maxBitrate, 100_000)
         XCTAssertEqual(MediaLogic.videoParameters(.p270).maxBitrate, 200_000)
-        XCTAssertEqual(MediaLogic.videoParameters(.p360).maxBitrate, 300_000)
-        let cap: [DataMode: Int] = [.ultraLow: 100_000, .dataSaver: 100_000, .balanced: 200_000, .high: 300_000]
+        XCTAssertEqual(MediaLogic.videoParameters(.p360).maxBitrate, 600_000)
+        XCTAssertEqual(MediaLogic.videoParameters(.p540).maxBitrate, 1_200_000)
+        XCTAssertEqual(MediaLogic.videoParameters(.p720).maxBitrate, 2_500_000)
+        XCTAssertEqual(MediaLogic.videoParameters(.p720).width, 1280)
+        XCTAssertEqual(MediaLogic.videoParameters(.p720).fps, 30)
+        XCTAssertEqual(MediaLogic.videoParameters(.p1080).maxBitrate, 4_500_000)
+        XCTAssertEqual(MediaLogic.videoParameters(.p1080).width, 1920)
+        XCTAssertEqual(MediaLogic.videoParameters(.p1080).fps, 30)
+        XCTAssertLessThan(VideoTier.p720, VideoTier.p1080)
+        let cap: [DataMode: Int] = [.ultraLow: 100_000, .dataSaver: 100_000, .balanced: 600_000, .high: 4_500_000]
         for mode in DataMode.allCases {
             let tier = VideoLadder.allowed(ceiling: mode)!
             XCTAssertLessThanOrEqual(MediaLogic.videoParameters(tier).maxBitrate, cap[mode]!, "\(mode)")
@@ -101,12 +110,23 @@ final class MediaLogicTests: XCTestCase {
 
     func testBweVideoCeilingUsesHighestAllowedTier() {
         XCTAssertEqual(MediaLogic.bweVideoCeiling(tier: nil, ceiling: .high), 0)
-        XCTAssertEqual(MediaLogic.bweVideoCeiling(tier: .p180, ceiling: .high), 300_000)
-        XCTAssertEqual(MediaLogic.bweVideoCeiling(tier: .p180, ceiling: .balanced), 200_000)
+        XCTAssertEqual(MediaLogic.bweVideoCeiling(tier: .p180, ceiling: .high), 4_500_000)   // the top tier's max; 1.3 x (75k + 2.5M) - 75k is lower
+        XCTAssertEqual(MediaLogic.bweVideoCeiling(tier: .p180, ceiling: .balanced), 600_000)
         XCTAssertEqual(MediaLogic.bweVideoCeiling(tier: .p180, ceiling: .dataSaver), 100_000)
         XCTAssertEqual(MediaLogic.bweVideoCeiling(tier: .p180, ceiling: .ultraLow), 100_000)
-        // At p180 under .high the estimator can reach the p360 budget, not just 75k audio + 100k.
+        // At p180 under .high the estimator can reach the p1080 budget, not just 75k audio + 100k.
         let audio = AudioProfile.for(.high).maxAverageBitrate
-        XCTAssertEqual(MediaLogic.bweMaxBitrate(audioBitrate: audio, videoBitrate: MediaLogic.bweVideoCeiling(tier: .p180, ceiling: .high)), 375_000)
+        XCTAssertEqual(MediaLogic.bweMaxBitrate(audioBitrate: audio, videoBitrate: MediaLogic.bweVideoCeiling(tier: .p180, ceiling: .high)), 4_575_000)
+    }
+
+    /// The cap always leaves the adaptor room to hold and to step up to the top tier of every ceiling.
+    func testBweCapLeavesRoomForTheTopTier() {
+        for mode in DataMode.allCases {
+            let top = VideoLadder.spec(VideoLadder.allowed(ceiling: mode)!)
+            let audio = AudioProfile.for(mode).wireBudget
+            let total = Double(audio + MediaLogic.bweVideoCeiling(tier: .p180, ceiling: mode))
+            XCTAssertGreaterThanOrEqual(total * QualityAdaptor.stepDownMargin, Double(audio + top.minBps), "\(mode) holds")
+            XCTAssertGreaterThanOrEqual(total, Double(audio + top.minBps) * QualityAdaptor.stepUpMargin, "\(mode) steps up")
+        }
     }
 }

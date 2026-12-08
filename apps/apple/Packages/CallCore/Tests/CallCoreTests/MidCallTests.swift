@@ -82,6 +82,7 @@ private func peerOffer(_ f: String, sdpFP: String? = nil) -> CallSignalPayload {
 
     @Test func statsDriveAdaptor() {
         var (m, _) = callerActive(video: true)
+        for _ in 0..<QualityAdaptor.startupGraceSamples { _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 1_000_000))) }
         let fx = m.handle(.stats(MediaStats(availableOutgoingBitrate: 55_000)))
         #expect(fx.contains(.setVideo(nil, ceiling: .high)) && fx.contains(.setAudioMaxBitrate(16_000)))
         #expect(m.state?.banner == .audioOnly && m.state?.effectiveMode == .dataSaver)
@@ -96,6 +97,49 @@ private func peerOffer(_ f: String, sdpFP: String? = nil) -> CallSignalPayload {
         #expect(m.state?.isVideoOn == true)
     }
 
+    /// Whatever the audio call looked like (healthy, capped at the audio budget, degraded by loss or a weak estimate),
+    /// pressing video on starts video at once: a tier is sent to the media layer and the screen is not audio only.
+    private func expectVideoStarts(_ m: inout CallSessionMachine, sourceLocation: SourceLocation = #_sourceLocation) {
+        let fx = m.handle(.setVideo(true))
+        let tiers: [VideoTier?] = fx.compactMap { if case .setVideo(let t, _) = $0 { t } else { nil } }
+        #expect(!tiers.isEmpty && tiers.allSatisfy { $0 != nil }, sourceLocation: sourceLocation)
+        #expect(m.state?.isVideoOn == true && m.state?.isVideoWanted == true, sourceLocation: sourceLocation)
+        #expect(m.state?.banner != .audioOnly, sourceLocation: sourceLocation)
+        // The first low estimates after the request do not take it away again.
+        for _ in 0..<3 {
+            _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 75_000, bweCeiling: 75_000)))
+            #expect(m.state?.isVideoOn == true && m.state?.banner != .audioOnly, sourceLocation: sourceLocation)
+        }
+    }
+
+    @Test func callerVideoOnAfterAudioCallDegradedByLoss() {
+        var (m, _) = callerActive()
+        for _ in 0..<2 { _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 600_000, inboundLossFraction: 0.2))) }
+        #expect(m.state?.effectiveMode != .high)
+        expectVideoStarts(&m)
+    }
+
+    @Test func callerVideoOnAfterAudioCallWithWeakEstimate() {
+        var (m, _) = callerActive()
+        _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 600_000)))
+        _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 20_000)))
+        #expect(m.state?.effectiveMode != .high)
+        expectVideoStarts(&m)
+    }
+
+    @Test func calleeVideoOnAfterAudioCallDegradedByLoss() {
+        var (m, _) = calleeActive()
+        for _ in 0..<2 { _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 600_000, inboundLossFraction: 0.2))) }
+        #expect(m.state?.effectiveMode != .high)
+        expectVideoStarts(&m)
+    }
+
+    @Test func calleeVideoOnAfterAudioCallCappedAtTheAudioBudget() {
+        var (m, _) = calleeActive()
+        _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 75_000, bweCeiling: 75_000)))
+        expectVideoStarts(&m)
+    }
+
     @Test func videoOnSyncsAudioBitrateAndWantedFlag() {
         var (m, _) = callerActive()
         // Two lossy samples with a good estimate step the audio mode down.
@@ -107,6 +151,7 @@ private func peerOffer(_ f: String, sdpFP: String? = nil) -> CallSignalPayload {
         #expect(m.state?.effectiveMode == .high && m.state?.isVideoOn == true && m.state?.isVideoWanted == true)
         #expect(fx.contains(.setAudioMaxBitrate(AudioProfile.for(.high).maxAverageBitrate)))
         // The adaptor drops video on a weak estimate: the wish stays, so the button can still turn it off.
+        for _ in 0..<QualityAdaptor.startupGraceSamples { _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 600_000))) }
         _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 20_000)))
         #expect(m.state?.isVideoOn == false && m.state?.isVideoWanted == true)
         _ = m.handle(.setVideo(false))

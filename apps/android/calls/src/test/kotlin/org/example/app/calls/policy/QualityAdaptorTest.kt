@@ -13,25 +13,35 @@ private fun sample(avail: Double?, loss: Double = 0.0) = MediaStats(availableOut
 
 /** The session's estimator ceiling for the adaptor's current level (`MediaLogic.bweMaxBitrate`). */
 private fun cap(a: QualityAdaptor): Double =
-    (AudioProfile.forMode(a.currentMode).wireBudget + (a.currentTier?.let { VideoLadder.spec(it).maxBps } ?: 0)).toDouble()
+    (AudioProfile.forMode(a.currentMode).wireBudget + VideoLadder.bweVideoCeiling(a.currentTier, DataMode.High)).toDouble()
 
 /** Feeds [n] samples of the estimate WebRTC reports while the session caps it: it sits at the cap. */
 private fun feedCapped(a: QualityAdaptor, n: Int, loss: Double = 0.0) {
     repeat(n) { val c = cap(a); a.step(MediaStats(availableOutgoingBitrate = c, inboundLossFraction = loss, bweCeiling = c)) }
 }
 
+/** Gets past the startup grace period with healthy samples. */
+private fun settle(a: QualityAdaptor) {
+    repeat(QualityAdaptor.STARTUP_GRACE_SAMPLES) { a.step(sample(1_000_000.0)) }
+}
+
 class QualityAdaptorTest {
     @Test fun ladderBasicsAndCaps() {
-        assertEquals(VideoTier.P360, VideoLadder.allowed(DataMode.High))
-        assertEquals(VideoTier.P270, VideoLadder.allowed(DataMode.Balanced))
+        assertEquals(VideoTier.P1080, VideoLadder.allowed(DataMode.High))
+        assertEquals(VideoTier.P360, VideoLadder.allowed(DataMode.Balanced))
         assertEquals(VideoTier.P180, VideoLadder.allowed(DataMode.DataSaver))
         assertEquals(VideoTier.P180, VideoLadder.allowed(DataMode.UltraLow))
-        // Caps: 100k, 200k, 300k.
+        // Caps: 100k, 200k, 600k, 1.2M, 2.5M, 4.5M.
         assertEquals(100_000, VideoLadder.spec(VideoTier.P180).maxBps)
         assertEquals(200_000, VideoLadder.spec(VideoTier.P270).maxBps)
-        assertEquals(300_000, VideoLadder.spec(VideoTier.P360).maxBps)
+        assertEquals(600_000, VideoLadder.spec(VideoTier.P360).maxBps)
+        assertEquals(1_200_000, VideoLadder.spec(VideoTier.P540).maxBps)
+        assertEquals(2_500_000, VideoLadder.spec(VideoTier.P720).maxBps)
+        assertEquals(4_500_000, VideoLadder.spec(VideoTier.P1080).maxBps)
+        assertEquals(1920, VideoLadder.spec(VideoTier.P1080).width)
+        assertTrue(VideoTier.P720 < VideoTier.P1080)
         assertEquals(VideoTier.P360 to 300_000, VideoLadder.pick(300_000.0, VideoTier.P360))
-        assertEquals(300_000, VideoLadder.pick(500_000.0, VideoTier.P360)?.second)
+        assertEquals(600_000, VideoLadder.pick(700_000.0, VideoTier.P360)?.second)
         assertEquals(VideoTier.P270, VideoLadder.pick(150_000.0, VideoTier.P360)?.first)
         assertEquals(VideoTier.P180, VideoLadder.pick(150_000.0, VideoTier.P180)?.first)
         assertNull(VideoLadder.pick(30_000.0, VideoTier.P360))
@@ -44,22 +54,22 @@ class QualityAdaptorTest {
     }
 
     @Test fun clampsTierToCeiling() {
-        assertEquals(VideoTier.P270, VideoLadder.clampTier(VideoTier.P360, DataMode.Balanced))
+        assertEquals(VideoTier.P360, VideoLadder.clampTier(VideoTier.P720, DataMode.Balanced))
         assertEquals(VideoTier.P180, VideoLadder.clampTier(VideoTier.P270, DataMode.UltraLow))
-        assertEquals(VideoTier.P360, VideoLadder.effectiveTier(VideoTier.P360, DataMode.High))
+        assertEquals(VideoTier.P1080, VideoLadder.effectiveTier(VideoTier.P1080, DataMode.High))
         assertNull(VideoLadder.effectiveTier(null, DataMode.High))
     }
 
     @Test fun startsAtCeilingWithHeadroom() {
         val a = QualityAdaptor(DataMode.High, true)
         val o = a.step(sample(600_000.0))
-        assertEquals(DataMode.High, o.mode); assertEquals(VideoTier.P360, o.video)
+        assertEquals(DataMode.High, o.mode); assertEquals(VideoTier.P1080, o.video)
         assertEquals(CallQuality.Good, o.quality); assertNull(o.banner)
     }
 
     @Test fun degradesVideoThenAudio() {
         val a = QualityAdaptor(DataMode.High, true)
-        a.step(sample(600_000.0))
+        settle(a)
         val o1 = a.step(sample(260_000.0))
         assertEquals(VideoTier.P270, o1.video); assertEquals(CallBanner.VideoLowered, o1.banner); assertEquals(DataMode.High, o1.mode)
         val o2 = a.step(sample(55_000.0))
@@ -83,7 +93,7 @@ class QualityAdaptorTest {
 
     @Test fun recoversAfterFiveGoodSamples() {
         val a = QualityAdaptor(DataMode.High, true)
-        a.step(sample(600_000.0))
+        settle(a)
         assertEquals(DataMode.UltraLow, a.step(sample(20_000.0)).mode)
         a.step(sample(600_000.0))
         for (i in 1 until 4) assertEquals(DataMode.UltraLow, a.step(sample(600_000.0)).mode, "sample $i")
@@ -122,7 +132,7 @@ class QualityAdaptorTest {
 
     @Test fun raisingCeilingKeepsVideo() {
         val a = QualityAdaptor(DataMode.Balanced, true)
-        assertEquals(VideoTier.P270, a.step(sample(600_000.0)).video)
+        assertEquals(VideoTier.P360, a.step(sample(600_000.0)).video)
         a.setCeiling(DataMode.High)
         val o = a.step(sample(600_000.0))
         assertNotNull(o.video); assertNotEquals(CallBanner.AudioOnly, o.banner); assertEquals(DataMode.High, o.mode)
@@ -184,6 +194,7 @@ class QualityAdaptorTest {
 
     @Test fun capSaturationTurnsVideoBackOnAtTheLowestTier() {
         val a = QualityAdaptor(DataMode.High, videoWanted = true)
+        settle(a)
         a.step(sample(50_000.0))
         assertNull(a.currentTier)
         repeat(20) { if (a.currentTier == null) feedCapped(a, 1) }
@@ -262,5 +273,130 @@ class QualityAdaptorTest {
         a.step(sample(30_000.0))
         repeat(30) { a.step(MediaStats(availableOutgoingBitrate = 19_000.0, bweCeiling = 21_000.0)) }
         assertEquals(DataMode.UltraLow, a.currentMode)
+    }
+
+    @Test fun callStartCollapseIsNotAStepDown() {
+        // iPhone, 1 s after answer: the first estimate is 75k. Video must stay on while the estimate ramps up.
+        val a = QualityAdaptor(DataMode.High, true)
+        var o = a.step(sample(75_000.0))
+        assertEquals<VideoTier?>(VideoTier.P1080, o.video); assertNull(o.banner)
+        o = a.step(sample(211_000.0))
+        assertEquals<VideoTier?>(VideoTier.P1080, o.video)
+        o = a.step(sample(347_000.0))
+        assertEquals<VideoTier?>(VideoTier.P1080, o.video); assertEquals(DataMode.High, o.mode)
+        o = a.step(sample(800_000.0))
+        assertEquals<VideoTier?>(VideoTier.P1080, o.video); assertNull(o.banner)
+    }
+
+    @Test fun lossStillStepsDownDuringStartup() {
+        val a = QualityAdaptor(DataMode.High, true)
+        a.step(sample(75_000.0, 0.2))
+        assertEquals<VideoTier?>(VideoTier.P720, a.step(sample(75_000.0, 0.2)).video)
+    }
+
+    @Test fun lowEstimateStepsDownAfterStartupGrace() {
+        val a = QualityAdaptor(DataMode.High, true)
+        repeat(QualityAdaptor.STARTUP_GRACE_SAMPLES) { a.step(sample(75_000.0)) }
+        assertNotEquals<VideoTier?>(VideoTier.P1080, a.step(sample(75_000.0)).video)
+    }
+
+    @Test fun turningVideoOnGetsAGracePeriodToo() {
+        val a = QualityAdaptor(DataMode.High, false)
+        a.step(sample(600_000.0))
+        a.setVideoWanted(true)
+        assertNotNull(a.currentTier)
+        assertNotNull(a.step(sample(75_000.0)).video)
+    }
+
+    @Test fun steadyEstimateAtTheNewCapHoldsTheTopTier() {
+        // The estimate used to settle near 268k because the cap was ~300k total, under the top tier's need / 0.85.
+        val a = QualityAdaptor(DataMode.High, true)
+        settle(a)
+        val total = cap(a)
+        val need = AudioProfile.forMode(DataMode.High).wireBudget + VideoLadder.spec(VideoTier.P1080).minBps
+        assertTrue(total * QualityAdaptor.STEP_DOWN_MARGIN >= need)
+        feedCapped(a, 20)
+        assertEquals<VideoTier?>(VideoTier.P1080, a.currentTier)
+    }
+
+    @Test fun steadyThreeAndAHalfMbpsReachesTheTopTier() {
+        val a = QualityAdaptor(DataMode.High, true)
+        settle(a)
+        repeat(3) { a.step(sample(200_000.0)) } // a bad start: down to a low tier
+        assertNotEquals<VideoTier?>(VideoTier.P1080, a.currentTier)
+        repeat(80) { a.step(sample(3_500_000.0)) }
+        assertEquals<VideoTier?>(VideoTier.P1080, a.currentTier)
+    }
+
+    @Test fun steady268kSettlesWithoutFlapping() {
+        // The logged Mac: ~268k for 20+ s. It settles on the tier that fits and stays there.
+        val a = QualityAdaptor(DataMode.High, true)
+        var changes = 0
+        var last = a.currentTier
+        repeat(120) {
+            a.step(sample(268_000.0))
+            if (a.currentTier != last) { changes++; last = a.currentTier }
+        }
+        assertEquals<VideoTier?>(VideoTier.P270, a.currentTier)
+        assertEquals(1, changes)
+    }
+
+    @Test fun stepsUpToTheTopTierFromAnEstimateAtTheNewCap() {
+        val a = QualityAdaptor(DataMode.High, true)
+        settle(a)
+        repeat(4) { a.step(sample(200_000.0)) }
+        assertTrue(a.currentTier == VideoTier.P270 || a.currentTier == VideoTier.P180)
+        repeat(80) { a.step(sample(cap(a))) }
+        assertEquals<VideoTier?>(VideoTier.P1080, a.currentTier)
+    }
+
+    @Test fun bweVideoCeilingMatchesTheiPhone() {
+        assertEquals(0, VideoLadder.bweVideoCeiling(null, DataMode.High))
+        assertEquals(4_500_000, VideoLadder.bweVideoCeiling(VideoTier.P180, DataMode.High))
+        assertEquals(600_000, VideoLadder.bweVideoCeiling(VideoTier.P180, DataMode.Balanced))
+        assertEquals(100_000, VideoLadder.bweVideoCeiling(VideoTier.P180, DataMode.DataSaver))
+    }
+
+    @Test fun bweCapLeavesRoomForTheTopTier() {
+        for (mode in DataMode.entries) {
+            val top = VideoLadder.spec(VideoLadder.allowed(mode))
+            val audio = AudioProfile.forMode(mode).wireBudget
+            val total = (audio + VideoLadder.bweVideoCeiling(VideoTier.P180, mode)).toDouble()
+            assertTrue(total * QualityAdaptor.STEP_DOWN_MARGIN >= audio + top.minBps, "$mode holds")
+            assertTrue(total >= (audio + top.minBps) * QualityAdaptor.STEP_UP_MARGIN, "$mode steps up")
+        }
+    }
+
+    // The owner's "audio to video stays audio only": whatever the audio level was, turning video on starts video.
+
+    @Test fun enablingVideoInAnAudioCallWithTheAudioCappedEstimateStartsVideo() {
+        val a = QualityAdaptor(DataMode.High, false)
+        a.step(MediaStats(availableOutgoingBitrate = 75_000.0, bweCeiling = 75_000.0))
+        a.setVideoWanted(true)
+        assertNotNull(a.currentTier); assertEquals(DataMode.High, a.currentMode)
+        val o = a.step(MediaStats(availableOutgoingBitrate = 75_000.0, bweCeiling = 75_000.0))
+        assertNotNull(o.video); assertNotEquals(CallBanner.AudioOnly, o.banner)
+    }
+
+    @Test fun enablingVideoAfterTheAudioModeDegradedStillStartsVideo() {
+        val a = QualityAdaptor(DataMode.High, false)
+        a.step(sample(600_000.0))
+        assertEquals(DataMode.UltraLow, a.step(sample(20_000.0)).mode)
+        a.setVideoWanted(true)
+        assertEquals<VideoTier?>(VideoTier.P180, a.currentTier); assertEquals(DataMode.High, a.currentMode)
+        repeat(QualityAdaptor.STARTUP_GRACE_SAMPLES - 1) { assertNotNull(a.step(sample(20_000.0)).video) }
+    }
+
+    @Test fun enablingVideoWithNoEstimateYetStartsVideo() {
+        val a = QualityAdaptor(DataMode.High, false)
+        a.setVideoWanted(true)
+        assertNotNull(a.currentTier)
+    }
+
+    @Test fun enablingVideoStillStepsDownOnLoss() {
+        val a = QualityAdaptor(DataMode.High, false)
+        a.setVideoWanted(true)
+        a.step(sample(600_000.0, 0.2))
+        assertNull(a.step(sample(600_000.0, 0.2)).video)
     }
 }
