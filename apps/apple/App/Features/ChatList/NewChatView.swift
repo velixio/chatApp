@@ -62,7 +62,7 @@ struct NewChatView: View {
                 .overlay { if model.contacts.isEmpty { emptyState } }
                 .navigationTitle("New chat")
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.accessibilityIdentifier("newchat.cancel") }
                     ToolbarItem(placement: .primaryAction) {
                         Button { showingAdd = true } label: { Label("Add contact", systemImage: "person.badge.plus") }
                             .accessibilityIdentifier("newchat.addtoolbar")

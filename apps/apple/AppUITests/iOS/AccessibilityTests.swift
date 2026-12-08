@@ -30,9 +30,9 @@ final class AccessibilityTests: XCTestCase {
                                                    "-AppleTextDirection", "YES", "-NSForceRightToLeftWritingDirection", "YES"])
         for id in ["chatlist.row.chat-maryam", "chatlist.row.chat-ananth", "chatlist.row.chat-priya"] {
             let row = app.element(id)
-            if !row.exists { app.swipeUp() }
-            XCTAssertTrue(row.waitToExist(), id)
-            XCTAssertTrue(row.isHittable, id)
+            // The row may sit under the tab bar or the compose button until the list is scrolled.
+            if !row.scrollToTap(in: app) { XCTFail("\(id) missing. Hierarchy:\n\(app.hierarchy(around: "chatlist"))") }
+            XCTAssertTrue(row.isHittable, "\(id) not hittable, frame \(row.frame). Hierarchy:\n\(app.hierarchy(around: id))")
         }
         for title in ["Contacts", "Calls", "Chats", "Settings"] {
             XCTAssertTrue(app.tab(title).exists, title)

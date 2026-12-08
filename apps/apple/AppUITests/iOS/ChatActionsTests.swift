@@ -31,7 +31,9 @@ final class ChatActionsTests: XCTestCase {
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.buttons["Delete for Me"].waitToExist())
         XCTAssertFalse(app.buttons["Delete for Everyone"].exists, "Delete for Everyone is only for your own messages")
-        app.buttons["Cancel"].tap()
+        app.dismissDialog(cancelIdentifier: "chat.delete.cancel")
+        XCTAssertTrue(app.buttons["Delete for Me"].waitForNonExistence(timeout: 5), "The dialog closes without deleting")
+        XCTAssertTrue(bubble.exists, "Dismissing the dialog keeps the message")
     }
 
     func testDeleteDialogOnOwnMessageOffersDeleteForMe() {
@@ -42,8 +44,9 @@ final class ChatActionsTests: XCTestCase {
         if !app.buttons["Delete"].waitForExistence(timeout: 3) { own.press(forDuration: 1.5) }
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.buttons["Delete for Me"].waitToExist())
-        XCTAssertTrue(app.buttons["Cancel"].exists)
-        app.buttons["Cancel"].tap()
+        app.dismissDialog(cancelIdentifier: "chat.delete.cancel")
+        XCTAssertTrue(app.buttons["Delete for Me"].waitForNonExistence(timeout: 5), "The dialog closes without deleting")
+        XCTAssertTrue(own.exists, "Dismissing the dialog keeps the message")
     }
 
     func testReplyShowsBarAndSendsQuote() {
