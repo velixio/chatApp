@@ -33,15 +33,15 @@ import Testing
         #expect(s == "socket.connect fail err=NSURLErrorDomain.-1009")
     }
 
-    private struct Coded: LogCodedError { let logCode = "invite_invalid"; let message = "bob@example.com" }
+    private struct Coded: LogCodedError { let logCode = LogServerCode("invite_invalid"); let message = "bob@example.com" }
 
     @Test func codedErrorUsesItsCode() {
         #expect(AppEventFormat.line(.signin, "verify", .fail, [.err(Coded())]) == "signin.verify fail err=Coded.invite_invalid")
     }
 
     @Test func idCutToEightCharacters() {
-        let s = AppEventFormat.line(.media, "download", .fail, [.id("0123456789abcdef")])
-        #expect(s == "media.download fail id=01234567")
+        let s = AppEventFormat.line(.media, "download", .fail, [.attachmentID("0123456789abcdef")])
+        #expect(s == "media.download fail att=01234567")
     }
 
     @Test func valuesCannotBreakTheLine() {
@@ -60,10 +60,40 @@ import Testing
     /// Every case is exercised here; adding a case that takes free text needs a deliberate change to this test.
     @Test func everyKeyIsTypedNotFreeText() {
         let all: [LogKey] = [.ms(1), .code(2), .err(Sample.plain), .n(3), .attempt(4), .bytes(5), .waitMs(6),
-                             .clean(true), .id("abcdefghij"), .from(1), .to(2), .kind("message"),
+                             .clean(true), .messageID("abcdefghij"), .from(1), .to(2), .kind("message"),
                              .reason("timeout"), .state("granted")]
         let s = AppEventFormat.line(.push, "x", .ok, all)
-        #expect(s == "push.x ok ms=1 code=2 err=Sample.plain n=3 attempt=4 bytes=5 wait_ms=6 clean=true id=abcdefgh from=1 to=2 kind=message reason=timeout state=granted")
+        #expect(s == "push.x ok ms=1 code=2 err=Sample.plain n=3 attempt=4 bytes=5 wait_ms=6 clean=true msg=abcdefgh from=1 to=2 kind=message reason=timeout state=granted")
+    }
+
+    private enum Named: Error, CustomStringConvertible {
+        case person(String), other
+        var description: String { "Alice Smith wrote hello" }
+    }
+    private struct Described: LocalizedError {
+        var errorDescription: String? { "Bob Jones" }
+    }
+    private enum Payload: Error { case failed(name: String) }
+
+    @Test func errorTextAndPayloadNeverReachTheLine() {
+        for e in [Named.person("Alice Smith"), Named.other, Described(), Payload.failed(name: "Alice Smith")] as [Error] {
+            let s = AppEventFormat.line(.receive, "decrypt", .fail, [.err(e)])
+            #expect(!s.contains("Alice") && !s.contains("Bob") && !s.contains("hello") && !s.contains("Jones"))
+        }
+        #expect(AppEventFormat.line(.receive, "x", .fail, [.err(Payload.failed(name: "Alice"))]) == "receive.x fail err=Payload.failed")
+    }
+
+    @Test func serverCodesKeepOnlyThePattern() {
+        #expect(LogServerCode("invite_invalid").text == "invite_invalid")
+        #expect(LogServerCode("Alice Smith").text == "other")
+        #expect(LogServerCode("bob@example.com").text == "other")
+        #expect(LogServerCode(String(repeating: "a", count: 41)).text == "other")
+        #expect(LogServerCode("").text == "other")
+    }
+
+    @Test func idsAreCutAndCleaned() {
+        #expect(AppEventFormat.pair(.messageID("ab cd/ef\ngh12345")) == "msg=abcdefgh")
+        #expect(AppEventFormat.pair(.attachmentID("0123456789")) == "att=01234567")
     }
 
     @Test func versionsKeepOnlyDigitsAndDots() {

@@ -16,14 +16,24 @@ public enum LogOutcome: String, Sendable {
 }
 
 /// An error type whose own fixed code (never message text) is safe to log, such as a server error code.
-public protocol LogCodedError: Error { var logCode: String { get } }
+public protocol LogCodedError: Error { var logCode: LogServerCode { get } }
+
+/// A server error code. Only lowercase letters, numbers and underscores, at most 40 characters; anything else is
+/// "other", so free text cannot become a code.
+public struct LogServerCode: Sendable, Equatable {
+    public let text: String
+    public init(_ raw: String) {
+        let ok = !raw.isEmpty && raw.count <= 40 && raw.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "_") }
+        text = ok ? raw : "other"
+    }
+}
 
 /// The error's type name, or domain and code. Never its message text.
 public struct LogErrorKind: Sendable, Equatable {
     public let text: String
     public init(_ error: Error) {
         if let coded = error as? LogCodedError {
-            text = "\(Swift.type(of: error)).\(coded.logCode)"
+            text = "\(Swift.type(of: error)).\(coded.logCode.text)"
             return
         }
         let ns = error as NSError
@@ -38,20 +48,28 @@ public struct LogErrorKind: Sendable, Equatable {
     }
 
     private static func caseName(_ error: Error) -> String {
+        // Only the case name: the Mirror label of a payload case (the payload is dropped), or the name of a case
+        // without payload. An error with its own description never has that description read.
         let mirror = Mirror(reflecting: error)
-        if mirror.displayStyle == .enum {
-            // `String(describing:)` of an enum with payload prints the payload; keep only the case label.
-            let described = String(describing: error)
-            return String(described.prefix { $0 != "(" })
-        }
-        return "error"
+        guard mirror.displayStyle == .enum else { return "error" }
+        if let label = mirror.children.first?.label { return identifier(label) }
+        if mirror.children.count > 0 { return "case" }
+        if error is CustomStringConvertible || error is CustomDebugStringConvertible { return "case" }
+        return identifier(String(describing: error))
+    }
+
+    private static func identifier(_ text: String) -> String {
+        let ok = !text.isEmpty && text.count <= 40 && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
+        return ok ? text : "case"
     }
 }
 
-/// A message or attachment id cut to its first 8 characters.
+/// A message or attachment id cut to its first 8 characters (ASCII letters, numbers, dash and underscore only).
 public struct LogShortID: Sendable, Equatable {
     public let text: String
-    public init(_ id: String) { text = String(id.prefix(8)) }
+    public init(_ id: String) {
+        text = String(id.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }.prefix(8))
+    }
 }
 
 /// A version string (app or OS). Only digits, dots and dashes are kept, so free text cannot get through.
@@ -70,7 +88,8 @@ public enum LogKey: Sendable {
     case bytes(Int)
     case waitMs(Int)
     case clean(Bool)
-    case id(LogShortID)
+    case message(LogShortID)
+    case attachment(LogShortID)
     case from(Int)
     case to(Int)
     /// A fixed word chosen in code (a string literal), such as `kind=message`.
@@ -81,7 +100,8 @@ public enum LogKey: Sendable {
     case state(StaticString)
 
     public static func err(_ error: Error) -> LogKey { .err(LogErrorKind(error)) }
-    public static func id(_ id: String) -> LogKey { .id(LogShortID(id)) }
+    public static func messageID(_ id: String) -> LogKey { .message(LogShortID(id)) }
+    public static func attachmentID(_ id: String) -> LogKey { .attachment(LogShortID(id)) }
     public static func ms(since start: Date, now: Date = Date()) -> LogKey {
         .ms(max(0, Int(now.timeIntervalSince(start) * 1000)))
     }
@@ -105,7 +125,8 @@ public enum AppEventFormat {
         case .bytes(let v): return "bytes=\(v)"
         case .waitMs(let v): return "wait_ms=\(v)"
         case .clean(let v): return "clean=\(v)"
-        case .id(let v): return "id=\(clean(v.text))"
+        case .message(let v): return "msg=\(clean(v.text))"
+        case .attachment(let v): return "att=\(clean(v.text))"
         case .from(let v): return "from=\(v)"
         case .to(let v): return "to=\(v)"
         case .appVersion(let v): return "app=\(v.text)"
@@ -127,8 +148,11 @@ public enum AppEvent {
     public static let subsystem = "app.messenger"
 
     /// Set by a process that never uploads its own log (the notification extension): every event is also kept
-    /// in this file for the app to upload.
-    public static func mirror(to file: ExtensionLogFile?) { mirrorState.current = file }
+    /// in memory and written to this file by `flushMirror()` (once per request, never while delivering).
+    public static func mirror(to file: ExtensionLogFile?) { mirrorState.set(file) }
+
+    /// Writes the buffered lines to the mirror file in one write. Call it after the work that must not wait.
+    public static func flushMirror() { mirrorState.flush() }
     private static let mirrorState = MirrorState()
 
     public static func log(_ area: LogArea, _ operation: StaticString, _ outcome: LogOutcome, _ keys: LogKey...) {
@@ -137,10 +161,8 @@ public enum AppEvent {
 
     static func emit(_ area: LogArea, _ operation: StaticString, _ outcome: LogOutcome, _ keys: [LogKey]) {
         let text = AppEventFormat.line(area, operation, outcome, keys)
-        if let file = mirrorState.current {
-            file.append(AppLogLine(at: Date(), level: outcome == .fail ? .error : outcome == .retry ? .notice : .info,
+        mirrorState.add(AppLogLine(at: Date(), level: outcome == .fail ? .error : outcome == .retry ? .notice : .info,
                                    cat: AppLogFilter.cat(subsystem: subsystem, category: area.rawValue), msg: text))
-        }
         #if canImport(os)
         let logger = Logger(subsystem: subsystem, category: area.rawValue)
         switch outcome {
@@ -155,8 +177,26 @@ public enum AppEvent {
 private final class MirrorState: @unchecked Sendable {
     private let lock = NSLock()
     private var file: ExtensionLogFile?
-    var current: ExtensionLogFile? {
-        get { lock.lock(); defer { lock.unlock() }; return file }
-        set { lock.lock(); defer { lock.unlock() }; file = newValue }
+    private var buffer: [AppLogLine] = []
+
+    func set(_ new: ExtensionLogFile?) {
+        lock.lock(); defer { lock.unlock() }
+        file = new
+        buffer = []
+    }
+
+    func add(_ line: AppLogLine) {
+        lock.lock(); defer { lock.unlock() }
+        guard file != nil else { return }
+        buffer.append(line)
+        if buffer.count > ExtensionLogFile.maxLines { buffer.removeFirst(buffer.count - ExtensionLogFile.maxLines) }
+    }
+
+    func flush() {
+        lock.lock()
+        let target = file, lines = buffer
+        buffer = []
+        lock.unlock()
+        if let target, !lines.isEmpty { target.append(contentsOf: lines) }
     }
 }

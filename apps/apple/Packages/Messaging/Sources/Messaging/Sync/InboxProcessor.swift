@@ -236,7 +236,7 @@ public actor InboxProcessor {
                 if step == .stop { break scan }
                 if case .stored(let message)? = applied, message.senderAccount != deps.me.accountID, !message.undecryptable {
                     newMessages[message.chatID, default: []].append(message.id)
-                    AppEvent.log(.receive, "stored", .ok, .id(message.id))
+                    AppEvent.log(.receive, "stored", .ok, .messageID(message.id))
                     // Nothing is fetched on behalf of a blocked member of a group.
                     if !(ChatID.isGroup(message.chatID) && ((try? deps.repo.isBlocked(message.senderAccount)) ?? false)) {
                         storedFromOthers.append(message)
@@ -511,14 +511,15 @@ public actor InboxProcessor {
                 if case .commit(let group, _, false) = incoming {
                     do { keys = try await membership.keys(of: group) } catch { unreadable = true }
                 }
-                return try repo.transaction {
+                let committed = try repo.transaction {
                     if unreadable { try Membership.markUnreadable(conversationID: raw.conversationID, db: repo) }
-                    if raw.kind == "commit" { AppEvent.log(.crypto, "commit", .ok, .reason(unreadable ? "members_unreadable" : "applied")) }
                     let result = try handler.apply(incoming, raw: raw, db: repo, memberKeys: keys, knownGroupAccounts: knownGroupAccounts)
                     try repo.markProcessed(hash: hash)
                     try repo.deleteRaw(cursor: raw.cursor)
                     return result
                 }
+                if raw.kind == "commit" { AppEvent.log(.crypto, "commit", .ok, .reason(unreadable ? "members_unreadable" : "applied")) }
+                return committed
             }
             adopted[hash] = nil
             return (.done, applied)

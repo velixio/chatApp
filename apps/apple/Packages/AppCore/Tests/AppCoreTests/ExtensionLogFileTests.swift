@@ -26,9 +26,35 @@ import Testing
         let taken = file.take()
         #expect(taken.map(\.msg) == ["m1", "m2"])
         #expect(taken.first?.at == Date(timeIntervalSince1970: 1_800_000_001))
+        file.confirmTaken()
         #expect(file.take().isEmpty)
         file.append(line(3))
         #expect(file.take().map(\.msg) == ["m3"])
+        file.confirmTaken()
+    }
+
+    @Test func unconfirmedLinesComeAgainAndNewOnesJoinThem() throws {
+        let file = ExtensionLogFile(container: try temp())
+        file.append(line(1))
+        #expect(file.take().map(\.msg) == ["m1"])
+        file.append(line(2))
+        #expect(file.take().map(\.msg) == ["m1", "m2"])
+        file.confirmTaken()
+        #expect(file.take().isEmpty)
+    }
+
+    @Test func oneWriteHoldsManyLinesAndStaysCapped() throws {
+        let file = ExtensionLogFile(container: try temp())
+        file.append(contentsOf: (0..<600).map(line))
+        let taken = file.take()
+        #expect(taken.count == 500)
+        #expect(taken.first?.msg == "m100")
+    }
+
+    @Test func concurrentWritersLoseNothing() throws {
+        let file = ExtensionLogFile(container: try temp())
+        DispatchQueue.concurrentPerform(iterations: 20) { n in file.append(line(n)) }
+        #expect(Set(file.take().map(\.msg)).count == 20)
     }
 
     @Test func aDamagedFileGivesNothing() throws {
@@ -42,6 +68,8 @@ import Testing
         AppEvent.mirror(to: file)
         AppEvent.log(.push, "shown", .ok)
         AppEvent.log(.push, "extension_decrypt", .fail, .err(NSError(domain: "X", code: 3)))
+        #expect(file.take().isEmpty)  // nothing is written until the flush
+        AppEvent.flushMirror()
         AppEvent.mirror(to: nil)
         AppEvent.log(.push, "after", .ok)
         let lines = file.take()

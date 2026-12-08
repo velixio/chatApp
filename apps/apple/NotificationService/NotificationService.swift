@@ -129,5 +129,8 @@ private final class Delivery: @unchecked Sendable {
                 handler(content)
             }
         }
+        // The notification is handed over: only now are the buffered event lines written to the app-group file
+        // (one write), so logging never delays or breaks delivery.
+        AppEvent.flushMirror()
     }
 }
