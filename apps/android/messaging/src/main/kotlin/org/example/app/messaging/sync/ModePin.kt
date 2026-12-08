@@ -1,5 +1,9 @@
 package org.example.app.messaging.sync
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogKind
+import org.example.app.core.log.LogOp
 import org.example.app.messaging.ports.ConversationRecord
 import org.example.app.messaging.ports.MessageRecord
 import org.example.app.messaging.ports.Repository
@@ -33,6 +37,7 @@ object ModePin {
     /** Pins [mode] on [conversation]. Returns false on a mismatch (logged with the ID only, line added once). */
     fun pin(repo: Repository, conversation: ConversationRecord, mode: String, now: Long, log: (String) -> Unit): Boolean {
         if (repo.pinInnerMode(conversation.serverId, mode)) return true
+        AppLog.retry(LogOp.SyncParked, LogField.reason(LogKind.ModeMismatch))
         log("mode_mismatch conversation=${conversation.serverId}")
         addPausedLine(repo, conversation, now)
         return false

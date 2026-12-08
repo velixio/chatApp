@@ -97,7 +97,7 @@ class Outbox(
     private val onEscrowRejected: () -> Unit = {},
     /** Called with the conversation's server ID after a send whose answer lists `missingDevices`. Must not block. */
     private val onMissingDevices: (String) -> Unit = {},
-    private val log: (String) -> Unit = { System.err.println(it) },
+    private val log: (String) -> Unit = {},
 ) : ControlSender {
     private val flushing = Mutex()
 
@@ -491,6 +491,7 @@ class Outbox(
         val current = repo.conversation(conversation.serverId) ?: conversation
         if (!current.modeMismatch) {
             repo.flagModeMismatch(current.serverId)
+            AppLog.retry(LogOp.SyncParked, LogField.reason(LogKind.ModeMismatch))
             log("mode_mismatch conversation=${current.serverId}")
         }
         if (paused) ModePin.addPausedLine(repo, current, clock.now())

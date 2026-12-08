@@ -7,6 +7,9 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 import org.example.app.messaging.ports.AttachmentState
 import org.example.app.messaging.ports.ConversationMode
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
@@ -42,11 +45,17 @@ abstract class AppDatabase : RoomDatabase() {
         fun open(context: Context, key: ByteArray, name: String = FILE_NAME): AppDatabase {
             System.loadLibrary("sqlcipher")
             val factory = SupportOpenHelperFactory(key.copyOf(), null, true)
+            val startedAt = System.currentTimeMillis()
             return Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, name)
                 .openHelperFactory(ForeignKeysOnEveryConnection(factory))
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(*MIGRATIONS)
+                .addMigrations(*MIGRATIONS.map(::LoggedMigration).toTypedArray())
                 .addCallback(callback(allowNoFts = false))
+                .addCallback(object : Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        AppLog.ok(LogOp.DbOpen, LogField.ms(System.currentTimeMillis() - startedAt), LogField.to(db.version))
+                    }
+                })
                 .build()
         }
 
@@ -142,5 +151,19 @@ abstract class AppDatabase : RoomDatabase() {
                 )
             }
         }
+    }
+}
+
+/** A migration that logs its versions and time (db.migration); the work is the wrapped migration's. */
+private class LoggedMigration(private val inner: androidx.room.migration.Migration) : androidx.room.migration.Migration(inner.startVersion, inner.endVersion) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val startedAt = System.currentTimeMillis()
+        try {
+            inner.migrate(db)
+        } catch (e: Exception) {
+            AppLog.fail(LogOp.DbMigration, LogField.from(startVersion), LogField.to(endVersion), LogField.err(e))
+            throw e
+        }
+        AppLog.ok(LogOp.DbMigration, LogField.from(startVersion), LogField.to(endVersion), LogField.ms(System.currentTimeMillis() - startedAt))
     }
 }

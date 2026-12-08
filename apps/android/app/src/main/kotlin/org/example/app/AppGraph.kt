@@ -340,7 +340,6 @@ class AppGraph(
         handleRevoked = deviceSync::handleRevoked,
         refreshDevices = { deviceListChanged.emit(Unit) },
         wipe = wipe,
-        log = { Log.w("OwnDevices", it) },
     ).start(socket.states, socket.events)
 
     /**

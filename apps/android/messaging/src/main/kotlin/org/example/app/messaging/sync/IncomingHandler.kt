@@ -47,7 +47,7 @@ class IncomingHandler(
     val me: LocalDevice,
     private val clock: Clock,
     private val fold: (String) -> String = { it.lowercase(Locale.ROOT) },
-    private val log: (String) -> Unit = { System.err.println(it) },
+    private val log: (String) -> Unit = {},
     /** True when the bytes of a received profile photo decode as an image. The app passes its image decoder; the default accepts. */
     private val photoDecodable: (ByteArray) -> Boolean = { true },
     /** Where the full-size profile photos are cached: an older version's file goes when a newer profile arrives. */
@@ -215,6 +215,7 @@ class IncomingHandler(
         val chatId = conversation.chatId
         // The server's list is the authority for who is in a group: nothing from anyone else is shown, counted or applied.
         if (unlisted(account, conversation, repo)) {
+            AppLog.retry(LogOp.SyncParked, LogField.reason(LogKind.SenderNotListed))
             log("item_dropped reason=sender_not_listed conversation=${conversation.serverId} cursor=${raw.cursor}")
             return AppliedResult.Ignored
         }

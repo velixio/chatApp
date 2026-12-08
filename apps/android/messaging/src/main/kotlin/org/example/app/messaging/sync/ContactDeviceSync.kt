@@ -1,5 +1,8 @@
 package org.example.app.messaging.sync
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -86,6 +89,7 @@ class ContactDeviceSync(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            AppLog.fail(LogOp.SyncContactDevices, LogField.err(e))
             log("contact devices failed: ${e.javaClass.simpleName}")
         }
     }

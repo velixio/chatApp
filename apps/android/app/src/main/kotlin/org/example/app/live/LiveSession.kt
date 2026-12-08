@@ -1,5 +1,9 @@
 package org.example.app.live
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogKind
+import org.example.app.core.log.LogOp
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -112,14 +116,14 @@ class LiveSession(
     private val membership: Membership = Membership(device, mls, realMemberKeys = (mls as? LiveMlsEngine)?.providesRealMemberKeys ?: false, clock = clock)
     /** Full-size profile photos: inside the media folder, so the sign-out wipe of that folder clears them with the chat media. */
     private val fullPhotoCache = org.example.app.messaging.media.FullPhotoCache(File(platform.mediaDir, "full-profile")).also { it.sweep() }
-    private val handler: IncomingHandler = IncomingHandler(device, clock, fold = TextFold::fold, log = { Log.w(TAG, it) }, photoDecodable = org.example.app.profile.ProfilePhoto::decodes, fullPhotoCache = fullPhotoCache)
+    private val handler: IncomingHandler = IncomingHandler(device, clock, fold = TextFold::fold, photoDecodable = org.example.app.profile.ProfilePhoto::decodes, fullPhotoCache = fullPhotoCache)
     private val escrowKeys = EscrowKeySource { ServerInfoApi(client).serverInfo().encryption.escrowKey }
     private val escrow = Escrow.sealer(device.accountId, hpke, escrowKeys)
     private lateinit var inboxRef: InboxProcessor
     private val conversations: ConversationManager = ConversationManager(device, mls, api, repo, GateLock, clock, membership, escrow, syncOnce = { inboxRef.sync() })
     val inbox: InboxProcessor = InboxProcessor(
         mls, api, repo, GateLock, clock, conversations, handler, membership,
-        OwnDeviceNotices(repo, api, DeviceNotifier { id, _ -> Log.i(TAG, "own device added: $id") }),
+        OwnDeviceNotices(repo, api, DeviceNotifier { _, _ -> AppLog.ok(LogOp.SyncOwnDevices) }),
     ).also { inboxRef = it }
     private val sealer: ChatCallSealer = ChatCallSealer(mls, repo, GateLock, clock, conversations, handler)
 
@@ -132,7 +136,7 @@ class LiveSession(
     )
 
     /** Contact devices: new devices of members added to the chats, stale ones removed (spec 2026-12-08). */
-    val contactDevices = ContactDeviceSync(device, mls, api, repo, GateLock, clock, conversations, log = { Log.w(TAG, it) })
+    val contactDevices = ContactDeviceSync(device, mls, api, repo, GateLock, clock, conversations)
 
     val chatStore = LiveChatStore(
         device = device, mls = mls, server = api, repo = repo, lock = GateLock, clock = clock, conversations = conversations,
@@ -201,7 +205,7 @@ class LiveSession(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "key packages not topped up: ${e.javaClass.simpleName}")
+            AppLog.fail(LogOp.CryptoKeyPackageUpload, LogField.err(e))
         }
         // Only at a real start: it deletes partial downloads, so it must not run again while downloads are going.
         if (startup) chatStore.sweepStartup()
@@ -244,10 +248,10 @@ class LiveSession(
                 val uri = if (path.startsWith("content:") || path.startsWith("file:")) Uri.parse(path) else Uri.fromFile(File(path))
                 PhotoPrep(context, outDir.apply { mkdirs() }).prepare(uri).let { PreparedMedia(it.file, it.width, it.height, it.thumbnail) }
             } catch (e: org.example.app.media.PhotoPrepException) {
-                Log.w(TAG, "photo not prepared: cannot be decoded")
+                AppLog.fail(LogOp.MediaDecode, LogField.err(e), LogField.kind(LogKind.Photo))
                 null // it can never be sent
             } catch (e: java.io.IOException) {
-                Log.w(TAG, "photo not prepared: ${e.javaClass.simpleName}")
+                AppLog.fail(LogOp.MediaEncode, LogField.err(e), LogField.kind(LogKind.Photo))
                 throw e // the store keeps the message as failed while the file is still there
             }
             MediaKind.File -> PreparedMedia(File(path))

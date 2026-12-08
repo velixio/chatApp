@@ -44,6 +44,9 @@ enum class LogOp(val area: LogArea, val op: String) {
     SyncGap(LogArea.Sync, "gap"),
     SyncCatchUp(LogArea.Sync, "catch_up"),
     SyncParked(LogArea.Sync, "parked"),
+    SyncContactDevices(LogArea.Sync, "contact_devices"),
+    SyncOwnDevices(LogArea.Sync, "own_devices"),
+    SyncWipe(LogArea.Sync, "wipe"),
 
     SendQueued(LogArea.Send, "queued"),
     SendSent(LogArea.Send, "sent"),
@@ -93,7 +96,7 @@ enum class LogKind(val word: String) {
     Message("message"), Welcome("welcome"), Commit("commit"), Call("call"), Receipt("receipt"), Other("other"),
     Cold("cold"), Warm("warm"),
     Photo("photo"), Voice("voice"), File("file"), Video("video"),
-    SenderNotListed("sender_not_listed"), ModeMismatch("mode_mismatch"), Parked("parked"), Network("network"),
+    SenderNotListed("sender_not_listed"), ListInvalid("list_invalid"), CreateLost("create_lost"), ModeMismatch("mode_mismatch"), Parked("parked"), Network("network"),
 }
 
 /** One typed `key=value`. Values are numbers, booleans, error type names or the first 8 characters of an ID. */
