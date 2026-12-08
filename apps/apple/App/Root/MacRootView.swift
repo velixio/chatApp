@@ -7,7 +7,7 @@ import UserNotifications
 #if os(macOS)
 import AppKit
 
-/// Icon rail (Chats, Calls, Contacts; Settings and the profile photo below) · list column · conversation.
+/// Sidebar (search, list, section bar with Chats, Calls, Contacts, Settings and the profile photo) · conversation.
 struct MacRootView: View {
     @Bindable var model: AppModel
     @State private var section: MainSection = .chats
@@ -26,8 +26,7 @@ struct MacRootView: View {
     /// The person asked for the search field (⌘F), so the launch-time release below must not take it away.
     @State private var searchRequested = false
     @FocusState private var searchFocused: Bool
-    /// The list column's width, dragged by its trailing edge (300–380) and kept between launches.
-    @AppStorage("mac.listColumnWidth") private var listWidth: Double = MacColumnDivider.defaultWidth
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     // The body is built in four steps (`shell`, `requests`, `lifecycle`, then the sheets here). As one chain of
     // modifiers the Swift compiler gave up: "unable to type-check this expression in reasonable time".
@@ -70,14 +69,13 @@ struct MacRootView: View {
         }
     }
 
-    /// The three columns.
+    /// The sidebar (search, list, section bar) and the conversation, in the system's split view. The sidebar collapses
+    /// with the standard toolbar button.
     private var shell: some View {
-        HStack(spacing: 0) {
-            MacRail(model: model, section: $section)
-            Divider()
-            listColumn
-                .frame(width: MacColumnDivider.clamp(listWidth))
-            MacColumnDivider(width: $listWidth)
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
+        } detail: {
             NavigationStack(path: $detailPath) {
                 detailRoot
                     .navigationDestination(for: ChatRoute.self) { route in
@@ -189,39 +187,26 @@ struct MacRootView: View {
         .animation(.default, value: model.incomingCaller)
     }
 
-    // MARK: List column
+    // MARK: Sidebar
 
-    private var listColumn: some View {
+    private var sidebar: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(title)
-                    .font(.title2.weight(.bold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                headerButton
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 54)   // the same in both states: below the window toolbar that an open chat adds, so the column never jumps
-            .padding(.bottom, 6)
-            if section == .chats { searchField }
             content
             UpdateBanner(updater: model.updater)
         }
-        .frame(maxHeight: .infinity)
-        .ignoresSafeArea(.container, edges: .top)
+        .modifier(SidebarSearch(enabled: section == .chats, text: $model.chatListQuery, focused: $searchFocused))
+        .toolbar { ToolbarItem(placement: .primaryAction) { headerButton } }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            MacSectionBar(model: model, section: $section)
+        }
     }
 
-    /// The round button beside the title: new chat, new call or new contact, by section.
+    /// The button in the sidebar toolbar: new chat, new call or new contact, by section.
     private var headerButton: some View {
         let spec = headerSpec
         return Button(action: spec.action) {
-            Image(systemName: spec.symbol)
-                .font(.title3)
-                .frame(width: 32, height: 32)
-                .contentShape(Rectangle())
+            Label(spec.label, systemImage: spec.symbol)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(AppColor.accent)
         .help(spec.label)
         .accessibilityLabel(spec.label)
         .accessibilityIdentifier(spec.id)
@@ -232,36 +217,6 @@ struct MacRootView: View {
         case .chats: ("square.and.pencil", "New chat", "mac.newchat", { showingNewChat = true })
         case .calls: ("phone.badge.plus", "New call", "mac.newcall", { showingNewCall = true })
         case .contacts: ("person.badge.plus", "New contact", "mac.newcontact", { showingAddContact = true })
-        }
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(AppColor.textSecondary).accessibilityHidden(true)
-            TextField("Search", text: $model.chatListQuery)
-                .textFieldStyle(.plain)
-                .focused($searchFocused)
-                .accessibilityIdentifier("mac.search")
-            if !model.chatListQuery.isEmpty {
-                Button { model.chatListQuery = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(AppColor.textSecondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 32)
-        .background(Capsule().fill(AppColor.surfaceRaised))
-        .padding(.horizontal, 16)
-        .padding(.bottom, 6)
-    }
-
-    private var title: LocalizedStringKey {
-        switch section {
-        case .chats: "Chats"
-        case .calls: "Calls"
-        case .contacts: "Contacts"
         }
     }
 
@@ -343,79 +298,47 @@ private struct MacEmptyDetail: View {
     }
 }
 
-/// The edge between the list column and the conversation (mockup 13): drag it to resize the list between 300 and
-/// 380 points, double-click it for the default width. VoiceOver adjusts it in steps of 20.
-struct MacColumnDivider: View {
-    static let range: ClosedRange<Double> = 300...380
-    static let defaultWidth: Double = 350
-    static func clamp(_ width: Double) -> Double { min(max(width, range.lowerBound), range.upperBound) }
+/// Search in the sidebar (Chats only). Cmd-F focuses it where the system allows (macOS 15 and later).
+private struct SidebarSearch: ViewModifier {
+    let enabled: Bool
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
 
-    @Binding var width: Double
-    @Environment(\.layoutDirection) private var layoutDirection
-    @State private var dragStart: Double?
-    @State private var hovering = false
-
-    var body: some View {
-        Divider()
-            .overlay {
-                Color.clear
-                    .frame(width: 8)
-                    .contentShape(Rectangle())
-                    .onHover { inside in
-                        guard inside != hovering else { return }
-                        hovering = inside
-                        if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-                    }
-                    .gesture(
-                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                            .onChanged { value in
-                                let start = dragStart ?? Self.clamp(width)
-                                dragStart = start
-                                // The list is on the leading side: in right-to-left layouts dragging left widens it.
-                                let delta = layoutDirection == .rightToLeft ? -value.translation.width : value.translation.width
-                                width = Self.clamp(start + delta)
-                            }
-                            .onEnded { _ in dragStart = nil }
-                    )
-                    .onTapGesture(count: 2) { width = Self.defaultWidth }
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled {
+            if #available(macOS 15.0, *) {
+                content.searchable(text: $text, placement: .sidebar, prompt: Text("Search")).searchFocused(focused)
+            } else {
+                content.searchable(text: $text, placement: .sidebar, prompt: Text("Search"))
             }
-            .onDisappear { if hovering { NSCursor.pop(); hovering = false } }
-            .accessibilityElement()
-            .accessibilityLabel("Chat list width")
-            .accessibilityValue(Text("\(Int(Self.clamp(width)))"))
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: width = Self.clamp(Self.clamp(width) + 20)
-                case .decrement: width = Self.clamp(Self.clamp(width) - 20)
-                @unknown default: break
-                }
-            }
-            .accessibilityIdentifier("mac.listColumn.divider")
+        } else {
+            content
+        }
     }
 }
 
-/// The slim icon rail: Chats, Calls, Contacts at the top; Settings and the profile photo at the bottom.
-private struct MacRail: View {
+/// The bottom of the sidebar: Chats, Calls, Contacts (selected one filled), then Settings and the profile photo.
+private struct MacSectionBar: View {
     let model: AppModel
     @Binding var section: MainSection
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(spacing: 6) {
-            railButton(.chats, symbol: "bubble.left.and.bubble.right", label: "Chats", id: "mac.sidebar.chats",
-                       unread: model.chats(in: .all).filter { !$0.muted }.reduce(0) { $0 + $1.unreadCount })
-            railButton(.calls, symbol: "phone", label: "Calls", id: "mac.sidebar.calls")
-            railButton(.contacts, symbol: "person.2", label: "Contacts", id: "mac.sidebar.contacts")
+        HStack(spacing: 4) {
+            sectionButton(.chats, symbol: "bubble.left.and.bubble.right", label: "Chats", id: "mac.sidebar.chats",
+                          unread: model.chats(in: .all).filter { !$0.muted }.reduce(0) { $0 + $1.unreadCount })
+            sectionButton(.calls, symbol: "phone", label: "Calls", id: "mac.sidebar.calls")
+            sectionButton(.contacts, symbol: "person.2", label: "Contacts", id: "mac.sidebar.contacts")
             Spacer(minLength: 0)
             #if DEBUG
-            // Test hook: an invisible strip above Settings that rings the sample incoming call.
-            Button { model.simulateIncomingCall() } label: { Color.clear.frame(width: 44, height: 10).contentShape(Rectangle()) }
+            // Test hook: an invisible strip that rings the sample incoming call.
+            Button { model.simulateIncomingCall() } label: { Color.clear.frame(width: 10, height: 32).contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Simulate incoming call")
                 .accessibilityIdentifier("mac.simulateIncoming")
             #endif
             SettingsLink {
-                railIcon("gearshape", selected: false)
+                barIcon("gearshape", selected: false)
             }
             .buttonStyle(.plain)
             .help("Settings")
@@ -423,8 +346,8 @@ private struct MacRail: View {
             .accessibilityIdentifier("mac.rail.settings")
             SettingsLink {
                 Avatar(name: model.myStoredName.isEmpty ? AppBrand.name : model.myStoredName,
-                       colorKey: model.chatStore.me.id, size: 32)
-                    .frame(width: 44, height: 44)
+                       colorKey: model.chatStore.me.id, size: 28)
+                    .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -432,17 +355,15 @@ private struct MacRail: View {
             .accessibilityLabel("Your profile")
             .accessibilityIdentifier("mac.rail.profile")
         }
-        .padding(.bottom, 12)
-        .padding(.top, 54)
-        .frame(width: 60)
-        .frame(maxHeight: .infinity)
-        .background(AppColor.surfaceRaised)
-        .ignoresSafeArea(.container, edges: .top)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 
-    private func railButton(_ target: MainSection, symbol: String, label: LocalizedStringKey, id: String, unread: Int = 0) -> some View {
+    private func sectionButton(_ target: MainSection, symbol: String, label: LocalizedStringKey, id: String, unread: Int = 0) -> some View {
         Button { section = target } label: {
-            railIcon(symbol, selected: section == target)
+            barIcon(symbol, selected: section == target)
         }
         .buttonStyle(.plain)
         .help(label)
@@ -460,7 +381,7 @@ private struct MacRail: View {
                     .frame(minWidth: 18, minHeight: 18)
                     .background(Capsule().fill(AppColor.accent))
                     .fixedSize()
-                    .offset(x: 2, y: -2)
+                    .offset(x: 6, y: -4)
                     .allowsHitTesting(false)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text("\(unread) unread"))
@@ -469,13 +390,13 @@ private struct MacRail: View {
         }
     }
 
-    private func railIcon(_ symbol: String, selected: Bool) -> some View {
+    private func barIcon(_ symbol: String, selected: Bool) -> some View {
         Image(systemName: symbol)
             .font(.title3)
             .foregroundStyle(selected ? AppColor.onAccentContainer : AppColor.textSecondary)
-            .frame(width: 44, height: 44)
-            .background(RoundedRectangle(cornerRadius: 12).fill(selected ? AppColor.accentContainer : Color.clear))
-            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .frame(width: 40, height: 32)
+            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? AppColor.accentContainer : Color.clear))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
     }
 }
 
