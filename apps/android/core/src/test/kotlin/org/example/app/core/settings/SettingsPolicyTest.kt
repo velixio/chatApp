@@ -53,5 +53,5 @@ class SettingsPolicyTest {
         )
     }
 
-    @Test fun brand() = assertEquals("[App]", AppBrand.NAME)
+    @Test fun brand() = assertEquals("Yapp", AppBrand.NAME)
 }

@@ -3,7 +3,7 @@ package org.example.app.contracts
 sealed interface NotificationOutcome {
     object Nothing : NotificationOutcome
 
-    /** Shows "[App]", "New message". */
+    /** Shows "Yapp", "New message". */
     object Generic : NotificationOutcome
     /** [expiresAtMs]: when the message disappears (epoch ms), so its notification does not outlive it; null when it stays. */
     class Message(val chatId: String, val senderName: String, val preview: String, val expiresAtMs: Long? = null) : NotificationOutcome

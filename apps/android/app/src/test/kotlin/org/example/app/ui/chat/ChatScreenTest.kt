@@ -197,7 +197,7 @@ class ChatScreenTest {
     @Test
     fun unsupportedMessageNamesTheApp() {
         launch(storeWith(listOf(msg("1", "riya", MessageContent.Unsupported))))
-        rule.onNodeWithText("Update [App] to see this message").assertIsDisplayed()
+        rule.onNodeWithText("Update Yapp to see this message").assertIsDisplayed()
     }
 
     @Test

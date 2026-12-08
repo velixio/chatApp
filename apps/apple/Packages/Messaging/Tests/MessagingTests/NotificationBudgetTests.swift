@@ -79,7 +79,7 @@ private final class Counter: @unchecked Sendable {
 
     @Test func fallbackIsGeneric() {
         let p = NotificationPresentation(outcome: .fallback, filtering: true, strings: strings)
-        #expect(p == .content(title: "[App]", body: "New message", threadID: nil, sound: true))
+        #expect(p == .content(title: "Yapp", body: "New message", threadID: nil, sound: true))
     }
 
     @Test func callPassesThrough() {

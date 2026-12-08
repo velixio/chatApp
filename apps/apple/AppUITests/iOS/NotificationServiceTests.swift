@@ -64,7 +64,7 @@ enum PushFixture {
         body += Data(repeating: 0, count: bucket - body.count)
 
         let push: [String: Any] = [
-            "aps": ["alert": ["title": "[App]", "body": "New message"], "mutable-content": 1],
+            "aps": ["alert": ["title": "Yapp", "body": "New message"], "mutable-content": 1],
             "d": body.base64EncodedString(),
         ]
         return String(decoding: try JSONSerialization.data(withJSONObject: push, options: [.sortedKeys]), as: UTF8.self)

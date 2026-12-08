@@ -53,7 +53,7 @@ public enum MessageContent: Hashable, Codable, Sendable {
     case poll(PollContent)
     /// The sender deleted it (Design: content table `delete`).
     case deleted
-    /// Unknown kind or newer format: "Update [App] to see this message".
+    /// Unknown kind or newer format: "Update Yapp to see this message".
     case unsupported
     /// A line in the chat, not a bubble (Design 19, 20).
     case system(SystemEvent)
@@ -244,7 +244,7 @@ public struct Message: Identifiable, Hashable, Codable, Sendable {
         case .call(.video(let duration)): "Video call · \(Self.minutes(duration)) min"
         case .poll(let content): "Poll: \(content.poll.question)"
         case .deleted: "This message was deleted"
-        case .unsupported: "Update [App] to see this message"
+        case .unsupported: "Update Yapp to see this message"
         case .system(let event): event.text
         }
     }

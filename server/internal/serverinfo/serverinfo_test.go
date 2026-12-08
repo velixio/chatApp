@@ -102,7 +102,7 @@ func TestInvitePage(t *testing.T) {
 	c := serve(t)
 	res := c.Do(nil, "GET", "/invite/ABCDE-FGHJK", nil)
 	if res.Status != 200 || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") ||
-		!strings.Contains(string(res.Body), "Open this invite in [App]") {
+		!strings.Contains(string(res.Body), "Open this invite in Yapp") {
 		t.Fatalf("%s %v", res, res.Header)
 	}
 	res = c.Do(nil, "GET", "/invite/%3Cscript%3Ex%3C%2Fscript%3E", nil)
@@ -182,7 +182,7 @@ func TestProfileAndContactLinkPages(t *testing.T) {
 	for _, path := range []string{"/u/ana", "/c/AAAAAAAAAAAAAAAAAAAAAA"} {
 		res := c.Do(nil, "GET", path, nil)
 		if res.Status != 200 || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") ||
-			!strings.Contains(string(res.Body), "[App]") {
+			!strings.Contains(string(res.Body), "Yapp") {
 			t.Fatalf("%s: %s %v", path, res, res.Header)
 		}
 		if res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("Referrer-Policy") != "no-referrer" ||

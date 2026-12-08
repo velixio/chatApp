@@ -40,7 +40,7 @@ struct HostApp: App {
             let (ciphertext, _) = try await sender.encrypt(Data("hello from MLS".utf8), in: group)
             let padded = pad(ciphertext)
             let push: [String: Any] = [
-                "aps": ["alert": ["title": "[App]", "body": "New message"], "mutable-content": 1],
+                "aps": ["alert": ["title": "Yapp", "body": "New message"], "mutable-content": 1],
                 "d": padded.base64EncodedString(),
                 "Simulator Target Bundle": "org.example.app.nseproto",
             ]

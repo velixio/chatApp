@@ -29,12 +29,12 @@ var downloadTmpl = template.Must(template.New("download").Parse(`<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Download [App]</title>
+<title>Download Yapp</title>
 <style>` + downloadCSS + `</style>
 </head>
 <body>
 <main>
-<h1>Download [App]</h1>
+<h1>Download Yapp</h1>
 <div class="p" id="ios">
 {{if .TestFlight}}<a class="b" href="{{.TestFlight}}">iPhone</a><small>Install with TestFlight</small>
 {{else}}<span class="b off">iPhone</span><small>Coming soon</small>

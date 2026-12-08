@@ -28,7 +28,7 @@ func newWebAuthn(cfg config.Config) (*webauthn.WebAuthn, error) {
 	timeout := webauthn.TimeoutConfig{Enforce: true, Timeout: challengeTTL, TimeoutUVD: challengeTTL}
 	return webauthn.New(&webauthn.Config{
 		RPID:                  cfg.Host,
-		RPDisplayName:         "[App]",
+		RPDisplayName:         "Yapp",
 		RPOrigins:             []string{"https://" + cfg.Host},
 		RPOpaqueOrigins:       opaque,
 		AttestationPreference: protocol.PreferNoAttestation,

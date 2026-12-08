@@ -104,7 +104,7 @@ func TestAlertRequest(t *testing.T) {
 	if r.header.Get("Apns-Expiration") != "" {
 		t.Error("alert must not set apns-expiration")
 	}
-	want := `{"aps":{"alert":{"title":"[App]","body":"New message"},"mutable-content":1,"sound":"default"},"d":"` +
+	want := `{"aps":{"alert":{"title":"Yapp","body":"New message"},"mutable-content":1,"sound":"default"},"d":"` +
 		base64.StdEncoding.EncodeToString([]byte{1, 2, 3, 250}) + `"}`
 	if r.body != want {
 		t.Fatalf("body %s\nwant %s", r.body, want)

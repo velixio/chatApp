@@ -154,7 +154,7 @@ private struct NSEPair {
     @Test func testStrangerShowsRequest() async throws {
         let pair = try await NSEPair(contact: false)
         let outcome = await pair.processor().process(pushData: try await pair.push(.text("hi", replyTo: nil)), deadline: NSEPair.deadline)
-        #expect(outcome == .show(title: "Message request", body: "Open [App] to see it", threadID: "acc-ana", messageID: "m1"))
+        #expect(outcome == .show(title: "Message request", body: "Open Yapp to see it", threadID: "acc-ana", messageID: "m1"))
     }
 
     @Test func testMutedStillShowsSoItCanBeSilent() async throws {

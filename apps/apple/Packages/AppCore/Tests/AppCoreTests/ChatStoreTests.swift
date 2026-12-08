@@ -159,7 +159,7 @@ func msg(_ c: MessageContent) -> Message {
 
 @MainActor @Test func previewsForNewContent() {
     #expect(msg(.deleted).previewText == "This message was deleted")
-    #expect(msg(.unsupported).previewText == "Update [App] to see this message")
+    #expect(msg(.unsupported).previewText == "Update Yapp to see this message")
     #expect(msg(.system(.deviceAdded(name: "Ana"))).previewText == "Ana added a new device")
     #expect(msg(.system(.deviceAdded(name: nil))).previewText == "You added a new device")
     #expect(msg(.system(.deviceRemoved(name: "Ana"))).previewText == "Ana removed a device")

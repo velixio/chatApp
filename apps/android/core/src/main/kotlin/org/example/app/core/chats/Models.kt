@@ -53,7 +53,7 @@ sealed interface MessageContent {
     data class Poll(val question: String, val options: List<PollOption>, val multi: Boolean, val tally: PollTally = PollTally.Empty) : MessageContent
     /** The sender deleted it. */
     data object Deleted : MessageContent
-    /** Unknown kind or newer format: "Update [App] to see this message". */
+    /** Unknown kind or newer format: "Update Yapp to see this message". */
     data object Unsupported : MessageContent
     /** A line in the chat, not a bubble. */
     data class System(val event: SystemEvent) : MessageContent

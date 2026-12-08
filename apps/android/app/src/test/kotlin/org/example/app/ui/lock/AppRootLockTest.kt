@@ -50,9 +50,9 @@ class AppRootLockTest {
     @Test fun lockedRootComposesOnlyTheCover() {
         show(lockOn = true)
         rule.onNodeWithText("Unlock").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Unlock [App]").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Unlock Yapp").assertIsDisplayed()
         // Every label on screen: the app name and the button, nothing from the chats, the tabs or the settings.
-        assertEquals(setOf("[App]", "Unlock", "Unlock [App]"), rule.allLabels().toSet())
+        assertEquals(setOf("Yapp", "Unlock", "Unlock Yapp"), rule.allLabels().toSet())
         assertEquals(0, rule.onAllNodesWithTextCount("Riya"))
     }
 

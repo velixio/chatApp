@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">[App]</string>
+    <string name="app_name" translatable="false">Yapp</string>
 
     <!-- Bottom tabs -->
     <string name="tab_contacts">Contacts</string>

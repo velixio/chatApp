@@ -45,7 +45,7 @@ class StringsRulesTest {
 
     @Test
     fun brandOnlyInAppName() {
-        val withBrand = entries().filter { (_, text) -> text.contains("[App]") }.map { it.first }.distinct()
+        val withBrand = entries().filter { (_, text) -> text.contains("Yapp") }.map { it.first }.distinct()
         assertEquals(listOf("app_name"), withBrand)
     }
 
