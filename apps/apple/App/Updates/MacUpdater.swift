@@ -14,8 +14,11 @@ import ServerKit
 //    Any other address from the server is ignored, so a hostile self-hosted server cannot send people elsewhere.
 // 3. When the server gives a checksum, the file must match it or it is deleted. With no checksum the download goes
 //    on; macOS still checks the app (Gatekeeper) because a sandboxed app's downloads are quarantined.
-// 4. Nothing installs by itself and nothing downloads until the person clicks. The app is sandboxed and cannot
-//    replace itself: it opens the disk image and the person drags the new app to Applications.
+// 4. Nothing downloads until the person clicks, and nothing installs until they click "Update and Relaunch". The app
+//    is sandboxed and cannot replace itself: it launches its embedded, unsandboxed helper (Updater/main.swift), which
+//    re-checks the file, the app's identity, version and signature and swaps the app (rules: AppCore.SelfUpdate).
+//    Where that is not possible (folder not writable, no checksum, any failure) the disk image is opened and the
+//    person drags the new app to Applications.
 // 5. A check never blocks launch, and its failures are silent unless the person asked for the check.
 
 /// Looks for a newer Mac version at most once a day and downloads it when asked.
@@ -28,6 +31,8 @@ final class MacUpdater {
         /// 0...1.
         case downloading(Double)
         case ready(URL)
+        /// The helper has been asked to replace the app; this app is about to quit.
+        case updating
         /// The download or its check failed; a click tries again.
         case failed
     }
@@ -40,6 +45,8 @@ final class MacUpdater {
     private(set) var isChecking = false
     /// The disk image was opened: the row explains the drag to Applications.
     private(set) var opened = false
+    /// The automatic update was not possible or failed: the disk image was opened for a manual install.
+    private(set) var autoFailed = false
     /// The offered version, for any state past `none`.
     private(set) var version: String?
 
@@ -114,13 +121,14 @@ final class MacUpdater {
     func install() {
         switch state {
         case .ready(let file):
-            open(file)
+            if canSelfUpdate { updateAndRelaunch() } else { autoFailed = true; open(file) }
         case .available, .failed:
             guard let offer, let url = URL(string: offer.url),
                   UpdateRules.isAllowedDownload(url, releasesPath: AppBrand.releasesPath, version: offer.version) else { return }
             state = .downloading(0)
             notice = nil
             opened = false
+            autoFailed = false
             task = Task { [weak self] in
                 do {
                     let file = try await Self.download(url, version: offer.version, sha256: offer.sha256) { fraction in
@@ -129,13 +137,17 @@ final class MacUpdater {
                             self.state = .downloading(fraction)
                         }
                     }
-                    self?.state = .ready(file)
-                    self?.open(file)
+                    guard let self else { return }
+                    self.state = .ready(file)
+                    if !self.canSelfUpdate {
+                        self.autoFailed = true
+                        self.open(file)
+                    }
                 } catch {
                     self?.state = .failed
                 }
             }
-        case .none, .downloading:
+        case .none, .downloading, .updating:
             break
         }
     }
@@ -143,6 +155,43 @@ final class MacUpdater {
     private func open(_ file: URL) {
         NSWorkspace.shared.open(file)
         opened = true
+    }
+
+    // MARK: - Update and Relaunch
+
+    private static var helperURL: URL {
+        Bundle.main.bundleURL.appendingPathComponent("Contents/Library/Updater/Updater.app", isDirectory: true)
+    }
+
+    /// The helper is there, the person can write to the folder holding the app, and the server gave a checksum.
+    var canSelfUpdate: Bool {
+        guard enabled, let offer, FileManager.default.fileExists(atPath: Self.helperURL.path) else { return false }
+        let folder = Bundle.main.bundleURL.deletingLastPathComponent().path
+        return SelfUpdate.route(folderWritable: FileManager.default.isWritableFile(atPath: folder),
+                                hasChecksum: !offer.sha256.isEmpty) == .inPlace
+    }
+
+    /// The "Update and Relaunch" click: starts the helper through LaunchServices (so it is not sandboxed), then quits.
+    func updateAndRelaunch() {
+        guard case .ready(let file) = state, let offer, canSelfUpdate else { return }
+        let args = SelfUpdate.Arguments(dmg: file.path, version: offer.version, sha256: offer.sha256,
+                                        appPath: Bundle.main.bundleURL.path, pid: ProcessInfo.processInfo.processIdentifier)
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.arguments = args.commandLine
+        configuration.activates = false
+        state = .updating
+        NSWorkspace.shared.openApplication(at: Self.helperURL, configuration: configuration) { [weak self] _, error in
+            Task { @MainActor in
+                guard let self else { return }
+                if error != nil {
+                    self.state = .ready(file)
+                    self.autoFailed = true
+                    self.open(file)
+                } else {
+                    NSApp.terminate(nil)
+                }
+            }
+        }
     }
 
     // MARK: - Files (all inside the app's own caches folder; no extra entitlement)

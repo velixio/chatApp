@@ -19,10 +19,45 @@ struct UpdateRow: View {
             .accessibilityLabel("Downloading update")
             .accessibilityValue(Text(fraction, format: .percent.precision(.fractionLength(0))))
             .accessibilityIdentifier("update.available")
+        case .updating:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Updating…")
+                    .font(.subheadline)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Updating…")
+            .accessibilityIdentifier("update.available")
+        case .ready where !updater.opened && updater.canSelfUpdate:
+            Button { updater.updateAndRelaunch() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .foregroundStyle(AppColor.accent)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Update and Relaunch")
+                            .font(.subheadline)
+                        if let version = updater.version {
+                            Text("Version \(version)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Install the new version and reopen the app")
+            .accessibilityLabel("Update and Relaunch")
+            .accessibilityHint("Installs the new version and reopens the app")
+            .accessibilityIdentifier("update.available")
         case .ready where updater.opened:
-            // The app is sandboxed and cannot replace itself, so the person finishes the install.
+            // The app could not replace itself here, so the person finishes the install.
             VStack(alignment: .leading, spacing: 4) {
-                Text("The new version is open. Drag \(AppBrand.name) to Applications to finish.")
+                Text(updater.autoFailed
+                     ? "Couldn't update automatically. Drag \(AppBrand.name) to Applications to finish."
+                     : "The new version is open. Drag \(AppBrand.name) to Applications to finish.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
