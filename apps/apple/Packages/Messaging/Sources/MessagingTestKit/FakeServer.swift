@@ -64,6 +64,11 @@ public actor FakeServer {
     private var messageFailures: [Int] = []   // statuses for the next message posts
     private var counter = 0
     private var hiddenInList: [String: String] = [:]
+    /// Devices the server treats as stale (not seen for 30 days). They are never "missing" and, in a conversation,
+    /// show up as `staleDevices`.
+    private var staleDeviceIDs: Set<String> = []
+    /// Test switch: when false the conversation and send replies leave the new fields out (an older server).
+    private var reportsDeviceLists = true
     private var deviceListFilter: (@Sendable ([String]) -> [String])?
     private let now: @Sendable () -> Date
 
@@ -153,6 +158,25 @@ public actor FakeServer {
     /// The filter gets the account's device IDs in order and returns the ones to list.
     public func setDeviceListFilter(_ filter: (@Sendable ([String]) -> [String])?) { deviceListFilter = filter }
 
+    /// Marks a device as not seen for 30 days (stale), or active again.
+    public func setStale(_ deviceID: String, _ stale: Bool = true) {
+        if stale { staleDeviceIDs.insert(deviceID) } else { staleDeviceIDs.remove(deviceID) }
+    }
+
+    /// An older server: no `missingDevices` / `staleDevices` in replies.
+    public func setReportsDeviceLists(_ on: Bool) { reportsDeviceLists = on }
+
+    /// Active devices of member accounts that are not in the conversation yet.
+    private func missingDevices(_ c: Conversation) -> [String] {
+        c.accounts.flatMap { accounts[$0]?.devices ?? [] }
+            .filter { !c.members.contains($0) && !staleDeviceIDs.contains($0) }.sorted()
+    }
+
+    /// Devices in the conversation that are stale or no longer registered.
+    private func staleDevices(_ c: Conversation) -> [String] {
+        c.members.filter { staleDeviceIDs.contains($0) || deviceAccount[$0] == nil }.sorted()
+    }
+
     /// Adds a device to `account`, creating the account (with `username`) on first use.
     public func registerDevice(account: String, username: String) -> String {
         if accounts[account] == nil { accounts[account] = Account(username: username, displayName: username.capitalized) }
@@ -160,6 +184,13 @@ public actor FakeServer {
         let deviceID = "dev-\(counter)"
         accounts[account]?.devices.append(deviceID)
         deviceAccount[deviceID] = account
+        // Every device in a conversation with this account hears that it has a new device.
+        for device in Set(conversations.values.filter { $0.accounts.contains(account) }.flatMap(\.members)) where device != deviceID {
+            let ids = conversations.values.filter { $0.accounts.contains(account) && $0.members.contains(device) }.map(\.id).sorted()
+            for continuation in subscribers[device, default: [:]].values {
+                continuation.yield(.devicesChanged(accountID: account, conversations: ids))
+            }
+        }
         return deviceID
     }
 
@@ -297,7 +328,7 @@ public actor FakeServer {
     }
 
     private struct Count: Encodable { let count: Int }
-    private struct Seq: Encodable { let seq: Int64 }
+    private struct Seq: Encodable { let seq: Int64; var missingDevices: [String]? }
     private struct EpochOut: Encodable { let epoch: UInt64 }
     private struct BlockList: Encodable { let accountIDs: [String] }
     private struct MemberOut: Encodable { let account: String; let role: String }
@@ -306,6 +337,8 @@ public actor FakeServer {
         var kind: String?
         var members: [MemberOut]?
         var membersVersion: Int64?
+        var missingDevices: [String]?
+        var staleDevices: [String]?
     }
     private struct ClaimEntry: Encodable { let deviceID: String; let keyPackage: Base64URLData }
     private struct ClaimOut: Encodable { let keyPackages: [ClaimEntry] }
@@ -402,9 +435,16 @@ public actor FakeServer {
     private func getConversation(_ me: Caller, _ id: String) -> (Data, HTTPURLResponse) {
         guard let c = conversations[id] else { return failure(404, "not_found") }
         // A group is readable by any device of a member account (a new device needs it to join).
-        if c.kind == "group" { return c.accounts.contains(me.account) ? ok(groupOut(c)) : failure(404, "not_found") }
+        if c.kind == "group" {
+            guard c.accounts.contains(me.account) else { return failure(404, "not_found") }
+            var out = groupOut(c)
+            if reportsDeviceLists { out.missingDevices = missingDevices(c); out.staleDevices = staleDevices(c) }
+            return ok(out)
+        }
         guard c.members.contains(me.device) else { return failure(404, "not_found") }
-        return ok(ConversationOut(conversationID: c.id, mode: c.mode, epoch: c.epoch))
+        var out = ConversationOut(conversationID: c.id, mode: c.mode, epoch: c.epoch)
+        if reportsDeviceLists { out.missingDevices = missingDevices(c); out.staleDevices = staleDevices(c) }
+        return ok(out)
     }
 
     private func postCommit(_ me: Caller, _ id: String, _ body: Data) -> (Data, HTTPURLResponse) {
@@ -424,7 +464,8 @@ public actor FakeServer {
             // Only my own devices, or devices of accounts that left the group and are still in the conversation.
             for device in removed {
                 guard c.members.contains(device), let account = deviceAccount[device],
-                      account == me.account || !c.accounts.contains(account) else { return failure(403, "forbidden") }
+                      account == me.account || !c.accounts.contains(account) || staleDeviceIDs.contains(device)
+                else { return failure(403, "forbidden") }
             }
         }
         let before = c.members
@@ -536,7 +577,7 @@ public actor FakeServer {
         guard let b: MessageBody = decode(body) else { return failure(400, "bad_request") }
         if !messageFailures.isEmpty { return failure(messageFailures.removeFirst(), "unavailable") }
         let key = "\(me.device)|\(id)|\(b.clientMsgID)"
-        if let seq = messageSeqs[key] { return ok(Seq(seq: seq)) }
+        if let seq = messageSeqs[key] { return ok(Seq(seq: seq, missingDevices: reportsDeviceLists ? missingDevices(c) : nil)) }
         guard b.epoch <= c.epoch else { return failure(400, "bad_request") }
         if c.mode == "e2ee", b.escrow != nil { return failure(400, "escrow_forbidden") }
         if c.mode == "server_readable", b.escrow == nil { return failure(400, "escrow_required") }
@@ -552,7 +593,7 @@ public actor FakeServer {
             guard let account = deviceAccount[device], (c.kind == "group" || !blocks[account, default: []].contains(me.account)) else { continue }
             deliver(to: device, kind: "message", conversation: id, seq: seq, epoch: Int64(b.epoch), from: me, payload: b.ciphertext.data)
         }
-        return ok(Seq(seq: seq))
+        return ok(Seq(seq: seq, missingDevices: reportsDeviceLists ? missingDevices(c) : nil))
     }
 
     private func deliver(to device: String, kind: String, conversation: String, seq: Int64?, epoch: Int64, from: Caller, payload: Data) {

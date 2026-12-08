@@ -38,6 +38,7 @@ private struct AnyJSON: Decodable {
 }
 
 private struct DeviceRevoked: Decodable { var deviceID: String }
+private struct DevicesChanged: Decodable { var accountID: String; var conversations: [String] }
 private struct CallRing: Decodable {
     var callID, fromAccountID, fromDeviceID: String
     var video: Bool
@@ -67,6 +68,8 @@ public func decodeFrame(_ text: String) -> IncomingFrame? {
         return body(InboxItem.self).map { .event(.inbox($0)) } ?? bad
     case "device.revoked":
         return body(DeviceRevoked.self).map { .event(.deviceRevoked($0.deviceID)) } ?? bad
+    case "devices.changed":
+        return body(DevicesChanged.self).map { .event(.devicesChanged(accountID: $0.accountID, conversations: $0.conversations)) } ?? bad
     case "call.ring":
         return body(CallRing.self).map {
             .event(.callRing(callID: $0.callID, fromAccountID: $0.fromAccountID,

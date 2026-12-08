@@ -17,6 +17,10 @@ final class LiveFrameTests: XCTestCase {
 
         XCTAssertEqual(decodeFrame(#"{"type":"device.revoked","data":{"deviceID":"d9"}}"#), .event(.deviceRevoked("d9")))
         XCTAssertEqual(
+            decodeFrame(#"{"type":"devices.changed","data":{"accountID":"a1","conversations":["c1","c2"]}}"#),
+            .event(.devicesChanged(accountID: "a1", conversations: ["c1", "c2"])))
+        XCTAssertEqual(decodeFrame(#"{"type":"devices.changed","data":{"accountID":"a1"}}"#), .malformed(type: "devices.changed"))
+        XCTAssertEqual(
             decodeFrame(#"{"type":"call.ring","data":{"callID":"c","fromAccountID":"a","fromDeviceID":"d","video":true,"payload":"\#(b64)"}}"#),
             .event(.callRing(callID: "c", fromAccountID: "a", fromDeviceID: "d", video: true, payload: p)))
         XCTAssertEqual(
@@ -71,5 +75,16 @@ final class LiveFrameTests: XCTestCase {
     func testBackoffLowerBoundIsZero() {
         var b = Backoff(random: { $0.lowerBound })
         XCTAssertEqual((0..<4).map { _ in b.next() }, [0, 0, 0, 0])
+    }
+
+    func testConversationDeviceListsDefaultToEmpty() throws {
+        let old = try ServerJSON.decoder().decode(NewConversation.self, from: Data(#"{"conversationID":"c","mode":"e2ee","epoch":1}"#.utf8))
+        XCTAssertEqual(old.missingDevices, [])
+        XCTAssertEqual(old.staleDevices, [])
+        let new = try ServerJSON.decoder().decode(
+            NewConversation.self,
+            from: Data(#"{"conversationID":"c","mode":"e2ee","epoch":1,"missingDevices":["d1"],"staleDevices":["d2"]}"#.utf8))
+        XCTAssertEqual(new.missingDevices, ["d1"])
+        XCTAssertEqual(new.staleDevices, ["d2"])
     }
 }

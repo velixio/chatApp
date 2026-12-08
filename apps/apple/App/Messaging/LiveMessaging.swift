@@ -31,6 +31,9 @@ struct LiveMessaging {
     /// Runs own-device reconcile on each live connect and once more 11 minutes later, and handles
     /// `device.revoked` events, one at a time.
     let reconciler: ReconcileScheduler
+    /// Adds a contact's new devices to the shared conversations and removes stale ones (`devices.changed`, a send
+    /// reply, app start, before a call).
+    let contactDevices: ContactDeviceReconciler
     let network: SharedValue<NetworkType>
     let autoDownload: SharedValue<AutoDownloadSettings>
     /// The Read receipts switch, read by the outbox and the chat store.
@@ -158,8 +161,12 @@ struct LiveMessaging {
         let syncHook = SyncHook()
         let conversations = ConversationManager(deps: deps, escrowKey: keys.closure, syncOnce: { try await syncHook.run() })
         let readReceiptsBox = SharedValue(readReceipts)
+        let contactDevices = ContactDeviceReconciler(deps: deps, conversations: conversations)
         let outbox = Outbox(
-            deps: deps, conversations: conversations, keys: keys, readReceiptsEnabled: { readReceiptsBox.value })
+            deps: deps, conversations: conversations, keys: keys, readReceiptsEnabled: { readReceiptsBox.value },
+            onMissingDevices: { serverID, devices in
+                Task { await contactDevices.sendReportedMissing(serverID: serverID, devices: devices) }
+            })
         let inbox = InboxProcessor(
             deps: deps, conversations: conversations, handler: IncomingHandler(me: deps.me, now: now, mediaDirectory: media), controls: outbox)
         syncHook.set { _ = try await inbox.syncOnce() }
@@ -179,7 +186,7 @@ struct LiveMessaging {
             deviceID: session.deviceID, reconcile: { try await sync.reconcileOwnDevices() })
         let ephemeralSender = EphemeralSenderBox()
         return LiveMessaging(
-            store: store, inbox: inbox, sync: sync, reconciler: reconciler,
+            store: store, inbox: inbox, sync: sync, reconciler: reconciler, contactDevices: contactDevices,
             network: networkBox, autoDownload: settingsBox, readReceipts: readReceiptsBox,
             ephemeral: EphemeralChannel(repo: repo, me: session.accountID, sender: ephemeralSender),
             ephemeralSender: ephemeralSender, repo: repo)

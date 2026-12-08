@@ -193,6 +193,20 @@ private func active(video: Bool = false) -> (CallSessionMachine, ManualClock) {
         #expect(!fx.contains { if case .recordHistory = $0 { true } else { false } })
     }
 
+    /// Two devices ring and both users answer almost together: the server keeps the first, and this device (which
+    /// already tapped Answer and made its offer) gets `answered_elsewhere`. It stops, closes media and leaves no
+    /// call-history row; the later, wrong-device answer changes nothing.
+    @Test func answeredHereThenAnotherDeviceWinsStopsTheCall() {
+        var (m, _, _) = ringing()
+        _ = m.handle(.localOffer(sdp(myFP)))
+        _ = m.handle(.answer(video: false))
+        let fx = m.handle(.server(.ended(callID: "c1", reason: "answered_elsewhere")))
+        #expect(m.state?.phase == .ended(.answeredElsewhere))
+        #expect(fx.contains(.closeMedia))
+        #expect(!fx.contains { if case .recordHistory = $0 { true } else { false } })
+        #expect(m.handle(.remote(answerPayload(), fromDeviceID: "dA")).isEmpty)
+    }
+
     @Test func declineByUser() {
         var (m, _, _) = ringing(video: true)
         let fx = m.handle(.decline)

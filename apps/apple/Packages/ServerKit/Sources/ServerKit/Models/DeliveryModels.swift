@@ -76,14 +76,22 @@ public struct NewConversation: Decodable, Equatable, Sendable {
     /// A group's member list (at most 100) and its version; empty and `nil` for a one-to-one conversation.
     public let members: [GroupMemberInfo]
     public let membersVersion: Int64?
+    /// Active devices of member accounts that are not in the conversation, and devices in it that are stale, revoked
+    /// or deleted. Empty when the server does not say (an older server).
+    public let missingDevices: [String]
+    public let staleDevices: [String]
 
     public init(conversationID: String, mode: String, epoch: UInt64, kind: String = "direct",
-                members: [GroupMemberInfo] = [], membersVersion: Int64? = nil) {
+                members: [GroupMemberInfo] = [], membersVersion: Int64? = nil,
+                missingDevices: [String] = [], staleDevices: [String] = []) {
         self.conversationID = conversationID; self.mode = mode; self.epoch = epoch
         self.kind = kind; self.members = members; self.membersVersion = membersVersion
+        self.missingDevices = missingDevices; self.staleDevices = staleDevices
     }
 
-    enum CodingKeys: String, CodingKey { case conversationID, mode, epoch, kind, members, membersVersion }
+    enum CodingKeys: String, CodingKey {
+        case conversationID, mode, epoch, kind, members, membersVersion, missingDevices, staleDevices
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -93,8 +101,18 @@ public struct NewConversation: Decodable, Equatable, Sendable {
         kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "direct"
         members = try c.decodeIfPresent([GroupMemberInfo].self, forKey: .members) ?? []
         membersVersion = try c.decodeIfPresent(Int64.self, forKey: .membersVersion)
+        missingDevices = try c.decodeIfPresent([String].self, forKey: .missingDevices) ?? []
+        staleDevices = try c.decodeIfPresent([String].self, forKey: .staleDevices) ?? []
         guard members.count <= 100 else {
             throw DecodingError.dataCorruptedError(forKey: .members, in: c, debugDescription: "more than 100 members")
         }
     }
+}
+
+/// The reply to a message post: the sequence number, and the devices the server could not deliver to because
+/// they are not in the conversation yet (the sender adds them).
+public struct PostedMessage: Equatable, Sendable {
+    public let seq: Int64
+    public let missingDevices: [String]
+    public init(seq: Int64, missingDevices: [String] = []) { self.seq = seq; self.missingDevices = missingDevices }
 }
