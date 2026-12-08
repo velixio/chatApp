@@ -182,7 +182,7 @@ final class CrashDiagnosticReceiver: NSObject, MXMetricManagerSubscriber, @unche
         for payload in payloads {
             for d in payload.crashDiagnostics ?? [] {
                 var reason: String?
-                if #available(iOS 17.0, macOS 14.0, *) { reason = d.objectiveCExceptionReason?.composedMessage }
+                if #available(iOS 17.0, macOS 14.0, *) { reason = d.exceptionReason?.composedMessage }
                 lines.append(CrashLogLine.make(CrashLogInput(
                     kind: .crash, at: payload.timeStampEnd, appVersion: d.applicationVersion,
                     appBuild: d.metaData.applicationBuildVersion, osVersion: d.metaData.osVersion,

@@ -234,7 +234,7 @@ enum Updater {
     private static func teamID(of app: URL) -> String? {
         guard let code = staticCode(app) else { return nil }
         var cfInfo: CFDictionary?
-        guard SecCodeCopySigningInformation(code, .signingInformation, &cfInfo) == errSecSuccess,
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: UInt32(kSecCSSigningInformation)), &cfInfo) == errSecSuccess,
               let info = cfInfo as? [String: Any] else { return nil }
         return info[kSecCodeInfoTeamIdentifier as String] as? String
     }
@@ -243,7 +243,7 @@ enum Updater {
         var req: SecRequirement?
         guard let code = staticCode(app), SecRequirementCreateWithString(text as CFString, [], &req) == errSecSuccess, let req
         else { throw SelfUpdate.Failure.signature }
-        let flags: SecCSFlags = [.checkAllArchitectures, .strictValidate, .checkNestedCode]
+        let flags = SecCSFlags(rawValue: UInt32(kSecCSCheckAllArchitectures) | UInt32(kSecCSStrictValidate) | UInt32(kSecCSCheckNestedCode))
         guard SecStaticCodeCheckValidityWithErrors(code, flags, req, nil) == errSecSuccess else { throw SelfUpdate.Failure.signature }
     }
 }

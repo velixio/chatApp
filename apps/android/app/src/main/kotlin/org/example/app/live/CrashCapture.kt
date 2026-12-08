@@ -20,7 +20,8 @@ import org.example.app.net.diagnostics.LogLine
 object CrashCapture {
     private const val DIR = "pending-crashes"
     private const val KEY_LAST_EXIT = "crashCaptureLastExitMs"
-    private const val APP_PACKAGE = "org.example.app"
+    /** The code namespace that marks our own frames (taken from this class, not the application id). */
+    private val APP_PACKAGE: String = CrashCapture::class.java.name.substringBeforeLast(".live.")
     private const val MAX_RECORDS = 5
     private const val DEDUPE_MS = 60_000L
 

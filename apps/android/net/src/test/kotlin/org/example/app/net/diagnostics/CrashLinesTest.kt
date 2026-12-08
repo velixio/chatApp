@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 class CrashLinesTest {
     private val frames = listOf(
         "java.util.ArrayList.get(ArrayList.java:437)",
-        "org.example.app.ui.ChatScreen.render(ChatScreen.kt:42)",
+        "com.sample.demo.ui.ChatScreen.render(ChatScreen.kt:42)",
         "android.os.Handler.dispatchMessage(Handler.java:106)",
     )
     private val record = CrashRecord(
@@ -30,15 +30,15 @@ class CrashLinesTest {
 
     @Test
     fun signatureUsesTopAppFrame() {
-        val l = CrashLines.fromRecord(record, "org.example.app")
+        val l = CrashLines.fromRecord(record, "com.sample.demo")
         assertEquals("crash", l.level)
         assertEquals("app.crash", l.cat)
         assertEquals(1_700_000_000_000L, l.atMs)
         assertEquals(
-            "java.lang.IndexOutOfBoundsException · org.example.app.ui.ChatScreen.render(ChatScreen.kt:42)",
+            "java.lang.IndexOutOfBoundsException · com.sample.demo.ui.ChatScreen.render(ChatScreen.kt:42)",
             l.msg.lines().first(),
         )
-        assertTrue("org.example.app.ui.ChatScreen.render" in l.msg)
+        assertTrue("com.sample.demo.ui.ChatScreen.render" in l.msg)
         assertTrue("java.io.IOException" in l.msg)
         assertTrue("main" in l.msg && "0.5.0 (50)" in l.msg)
     }
@@ -46,15 +46,15 @@ class CrashLinesTest {
     @Test
     fun signatureFallsBackToFirstFrameThenNothing() {
         val noApp = record.copy(frames = listOf("a.B.c(B.java:1)"))
-        assertEquals("java.lang.IndexOutOfBoundsException · a.B.c(B.java:1)", CrashLines.fromRecord(noApp, "org.example.app").msg.lines().first())
+        assertEquals("java.lang.IndexOutOfBoundsException · a.B.c(B.java:1)", CrashLines.fromRecord(noApp, "com.sample.demo").msg.lines().first())
         val none = record.copy(frames = emptyList())
-        assertEquals("java.lang.IndexOutOfBoundsException", CrashLines.fromRecord(none, "org.example.app").msg.lines().first())
+        assertEquals("java.lang.IndexOutOfBoundsException", CrashLines.fromRecord(none, "com.sample.demo").msg.lines().first())
     }
 
     @Test
     fun messageIsCappedAt30000() {
-        val big = record.copy(frames = List(5000) { "org.example.app.X.m$it(X.kt:$it)" })
-        assertEquals(CrashLines.MAX_MSG, CrashLines.fromRecord(big, "org.example.app").msg.length)
+        val big = record.copy(frames = List(5000) { "com.sample.demo.X.m$it(X.kt:$it)" })
+        assertEquals(CrashLines.MAX_MSG, CrashLines.fromRecord(big, "com.sample.demo").msg.length)
     }
 
     @Test
