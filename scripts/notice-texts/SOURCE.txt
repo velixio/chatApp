@@ -6,5 +6,5 @@ webrtc-m156.txt: LICENSE.md of release webrtc-android-m156.2 (libwebrtc.aar sha2
   of that file (&quot; &#x27; &lt; &gt;) are decoded. It holds the WebRTC BSD-3-Clause text, the patent
   notices and the third-party notices.
 opus-1.6.txt: the "opus" section of the same LICENSE.md (Opus 1.6 COPYING: BSD-3-Clause plus the patent notice).
-sqlcipher-community.txt: LICENSE.md of the upstream sqlcipher/sqlcipher repository (tag v4.10.0), the SQLCipher
+sqlcipher-community.txt: LICENSE.md of the upstream sqlcipher/sqlcipher repository (tag v4.20.0, the shipped version; identical to v4.10.0), the SQLCipher
   Community Edition license (BSD-style). The sqlcipher-android 4.20.0 aar and POM carry no license text.
