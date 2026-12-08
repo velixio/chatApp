@@ -29,11 +29,18 @@ enum Updater {
     nonisolated(unsafe) static var swapping = false
     static let lock = NSLock()
     nonisolated(unsafe) static var mountPoint: URL?
+    nonisolated(unsafe) static var stageDir: URL?
 
     static func main(_ raw: [String]) {
         // The installed app is the one holding this helper, never a path the caller names.
         guard let derived = SelfUpdate.installedApp(helperPath: Bundle.main.bundleURL.path) else {
             log.error("update: helper is not inside an app")
+            // Leave the person a way forward: the image the app downloaded, if it is where the app keeps it.
+            let helperID = Bundle.main.bundleIdentifier ?? ""
+            let appID = helperID.hasSuffix(".updater") ? String(helperID.dropLast(".updater".count)) + ".mac" : ""
+            if let a = try? SelfUpdate.Arguments.parse(raw), SelfUpdate.isAllowedImage(a.dmg, appID: appID, home: NSHomeDirectory()) {
+                NSWorkspace.shared.open(URL(fileURLWithPath: a.dmg))
+            }
             return
         }
         let installed = URL(fileURLWithPath: derived)
@@ -52,6 +59,7 @@ enum Updater {
             if swapping { lock.unlock(); return }
             log.error("update: overall timeout")
             if let m = mountPoint { detach(m) }
+            if let d = stageDir { try? FileManager.default.removeItem(at: d) }
             relaunch(installed)
             exit(1)
         }
@@ -126,7 +134,8 @@ enum Updater {
         let token = String(UUID().uuidString.prefix(8))
         let parent = installed.deletingLastPathComponent()
         let stage = parent.appendingPathComponent(SelfUpdate.stagingName(token: token), isDirectory: true)
-        defer { try? fm.removeItem(at: stage) }
+        stageDir = stage
+        defer { try? fm.removeItem(at: stage); stageDir = nil }
         let staged = stage.appendingPathComponent(installed.lastPathComponent)
         do {
             try fm.createDirectory(at: stage, withIntermediateDirectories: false)
@@ -176,14 +185,19 @@ enum Updater {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = arguments
+        let start = Date()
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         do { try p.run() } catch { return -1 }
-        let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
+        let pid = p.processIdentifier
+        let killer = DispatchWorkItem { kill(pid, SIGTERM) }
         DispatchQueue.global().asyncAfter(deadline: .now() + limit, execute: killer)
         p.waitUntilExit()
+        let timedOut = killer.isCancelled == false && Date() >= start.addingTimeInterval(limit)
         killer.cancel()
+        // A tool that had to be killed may have left the image mounted.
+        if timedOut, path.hasSuffix("hdiutil"), let m = mountPoint { _ = exec(path, ["detach", "-force", m.path], limit: 30) }
         return p.terminationStatus
     }
 
@@ -195,9 +209,11 @@ enum Updater {
     private static func tellWhereTheAppIs(_ backup: URL) {
         DispatchQueue.main.sync {
             NSApplication.shared.setActivationPolicy(.accessory)
+            NSApp.activate(ignoringOtherApps: true)
             let alert = NSAlert()
             alert.messageText = String(localized: "Couldn't finish the update.")
-            alert.informativeText = String(localized: "The app is at \(backup.path). Move it back to Applications.")
+            let folder = backup.deletingLastPathComponent().path
+            alert.informativeText = String(localized: "The app is at \(backup.path). Move it back to \(folder) and rename it.")
             alert.runModal()
         }
     }

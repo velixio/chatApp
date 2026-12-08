@@ -52,6 +52,17 @@ struct UpdateRow: View {
             .accessibilityLabel("Update and Relaunch")
             .accessibilityHint("Installs the new version and reopens the app")
             .accessibilityIdentifier("update.available")
+        case .ready where updater.isTranslocated && !updater.opened:
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Move \(AppBrand.name) to Applications to update automatically.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Open the update") { updater.install() }
+                    .buttonStyle(.link)
+                    .font(.subheadline)
+            }
+            .accessibilityIdentifier("update.available")
         case .ready where updater.opened:
             // The app could not replace itself here, so the person finishes the install.
             VStack(alignment: .leading, spacing: 4) {

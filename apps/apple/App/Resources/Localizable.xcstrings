@@ -5725,6 +5725,28 @@
         }
       }
     },
+    "Move %@ to Applications to update automatically." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move %@ to Applications to update automatically."
+          }
+        }
+      }
+    },
+    "Open the update" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the update"
+          }
+        }
+      }
+    },
     "Update available" : {
       "extractionState" : "manual",
       "localizations" : {

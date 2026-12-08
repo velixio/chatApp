@@ -107,6 +107,10 @@ public enum SelfUpdate {
             && !path.split(separator: "/").contains("..")
     }
 
+    /// macOS runs an app opened from a downloaded folder from a read-only copy ("App Translocation"): the real
+    /// location is unknown, so it must not update itself.
+    public static func isTranslocated(path: String) -> Bool { path.contains("/AppTranslocation/") }
+
     public static func backupName(for appName: String, token: String) -> String { "\(appName).old-\(token)" }
     public static func stagingName(token: String) -> String { ".update-\(token)" }
 }

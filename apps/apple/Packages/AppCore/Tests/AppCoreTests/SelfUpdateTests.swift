@@ -79,4 +79,9 @@ final class SelfUpdateTests: XCTestCase {
         XCTAssertEqual(SelfUpdate.steps.first, .verifyImage)
         XCTAssertEqual(SelfUpdate.steps.last, .relaunch)
     }
+
+    func testTranslocation() {
+        XCTAssertTrue(SelfUpdate.isTranslocated(path: "/private/var/folders/ab/T/AppTranslocation/UUID/d/Yapp.app"))
+        XCTAssertFalse(SelfUpdate.isTranslocated(path: "/Applications/Yapp.app"))
+    }
 }
