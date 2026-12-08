@@ -3,6 +3,9 @@ package org.example.app.calls.android.media
 import org.example.app.calls.policy.AudioProfile
 import org.example.app.calls.policy.IceState
 import org.example.app.calls.policy.MediaStats
+import org.example.app.calls.policy.VideoLadder
+import org.example.app.calls.policy.VideoTier
+import org.example.app.contracts.DataMode
 
 /** Transport totals for one call, from the WebRTC `transport` stats. */
 data class TransportStats(
@@ -175,6 +178,9 @@ object MediaLogic {
         val audio = modes.firstOrNull { it.maxAverageBitrate >= audioBitrate } ?: modes.last()
         return audio.wireBudget + maxOf(0, videoBitrate)
     }
+
+    /** The video part of the estimator ceiling; see [VideoLadder.bweVideoCeiling]. */
+    fun bweVideoCeiling(tier: VideoTier?, ceiling: DataMode): Int = VideoLadder.bweVideoCeiling(tier, ceiling)
 }
 
 /**

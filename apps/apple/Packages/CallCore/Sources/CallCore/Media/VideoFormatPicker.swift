@@ -2,7 +2,9 @@ import Foundation
 
 public struct VideoSize: Sendable, Equatable, Hashable {
     public var width: Int, height: Int
-    public init(width: Int, height: Int) { self.width = width; self.height = height }
+    /// The highest frame rate the camera format supports; `Int.max` when unknown.
+    public var maxFps: Int
+    public init(width: Int, height: Int, maxFps: Int = .max) { self.width = width; self.height = height; self.maxFps = maxFps }
 }
 
 /// Chooses a camera format for a video tier.
@@ -13,8 +15,12 @@ public enum VideoFormatPicker {
         guard !sizes.isEmpty else { return nil }
         let l = VideoLadder.spec(tier)
         func area(_ s: VideoSize) -> Int { s.width * s.height }
-        let larger = sizes.indices.filter { sizes[$0].width >= l.width && sizes[$0].height >= l.height }
+        // Formats that cannot run at the tier's frame rate come last: a tier is not silently captured at a lower rate
+        // while another format delivers it.
+        let fast = sizes.indices.filter { sizes[$0].maxFps >= l.fps }
+        let pool = fast.isEmpty ? Array(sizes.indices) : fast
+        let larger = pool.filter { sizes[$0].width >= l.width && sizes[$0].height >= l.height }
         if let best = larger.min(by: { area(sizes[$0]) < area(sizes[$1]) }) { return best }
-        return sizes.indices.max { area(sizes[$0]) < area(sizes[$1]) }
+        return pool.max { area(sizes[$0]) < area(sizes[$1]) }
     }
 }

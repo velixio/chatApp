@@ -57,14 +57,15 @@ final class StatsTests: XCTestCase {
     }
 
     func testTierNeverExceedsCeiling() {
-        XCTAssertEqual(MediaLogic.clampTier(.p360, ceiling: .balanced), .p270)
-        XCTAssertEqual(MediaLogic.clampTier(.p360, ceiling: .ultraLow), .p180)
+        XCTAssertEqual(MediaLogic.clampTier(.p720, ceiling: .balanced), .p360)
+        XCTAssertEqual(MediaLogic.clampTier(.p720, ceiling: .ultraLow), .p180)
         XCTAssertEqual(MediaLogic.clampTier(.p270, ceiling: .high), .p270)
+        XCTAssertEqual(MediaLogic.clampTier(.p720, ceiling: .high), .p720)
     }
 
     func testEffectiveTierAtSetVideoBoundary() {
         XCTAssertNil(MediaLogic.effectiveTier(nil, ceiling: .high))
-        XCTAssertEqual(MediaLogic.effectiveTier(.p360, ceiling: .balanced), .p270)
+        XCTAssertEqual(MediaLogic.effectiveTier(.p720, ceiling: .balanced), .p360)
         XCTAssertEqual(MediaLogic.effectiveTier(.p360, ceiling: .dataSaver), .p180)
     }
 
@@ -78,5 +79,16 @@ final class StatsTests: XCTestCase {
         // Nothing large enough: the largest available.
         XCTAssertEqual(VideoFormatPicker.index(in: [VideoSize(width: 192, height: 144)], for: .p270), 0)
         XCTAssertNil(VideoFormatPicker.index(in: [], for: .p270))
+    }
+
+    func testTopTiersGetAFormatThatDeliversTheirSizeAndRate() {
+        // A 720p format that tops out at 24 fps must lose to one that runs 30 fps: otherwise 720p30 is not delivered.
+        let sizes = [VideoSize(width: 640, height: 480, maxFps: 30), VideoSize(width: 1280, height: 720, maxFps: 24),
+                     VideoSize(width: 1280, height: 720, maxFps: 60), VideoSize(width: 1920, height: 1080, maxFps: 30)]
+        XCTAssertEqual(VideoFormatPicker.index(in: sizes, for: .p720), 2)
+        XCTAssertEqual(VideoFormatPicker.index(in: sizes, for: .p540), 2)   // smallest at least 960x540 at 30 fps
+        // No format reaches the rate: the size rule alone decides.
+        let slow = [VideoSize(width: 640, height: 480, maxFps: 15), VideoSize(width: 1280, height: 720, maxFps: 24)]
+        XCTAssertEqual(VideoFormatPicker.index(in: slow, for: .p720), 1)
     }
 }

@@ -11,7 +11,7 @@ public struct IceServer: Sendable, Equatable {
 }
 public enum IceState: Sendable, Equatable { case new, checking, connected, completed, disconnected, failed, closed }
 public enum VideoTier: Int, Sendable, Comparable, CaseIterable {
-    case p180, p270, p360
+    case p180, p270, p360, p540, p720, p1080
     public static func < (a: VideoTier, b: VideoTier) -> Bool { a.rawValue < b.rawValue }
 }
 

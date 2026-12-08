@@ -28,6 +28,18 @@ public struct QualityAdaptor: Sendable {
     public static let maxHoldOffFactor = 4
     /// Samples after a step-up (10 s) in which a low estimate alone does not step down: WebRTC ramps up gradually.
     public static let stepUpGraceSamples = 5
+    /// Samples with an estimate (10 s) after the call or its video starts in which a low estimate alone does not step
+    /// down: WebRTC's first estimates are low and ramp up. Loss still steps down.
+    public static let startupGraceSamples = 5
+
+    /// The most a call starts video at, and the most a mid-call video-on starts at: WebRTC's first estimates are low, so
+    /// the start is modest and the estimate climbs (a jump up is allowed during the startup grace).
+    public static let callStartTier = VideoTier.p540
+    public static let videoOnStartTier = VideoTier.p360
+
+    static func startTier(ceiling: DataMode, cap: VideoTier) -> VideoTier? {
+        VideoLadder.allowed(ceiling: ceiling).map { min($0, cap) }
+    }
 
     private struct Level: Equatable { var mode: DataMode; var tier: VideoTier? }
 
@@ -40,11 +52,14 @@ public struct QualityAdaptor: Sendable {
     private var samplesSinceStepUp: Int?   // set from a step-up until its grace period ends
     private var failedStepUps = 0
     private var holdOff = 0
+    private var peakTier: VideoTier?       // the highest tier this call has shown; the banner compares against it
+    private var startupSamples: Int?     // counts samples with an estimate from the call or video start
 
     public init(ceiling: DataMode, videoWanted: Bool) {
         self.ceiling = ceiling
         self.videoWanted = videoWanted
-        self.current = Level(mode: ceiling, tier: videoWanted ? VideoLadder.allowed(ceiling: ceiling) : nil)
+        self.current = Level(mode: ceiling, tier: videoWanted ? Self.startTier(ceiling: ceiling, cap: Self.callStartTier) : nil)
+        if current.tier != nil { startupSamples = 0 }
     }
 
     public mutating func setCeiling(_ c: DataMode) {
@@ -62,6 +77,7 @@ public struct QualityAdaptor: Sendable {
         let turnedOn = on && !videoWanted
         videoWanted = on
         clamp()
+        if turnedOn { startupSamples = 0; peakTier = nil }
         // Jump straight to the best level the last known bandwidth supports instead of waiting for good samples.
         if turnedOn, let avail = lastAvail {
             let ladder = levels()
@@ -70,11 +86,12 @@ public struct QualityAdaptor: Sendable {
                 current = target
             }
         }
-        // Audio only at the ceiling mode means the estimate is capped at the audio budget, not low: it can never show
-        // room for video. Start at the lowest tier, which raises the cap; the grace period gives the estimate time to
-        // climb, and loss or a still-low estimate afterwards steps down again. A degraded mode (real loss) stays audio.
-        if turnedOn, current.tier == nil, current.mode == ceiling, VideoLadder.allowed(ceiling: ceiling) != nil {
-            current = Level(mode: ceiling, tier: .p180)
+        // A user turning video on is never refused for a low estimate: while the call was audio only, the estimate sat at
+        // the audio budget (it could never show room for video), and a degraded audio mode would keep video off too.
+        // Start at the lowest tier at the ceiling mode, which raises the cap; the startup grace gives the estimate time
+        // to climb, and loss or a still-low estimate after it steps down again.
+        if turnedOn, current.tier == nil, VideoLadder.allowed(ceiling: ceiling) != nil {
+            current = Level(mode: ceiling, tier: Self.startTier(ceiling: ceiling, cap: Self.videoOnStartTier))
             samplesSinceStepUp = 0
         }
         goodRun = 0
@@ -104,7 +121,14 @@ public struct QualityAdaptor: Sendable {
             samplesSinceStepUp = n + 1
             graceEnded = n + 1 >= Self.stepUpGraceSamples
         }
-        let inGrace = samplesSinceStepUp != nil && !graceEnded
+        let inStartup = startupSamples != nil
+        // Samples 1...startupGraceSamples are in the startup grace.
+        var startupEnded = true
+        if let n = startupSamples {
+            startupEnded = false
+            startupSamples = n + 1 >= Self.startupGraceSamples ? nil : n + 1
+        }
+        let inGrace = (samplesSinceStepUp != nil && !graceEnded) || !startupEnded
         let lowEstimate = avail < Double(need(ladder[idx])) * Self.stepDownMargin
             || (current.tier != nil && avail < Self.audioOnlyBelow)
         let bandwidthBad = lowEstimate && !inGrace
@@ -130,7 +154,14 @@ public struct QualityAdaptor: Sendable {
             let good = s.inboundLossFraction < Self.lossUpMax
                 && (saturated || (avail >= Double(need(next)) * Self.stepUpMargin
                                   && (next.tier == nil || avail >= Self.audioOnlyBelow)))
-            if holdOff > 0 {
+            if inStartup, holdOff == 0, !lossTrigger,
+               let jump = ladder[..<idx].first(where: { l in
+                   avail >= Double(need(l)) * Self.stepUpMargin && (l.tier == nil || avail >= Self.audioOnlyBelow)
+               }) {
+                // During the startup grace the estimate is ramping: go straight to the best tier it already supports.
+                current = jump
+                goodRun = 0
+            } else if holdOff > 0 {
                 holdOff -= 1
                 goodRun = 0
             } else {
@@ -193,14 +224,17 @@ public struct QualityAdaptor: Sendable {
         } ?? ladder[ladder.count - 1]
     }
 
-    private func output(avail: Double) -> AdaptorOutput {
+    private mutating func output(avail: Double) -> AdaptorOutput {
         var bitrate: Int?
         var banner: CallBanner?
         if let tier = current.tier {
+            peakTier = max(peakTier ?? tier, tier)
             let spec = VideoLadder.spec(tier)
             let budget = avail - Double(AudioProfile.for(current.mode).wireBudget)
             bitrate = Int(min(max(budget, Double(spec.minBps)), Double(spec.maxBps)))
-            if tier < (VideoLadder.allowed(ceiling: ceiling) ?? tier) { banner = .videoLowered }
+            // "Video lowered" is relative to what this call has reached (its start tier at first), not to the ceiling:
+            // starting modestly is not a weak network.
+            if tier < min(peakTier ?? tier, VideoLadder.allowed(ceiling: ceiling) ?? tier) { banner = .videoLowered }
         } else if videoWanted {
             banner = .audioOnly
         }

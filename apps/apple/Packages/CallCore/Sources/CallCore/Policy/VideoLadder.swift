@@ -7,7 +7,10 @@ public enum VideoLadder {
 
     public static func spec(_ tier: VideoTier) -> Spec {
         switch tier {
-        case .p360: Spec(width: 640, height: 360, fps: 20, minBps: 250_000, maxBps: 300_000)
+        case .p1080: Spec(width: 1920, height: 1080, fps: 30, minBps: 2_500_000, maxBps: 4_500_000)
+        case .p720: Spec(width: 1280, height: 720, fps: 30, minBps: 1_200_000, maxBps: 2_500_000)
+        case .p540: Spec(width: 960, height: 540, fps: 30, minBps: 700_000, maxBps: 1_200_000)
+        case .p360: Spec(width: 640, height: 360, fps: 20, minBps: 250_000, maxBps: 600_000)
         case .p270: Spec(width: 480, height: 270, fps: 15, minBps: 140_000, maxBps: 200_000)
         case .p180: Spec(width: 320, height: 180, fps: 15, minBps: 40_000, maxBps: 100_000)
         }
@@ -16,8 +19,8 @@ public enum VideoLadder {
     /// The highest tier the ceiling allows. `p180` is used at `ultraLow` and `dataSaver`, only if the user turned video on.
     public static func allowed(ceiling: DataMode) -> VideoTier? {
         switch ceiling {
-        case .high: .p360
-        case .balanced: .p270
+        case .high: .p1080
+        case .balanced: .p360
         case .dataSaver, .ultraLow: .p180
         }
     }

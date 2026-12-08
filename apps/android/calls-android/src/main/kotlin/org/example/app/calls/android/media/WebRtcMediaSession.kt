@@ -382,7 +382,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             sender.setParameters(params)
             if (capturing != effective) startCapture(effective)
             track.setEnabled(true)
-            bweVideoBitrate = spec.maxBps
+            bweVideoBitrate = MediaLogic.bweVideoCeiling(effective, ceiling)
         }
         applyBweCeiling()
     }

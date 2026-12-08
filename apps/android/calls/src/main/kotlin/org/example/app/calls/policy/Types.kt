@@ -17,7 +17,7 @@ enum class IceTransportPolicy { All, Relay }
 enum class IceState { New, Checking, Connected, Completed, Disconnected, Failed, Closed }
 
 /** The order is the Swift raw-value order (p180 lowest), so `<` and `coerceAtMost` work. */
-enum class VideoTier { P180, P270, P360 }
+enum class VideoTier { P180, P270, P360, P540, P720, P1080 }
 
 enum class CallQuality { Good, Weak }
 
