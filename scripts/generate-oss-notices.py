@@ -7,8 +7,7 @@ Sources:
   dependencies only. Each crate keeps its own license file text (copyright lines) when it ships one,
   next to the canonical text of its license.
 - Vendored components: LICENSE files in this repository (RNNoise).
-- WebRTC and Opus: pinned entries from tools/webrtc/VERSION, marked pending until
-  the first WebRTC release provides the license file.
+- WebRTC, Opus and SQLCipher: license texts copied into scripts/notice-texts/ (see SOURCE.txt there).
 
 - Android (with --android-output): the same crates and vendored components plus the Gradle
   runtime dependencies listed in --gradle-deps (written by `./gradlew :app:exportRuntimeDependencies`).
@@ -44,8 +43,7 @@ ANDROID_SDK_TERMS = "https://developer.android.com/studio/terms.html"
 # Apache-2.0); the owner counts it as Apache-2.0.
 LICENSE_OVERRIDES = {("net.java.dev.jna", "jna"): "Apache-2.0"}
 COPYLEFT = re.compile(r"(^|[^A-Za-z])(A|L)?GPL", re.IGNORECASE)
-PENDING_TEXT = ("The full license text is added with the first release of this component. "
-                "It is licensed under {license}.")
+NOTICE_DIR = REPO_ROOT / "scripts/notice-texts"
 
 
 def normal_packages(metadata):
@@ -143,12 +141,13 @@ def vendored_entries(root):
         return {"name": name, "version": version, "license": "BSD-3-Clause", "authors": authors,
                 "repository": None, "own_texts": [own], "pending": pending}
 
-    pending = PENDING_TEXT.format(license="BSD-3-Clause")
+    webrtc = (NOTICE_DIR / "webrtc-m156.txt").read_text(encoding="utf-8").strip()
+    opus = (NOTICE_DIR / "opus-1.6.txt").read_text(encoding="utf-8").strip()
     return [
         entry("RNNoise", commit.group(1)[:7] if commit else "unknown",
               (rnnoise_dir / "COPYING").read_text().strip(), False, "Xiph.Org Foundation, Mozilla, Amazon, Jean-Marc Valin"),
-        entry("WebRTC", f"m{version['WEBRTC_MILESTONE']}", pending, True, "The WebRTC project authors"),
-        entry("Opus", version["OPUS_VERSION"], pending, True, "Xiph.Org Foundation and contributors"),
+        entry("WebRTC", f"m{version['WEBRTC_MILESTONE']}", webrtc, False, "The WebRTC project authors"),
+        entry("Opus", version["OPUS_VERSION"], opus, False, "Xiph.Org Foundation and contributors"),
     ]
 
 
@@ -211,7 +210,7 @@ def gradle_entry(cache, group, name, version):
     if expression == "LicenseRef-Android-SDK":
         own = [f"Provided under the Android Software Development Kit License: {ANDROID_SDK_TERMS}"]
     elif expression == "LicenseRef-SQLCipher-Community":
-        own, pending = [PENDING_TEXT.format(license="the SQLCipher Community Edition license")], True
+        own = [(NOTICE_DIR / "sqlcipher-community.txt").read_text(encoding="utf-8").strip()]
     return {"name": f"{group}:{name}", "version": version, "license": expression, "authors": "",
             "repository": url, "own_texts": own, "pending": pending}
 

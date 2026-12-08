@@ -54,4 +54,4 @@ Checked by `scripts/generate-oss-notices.py --check-android` against the Gradle 
 | com.google.firebase:firebase-iid-interop | LicenseRef-Android-SDK | owner, 2026-10-28, Android design dependency table (transitive of firebase-messaging; closed source) |
 | com.google.firebase:firebase-measurement-connector | LicenseRef-Android-SDK | owner, 2026-10-28, Android design dependency table (transitive of firebase-messaging; closed source) |
 | com.google.android.libraries.identity.googleid:googleid | LicenseRef-Android-SDK | owner, 2026-10-28, Android design dependency table (transitive of credentials-play-services-auth; closed source) |
-| net.zetetic:sqlcipher-android | LicenseRef-SQLCipher-Community | pending (license text not in the artifact or its POM; owner to supply it) |
+| net.zetetic:sqlcipher-android | LicenseRef-SQLCipher-Community | owner 2026-12-08 (license text copied from the upstream SQLCipher repository) |
