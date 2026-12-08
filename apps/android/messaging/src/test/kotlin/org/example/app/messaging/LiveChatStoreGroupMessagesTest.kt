@@ -113,6 +113,7 @@ class LiveChatStoreGroupMessagesTest {
         w.device("bob1").receipts.read(chatId, listOf("m-1"))
         w.device("bob1").outbox.flush()
         ana.processor.sync()
+        s.settle() // a members hint in that sync starts a group read in the store's own scope; it must finish before the next step
         val got = s.messageReceipts("m-1")
         assertEquals(listOf("acc-bob", "acc-cat"), got.map { it.accountId })
         val bob = got.first { it.accountId == "acc-bob" }
