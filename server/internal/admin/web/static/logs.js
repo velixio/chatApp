@@ -5,7 +5,9 @@ const count = document.getElementById("count");
 const form = document.getElementById("logs-form");
 const search = document.getElementById("q");
 const deviceSelect = document.getElementById("device");
-const id = new URLSearchParams(window.location.search).get("id");
+const pageParams = new URLSearchParams(window.location.search);
+const id = pageParams.get("id");
+const since = pageParams.get("since"); // set by the errors page: lines from this time on
 
 function render(logs) {
   clear(list);
@@ -31,6 +33,7 @@ async function load() {
   const params = new URLSearchParams({ limit: "1000" });
   if (search.value.trim()) params.set("q", search.value.trim());
   if (deviceSelect.value) params.set("device", deviceSelect.value);
+  if (since) params.set("since", since);
   try {
     render((await api("GET", "/admin/api/accounts/" + encodeURIComponent(id) + "/logs?" + params)).logs);
   } catch (err) {
@@ -61,5 +64,7 @@ if (!id) {
 } else {
   document.getElementById("back").href = "account.html?id=" + encodeURIComponent(id);
   await loadDevices();
+  const dev = pageParams.get("device");
+  if (dev && [...deviceSelect.options].some((o) => o.value === dev)) deviceSelect.value = dev;
   await load();
 }

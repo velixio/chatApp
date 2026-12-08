@@ -19,8 +19,8 @@ const (
 
 // errorWhere picks the lines the errors page shows: every crash line, and
 // error or fault lines from the app's own categories ("app."). System noise
-// such as com.apple.* is left out. $1 is the platform ('' for all), $2 the
-// app version ('' for all) and $3 the start of the period.
+// such as com.apple.* is left out. $1 is the platform (” for all), $2 the
+// app version (” for all) and $3 the start of the period.
 const errorWhere = `at >= $3
 	and (level = 'crash' or (level in ('error', 'fault') and cat like 'app.%'))
 	and ($1 = '' or platform = $1)

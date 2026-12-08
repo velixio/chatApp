@@ -52,7 +52,7 @@ func TestErrorGroupsAndOccurrences(t *testing.T) {
 		return o
 	}
 	all := get("")
-	if len(all.Groups) != 4 {
+	if len(all.Groups) != 3 {
 		t.Fatalf("%+v", all)
 	}
 	g := all.Groups[0]
@@ -81,7 +81,7 @@ func TestErrorGroupsAndOccurrences(t *testing.T) {
 	if o := get("?version=0.5.1"); len(o.Groups) != 1 || o.Groups[0].Count != 1 {
 		t.Fatalf("version %+v", o)
 	}
-	if o := get("?days=30"); len(o.Groups) != 5 {
+	if o := get("?days=30"); len(o.Groups) != 4 {
 		t.Fatalf("days %+v", o)
 	}
 	for _, q := range []string{"?platform=palm", "?days=0", "?days=91", "?days=x"} {

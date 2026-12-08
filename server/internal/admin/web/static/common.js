@@ -489,6 +489,7 @@ const NAV = [
   ["accounts", "accounts.html", "Accounts", "accounts"],
   ["invites", "invites.html", "Invites", "invites"],
   ["reports", "reports.html", "Reports", "reports"],
+  ["errors", "errors.html", "Errors", "alert"],
   ["admins", "admins.html", "Admins", "admins"],
   ["audit", "audit.html", "Audit log", "audit"],
   ["server", "server.html", "Server", "server"],
