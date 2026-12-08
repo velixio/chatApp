@@ -298,7 +298,7 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         let (pc, sender, track, open): (RTCPeerConnection?, RTCRtpSender?, RTCAudioTrack?, Bool) =
             lock.withLock { (self.pc, audioSender, audioTrack, audioOpen) }
         sender?.track = open ? track : nil
-        // Belt and braces: an inactive encoding stops the send stream even if a track gets attached by other means.
+        // A nil track only mutes the send stream (it still sends encoded silence); an inactive encoding stops it.
         if let sender {
             let params = sender.parameters
             if params.encodings.contains(where: { $0.isActive != open }) {
