@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Calls - Server admin</title>
+<link rel="icon" href="static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="static/admin.css">
+</head>
+<body data-page="calls" data-title="Calls">
+<a class="skip-link" href="#main">Skip to content</a>
+<main id="main">
+<div id="notice"></div>
+<form id="filter-form" class="toolbar">
+<div class="field">
+<label for="platform">Platform</label>
+<select id="platform" name="platform">
+<option value="">All</option>
+<option value="iphone">iPhone</option>
+<option value="mac">Mac</option>
+<option value="android">Android</option>
+</select>
+</div>
+<div class="field">
+<label for="version">Version</label>
+<select id="version" name="version"><option value="">All versions</option></select>
+</div>
+<div class="field">
+<label for="days">Summary period</label>
+<select id="days" name="days">
+<option value="1">Last day</option>
+<option value="7" selected>Last 7 days</option>
+<option value="30">Last 30 days</option>
+<option value="90">Last 90 days</option>
+</select>
+</div>
+<div class="field">
+<label for="outcome">Result</label>
+<select id="outcome" name="outcome">
+<option value="">All</option>
+<option value="connected">Connected</option>
+<option value="failed">Failed</option>
+<option value="missed">Missed</option>
+<option value="declined">Declined</option>
+<option value="cancelled">Cancelled</option>
+<option value="busy">Busy</option>
+</select>
+</div>
+<div class="field">
+<label for="path">Route</label>
+<select id="path" name="path">
+<option value="">All</option>
+<option value="direct">Direct</option>
+<option value="relay">Through our server</option>
+</select>
+</div>
+<div class="field">
+<label for="video">Video</label>
+<select id="video" name="video">
+<option value="">All</option>
+<option value="true">With video</option>
+<option value="false">Voice only</option>
+</select>
+</div>
+<div class="field">
+<label for="device">Device</label>
+<input id="device" name="device" type="text" placeholder="Device id" autocomplete="off" spellcheck="false">
+</div>
+</form>
+<h2>Summary</h2>
+<div id="summary" aria-busy="true"><div class="state" role="status"><span class="spinner" aria-hidden="true"></span><p>Loading…</p></div></div>
+<h2>Calls</h2>
+<div id="call-list" aria-busy="true"></div>
+<p class="list-foot"><span id="count" class="muted"></span> <button type="button" id="more" class="button" hidden>Show more</button></p>
+</main>
+<noscript>This page needs JavaScript.</noscript>
+<script type="module" src="static/common.js"></script>
+<script type="module" src="static/calls.js"></script>
+</body>
+</html>
