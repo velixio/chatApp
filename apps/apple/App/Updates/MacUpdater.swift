@@ -163,10 +163,13 @@ final class MacUpdater {
         Bundle.main.bundleURL.appendingPathComponent("Contents/Library/Updater/Updater.app", isDirectory: true)
     }
 
+    /// Running from a read-only translocated copy: the app cannot tell where it is installed.
+    var isTranslocated: Bool { SelfUpdate.isTranslocated(path: Bundle.main.bundleURL.path) }
+
     /// The helper is there and the server gave a checksum. Whether the app's folder is writable is the helper's call
     /// (the sandbox hides it from this app); when it is not, the helper opens the disk image.
     var canSelfUpdate: Bool {
-        guard enabled, let offer, FileManager.default.fileExists(atPath: Self.helperURL.path) else { return false }
+        guard enabled, let offer, !isTranslocated, FileManager.default.fileExists(atPath: Self.helperURL.path) else { return false }
         return SelfUpdate.route(folderWritable: true, hasChecksum: !offer.sha256.isEmpty) == .inPlace
     }
 
