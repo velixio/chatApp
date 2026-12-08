@@ -302,6 +302,8 @@ class LiveChatStore(
     private val pendingAgain = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
 
+    /** Declared before `init`: the start-up photo sync launched there uses it at once on another thread. */
+    private val serverPhotoLock = kotlinx.coroutines.sync.Mutex()
     init {
         receipts.attach(inbox, PendingReceipts(repo))
         reload()
@@ -593,7 +595,6 @@ class LiveChatStore(
         syncServerPhoto()
     }
 
-    private val serverPhotoLock = kotlinx.coroutines.sync.Mutex()
 
     /**
      * Keeps the server's unencrypted copy of the small profile photo (`PUT/DELETE /v1/me/photo`, shown to the server
