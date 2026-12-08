@@ -36,7 +36,7 @@ sealed class SyncException(message: String) : Exception(message) {
 
 /** What `IncomingHandler.apply` did with one processed item. */
 sealed interface AppliedResult {
-    /** A new message row (also one shown as "Update [App] to see this message"). */
+    /** A new message row (also one shown as "Update Yapp to see this message"). */
     data class Stored(val message: MessageRecord) : AppliedResult
     /** A call signal. Never stored; [sender] is the MLS sender `"<accountId>/<deviceId>"`. */
     data class CallSignal(val payload: CallSignalPayload, val sender: String) : AppliedResult

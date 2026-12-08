@@ -33,7 +33,7 @@ class ManifestRulesTest {
     @Test
     fun layoutSupportsRtlAndAppNameIsPlaceholder() {
         assertTrue(context.applicationInfo.flags and ApplicationInfo.FLAG_SUPPORTS_RTL != 0)
-        assertEquals("[App]", context.getString(R.string.app_name))
+        assertEquals("Yapp", context.getString(R.string.app_name))
     }
 
     @Test

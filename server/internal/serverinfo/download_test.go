@@ -22,7 +22,7 @@ func TestDownloadPage(t *testing.T) {
 		t.Errorf("cache-control %q", res.Header.Get("Cache-Control"))
 	}
 	body := string(res.Body)
-	for _, want := range []string{"Download [App]", "iPhone", "Android", "Mac", "Windows", "Linux", `href="` + defaultReleases + `"`, ".dmg", ".apk", "Coming soon"} {
+	for _, want := range []string{"Download Yapp", "iPhone", "Android", "Mac", "Windows", "Linux", `href="` + defaultReleases + `"`, ".dmg", ".apk", "Coming soon"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}

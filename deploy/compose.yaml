@@ -1,4 +1,4 @@
-# [App] server. Copy .env.example to .env and edit it, then: docker compose up -d
+# Yapp server. Copy .env.example to .env and edit it, then: docker compose up -d
 # TLS is terminated by a reverse proxy in front of 127.0.0.1:8080 (see the admin guide).
 services:
   postgres:

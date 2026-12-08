@@ -126,7 +126,7 @@ var invitePage = template.Must(template.New("invite").Parse(`<!doctype html>
 <title>Invite</title>
 </head>
 <body>
-<h1>Open this invite in [App]</h1>
+<h1>Open this invite in Yapp</h1>
 <p>Invite code: <code>{{.}}</code></p>
 </body>
 </html>
@@ -144,8 +144,8 @@ func (m *Module) invite(w http.ResponseWriter, r *http.Request) error {
 // and do not echo the path, so the page is the same for a name or token that
 // exists and one that does not.
 var (
-	profilePage     = pageHTML("Add contact", "Open this contact in [App]")
-	contactLinkPage = pageHTML("Contact link", "Open this contact link in [App]")
+	profilePage     = pageHTML("Add contact", "Open this contact in Yapp")
+	contactLinkPage = pageHTML("Contact link", "Open this contact link in Yapp")
 )
 
 func pageHTML(title, heading string) []byte {

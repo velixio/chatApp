@@ -190,7 +190,7 @@ class AccountStepsTest {
         rule.onNodeWithText("Or your own server's address.", substring = true).assertDoesNotExist()
         rule.onNodeWithText("No invite?").assertExists().performClick()
         rule.onNodeWithText("Invite only").assertExists()
-        rule.onNodeWithText("Ask someone on [App] to invite you.").assertExists()
+        rule.onNodeWithText("Ask someone on Yapp to invite you.").assertExists()
         rule.onNodeWithText("OK").performClick()
     }
 

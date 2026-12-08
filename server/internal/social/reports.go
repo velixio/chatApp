@@ -72,7 +72,7 @@ func (m *Module) postReport(w http.ResponseWriter, r *http.Request) error {
 		}
 		// The report is stored; a mail failure must not fail the request.
 		// Log nothing from the error: it can carry addresses (section 8).
-		if err := m.d.Mail.Send(r.Context(), to, "[App] report: "+req.Reason, b.String()); err != nil {
+		if err := m.d.Mail.Send(r.Context(), to, "Yapp report: "+req.Reason, b.String()); err != nil {
 			m.d.Log.Error("report mail failed")
 		}
 	}

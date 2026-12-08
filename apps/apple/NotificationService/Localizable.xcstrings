@@ -12,13 +12,13 @@
         }
       }
     },
-    "Open [App] to see it": {
+    "Open Yapp to see it": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open [App] to see it"
+            "value": "Open Yapp to see it"
           }
         }
       }
@@ -111,24 +111,24 @@
         }
       }
     },
-    "Update [App] to see this message": {
+    "Update Yapp to see this message": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Update [App] to see this message"
+            "value": "Update Yapp to see this message"
           }
         }
       }
     },
-    "[App]": {
+    "Yapp": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "[App]"
+            "value": "Yapp"
           }
         }
       }

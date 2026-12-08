@@ -28,7 +28,7 @@ class WelcomeScreenTest {
     fun showsTheNameTheLineAndTheButtons() {
         var started = 0; var have = 0; var other = 0
         rule.setContent { AppTheme { WelcomeScreen(true, false, null, { started++ }, { have++ }, { other++ }) } }
-        rule.onNodeWithText("[App]").assertExists()
+        rule.onNodeWithText("Yapp").assertExists()
         rule.onNodeWithText("Private chats. Clear calls.").assertExists()
         rule.onNodeWithText("Get started").performClick()
         rule.onNodeWithText("I have an account").performClick()

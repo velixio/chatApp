@@ -25,4 +25,4 @@ Decisions in these documents were made by the project owner. Do not change them 
 - **UI:** Apple system components only; SF Symbols; system text styles; VoiceOver labels on every control; leading/trailing layout; all strings in the String Catalog.
 - **No encryption labels** in the chat list, chat, or call screens; only the chat info page shows the encryption type.
 - **Plain words** in the UI: never show "codec", "kbps", "relay", "MLS", or "E2EE".
-- **Brand:** the app name is the placeholder `[App]` (`AppBrand.name`) until the owner chooses one.
+- **Brand:** the app name is Yapp (`AppBrand.name`), chosen by the owner 2026-12-08, may change.

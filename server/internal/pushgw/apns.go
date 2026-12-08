@@ -169,7 +169,7 @@ func (c *apnsClient) Send(ctx context.Context, h pushproto.Handle, _ string, dat
 		hdr.Set("apns-topic", h.Bundle+".voip")
 	case "alert":
 		var b alertBody
-		b.APS.Alert.Title, b.APS.Alert.Body = "[App]", "New message"
+		b.APS.Alert.Title, b.APS.Alert.Body = "Yapp", "New message"
 		b.APS.MutableContent, b.APS.Sound, b.D = 1, "default", d
 		body, _ = json.Marshal(b)
 		hdr.Set("apns-push-type", "alert")

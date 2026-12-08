@@ -70,10 +70,10 @@ func TestSignupStartSendsCode(t *testing.T) {
 		t.Fatal("no signupID")
 	}
 	got := e.f.Mail.Last()
-	if got.To != "ana@example.org" || got.Subject != "Your [App] code" {
+	if got.To != "ana@example.org" || got.Subject != "Your Yapp code" {
 		t.Fatalf("mail %+v", got)
 	}
-	want := "Your [App] code is " + code + ". It expires in 10 minutes. If you didn't ask for it, ignore this email."
+	want := "Your Yapp code is " + code + ". It expires in 10 minutes. If you didn't ask for it, ignore this email."
 	if got.Body != want {
 		t.Fatalf("body %q", got.Body)
 	}

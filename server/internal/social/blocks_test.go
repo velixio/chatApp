@@ -80,7 +80,7 @@ func TestReport(t *testing.T) {
 		t.Fatalf("rows = %d", n)
 	}
 	m := f.Mail.Last()
-	if m.To != "abuse@chat.test" || m.Subject != "[App] report: abuse" ||
+	if m.To != "abuse@chat.test" || m.Subject != "Yapp report: abuse" ||
 		!strings.Contains(m.Body, "message-0") || !strings.Contains(m.Body, "message-1") || !strings.Contains(m.Body, bob.AccountID) {
 		t.Fatalf("mail %+v", m)
 	}

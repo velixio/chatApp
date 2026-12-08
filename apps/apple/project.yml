@@ -64,6 +64,7 @@ targets:
       path: Generated/AppiOS-Info.plist
       properties:
         ITSAppUsesNonExemptEncryption: false
+        CFBundleDisplayName: Yapp
         DefaultServerHost: $(DEFAULT_SERVER_HOST)
         PasskeyDomains: $(PASSKEY_DOMAINS)
         PushGatewayURL: $(PUSH_GATEWAY_URL)
@@ -87,7 +88,7 @@ targets:
         INFOPLIST_KEY_NSMicrophoneUsageDescription: So people can hear you on calls and in voice messages.
         INFOPLIST_KEY_NSCameraUsageDescription: Take photos and videos to send, scan invite and device-linking QR codes, and make video calls.
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Save photos and videos from your chats to your library when you choose to.
-        INFOPLIST_KEY_NSFaceIDUsageDescription: 'Unlock [App]'
+        INFOPLIST_KEY_NSFaceIDUsageDescription: 'Unlock Yapp'
         # iPhone: portrait and both landscapes. iPad: every orientation.
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
@@ -119,6 +120,7 @@ targets:
     info:
       path: Generated/AppMac-Info.plist
       properties:
+        CFBundleDisplayName: Yapp
         DefaultServerHost: $(DEFAULT_SERVER_HOST)
         PasskeyDomains: $(PASSKEY_DOMAINS)
         PushGatewayURL: $(PUSH_GATEWAY_URL)

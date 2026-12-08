@@ -9,7 +9,7 @@ public enum NotificationOutcome: Equatable, Sendable {
     case show(title: String, body: String, threadID: String, messageID: String? = nil)
     /// Only honored when `NSE_FILTERING` is on; otherwise the extension shows `fallback`.
     case drop
-    /// The generic "[App]" / "New message".
+    /// The generic "Yapp" / "New message".
     case fallback
     /// Plan 8's CALL branch decides what to show.
     case incomingCall(CallSignalPayload, from: Contact)
@@ -74,7 +74,7 @@ public struct NotificationStrings: Sendable, Equatable {
     public var groupBodyFormat: String      // "%1$@: %2$@": the sender's name, then the text
     public var unknownMember: String        // a group member with no known name
 
-    public init(brand: String = "[App]") {
+    public init(brand: String = "Yapp") {
         requestTitle = "Message request"
         requestBody = "Open \(brand) to see it"
         reactedFormat = "Reacted %@"

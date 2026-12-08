@@ -28,6 +28,6 @@ const (
 )
 
 func codeEmail(code string) (subject, body string) {
-	return "Your [App] code",
-		"Your [App] code is " + code + ". It expires in 10 minutes. If you didn't ask for it, ignore this email."
+	return "Your Yapp code",
+		"Your Yapp code is " + code + ". It expires in 10 minutes. If you didn't ask for it, ignore this email."
 }

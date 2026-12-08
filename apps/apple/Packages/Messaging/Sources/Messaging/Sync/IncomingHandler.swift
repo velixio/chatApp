@@ -6,7 +6,7 @@ import ServerKit
 
 /// What `IncomingHandler.apply` did with one processed item.
 public enum AppliedResult: Sendable, Equatable {
-    /// A new message row (also a message shown as "Update [App] to see this message").
+    /// A new message row (also a message shown as "Update Yapp to see this message").
     case stored(MessageRecord)
     /// A call signal. It is never stored; `sender` is the MLS sender `"<accountID>/<deviceID>"`.
     case callSignal(CallSignalPayload, sender: String)

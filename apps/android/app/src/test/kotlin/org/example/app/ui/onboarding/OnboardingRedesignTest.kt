@@ -252,7 +252,7 @@ class OnboardingTwoPaneTest {
         val vm = OnboardingViewModel(SampleAccountService(), saved = SavedStateHandle(), debounceMs = 0)
         rule.setContent { AppTheme { OnboardingHost(vm, onFinished = {}) } }
         rule.onNodeWithText("Get started").assertIsDisplayed()
-        rule.onNodeWithText("[App]").assertIsDisplayed()
+        rule.onNodeWithText("Yapp").assertIsDisplayed()
         vm.getStarted(); vm.submitInvite(SampleAccountService.SAMPLE_INVITE_CODE); rule.waitForIdle()
         rule.onNodeWithText("What's your name?").assertIsDisplayed()
     }

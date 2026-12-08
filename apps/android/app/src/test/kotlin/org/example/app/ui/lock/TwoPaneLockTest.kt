@@ -38,7 +38,7 @@ class TwoPaneLockTest {
 
     @Test fun theCoverIsAloneOnAWideWindow() {
         show()
-        assertEquals(setOf("[App]", "Unlock", "Unlock [App]"), rule.allLabels().toSet())
+        assertEquals(setOf("Yapp", "Unlock", "Unlock Yapp"), rule.allLabels().toSet())
         assertEquals(0, count("Select a chat"))
     }
 
