@@ -42,10 +42,29 @@ final class SelfUpdateTests: XCTestCase {
     }
 
     func testRequirement() {
-        XCTAssertEqual(SelfUpdate.requirement(teamID: "ABCDE12345"),
-                       "anchor apple generic and certificate leaf[subject.OU] = \"ABCDE12345\"")
-        XCTAssertNil(SelfUpdate.requirement(teamID: "AB\" or true"))
-        XCTAssertNil(SelfUpdate.requirement(teamID: ""))
+        let r = SelfUpdate.requirement(teamID: "ABCDE12345", bundleID: "com.x.mac")
+        XCTAssertEqual(r, "anchor apple generic and identifier \"com.x.mac\" and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"ABCDE12345\"")
+        XCTAssertNil(SelfUpdate.requirement(teamID: "AB\" or true", bundleID: "com.x.mac"))
+        XCTAssertNil(SelfUpdate.requirement(teamID: "", bundleID: "com.x.mac"))
+        XCTAssertNil(SelfUpdate.requirement(teamID: "ABCDE12345", bundleID: "com.x\" or true"))
+        XCTAssertNil(SelfUpdate.requirement(teamID: "ABCDE12345", bundleID: ""))
+    }
+
+    func testInstalledAppFromHelperPath() {
+        XCTAssertEqual(SelfUpdate.installedApp(helperPath: "/Applications/Yapp.app/Contents/Library/Updater/Updater.app"), "/Applications/Yapp.app")
+        XCTAssertNil(SelfUpdate.installedApp(helperPath: "/tmp/Updater.app"))
+        XCTAssertNil(SelfUpdate.installedApp(helperPath: "/Applications/Yapp/Contents/Library/Updater/Updater.app"))
+        XCTAssertNil(SelfUpdate.installedApp(helperPath: "/A/Y.app/Contents/Helpers/Updater/Updater.app"))
+    }
+
+    func testImageLocation() {
+        let home = "/Users/p"
+        let ok = "/Users/p/Library/Containers/com.x.mac/Data/Library/Caches/Updates/update-0.5.0.dmg"
+        XCTAssertTrue(SelfUpdate.isAllowedImage(ok, appID: "com.x.mac", home: home))
+        XCTAssertFalse(SelfUpdate.isAllowedImage(ok.replacingOccurrences(of: ".dmg", with: ".app"), appID: "com.x.mac", home: home))
+        XCTAssertFalse(SelfUpdate.isAllowedImage("/Users/p/Downloads/a.dmg", appID: "com.x.mac", home: home))
+        XCTAssertFalse(SelfUpdate.isAllowedImage(ok, appID: "com.other", home: home))
+        XCTAssertFalse(SelfUpdate.isAllowedImage("/Users/p/Library/Containers/com.x.mac/Data/Library/Caches/../../../../x.dmg", appID: "com.x.mac", home: home))
     }
 
     func testFallbackDecision() {

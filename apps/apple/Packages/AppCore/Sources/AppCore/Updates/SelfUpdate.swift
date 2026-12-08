@@ -12,10 +12,10 @@ public enum SelfUpdate {
 
     /// The helper's steps, in order.
     public enum Step: String, Equatable, Sendable {
-        case verifyImage, mount, inspect, verifySignature, stage, detach, waitForExit, swap, relaunch
+        case verifyImage, mount, inspect, verifySignature, waitForExit, stage, detach, swap, relaunch
     }
 
-    public static let steps: [Step] = [.verifyImage, .mount, .inspect, .verifySignature, .stage, .detach, .waitForExit, .swap, .relaunch]
+    public static let steps: [Step] = [.verifyImage, .mount, .inspect, .verifySignature, .waitForExit, .stage, .detach, .swap, .relaunch]
 
     public enum Route: Equatable { case inPlace, openImage }
 
@@ -82,11 +82,29 @@ public enum SelfUpdate {
         return v
     }
 
-    /// The code requirement the new app must meet: Apple-issued chain and the installed app's own team.
-    /// `nil` when the team id is not ten letters or digits.
-    public static func requirement(teamID: String) -> String? {
-        guard teamID.count == 10, teamID.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
-        return "anchor apple generic and certificate leaf[subject.OU] = \"\(teamID)\""
+    /// The code requirement the new app must meet: Developer ID chain (intermediate and leaf markers), the installed
+    /// app's own bundle id and team. `nil` when either is malformed.
+    public static func requirement(teamID: String, bundleID: String) -> String? {
+        guard teamID.count == 10, teamID.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              !bundleID.isEmpty, bundleID.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") })
+        else { return nil }
+        return "anchor apple generic and identifier \"\(bundleID)\" and certificate 1[field.1.2.840.113635.100.6.2.6]"
+            + " and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"\(teamID)\""
+    }
+
+    /// The app that holds the helper: `<app>/Contents/Library/Updater/Updater.app` gives `<app>`. Anything else is `nil`.
+    public static func installedApp(helperPath: String) -> String? {
+        let parts = helperPath.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard parts.count >= 5, parts.suffix(4) == ["Contents", "Library", "Updater", "Updater.app"],
+              let app = parts.dropLast(4).last, app.hasSuffix(".app") else { return nil }
+        return "/" + parts.dropLast(4).joined(separator: "/")
+    }
+
+    /// The only disk image the helper may open for the person: a `.dmg` inside the app's own container caches.
+    public static func isAllowedImage(_ path: String, appID: String, home: String) -> Bool {
+        let prefix = home + "/Library/Containers/" + appID + "/Data/Library/Caches/"
+        return !appID.isEmpty && path.hasSuffix(".dmg") && path.hasPrefix(prefix)
+            && !path.split(separator: "/").contains("..")
     }
 
     public static func backupName(for appName: String, token: String) -> String { "\(appName).old-\(token)" }

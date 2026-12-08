@@ -163,12 +163,11 @@ final class MacUpdater {
         Bundle.main.bundleURL.appendingPathComponent("Contents/Library/Updater/Updater.app", isDirectory: true)
     }
 
-    /// The helper is there, the person can write to the folder holding the app, and the server gave a checksum.
+    /// The helper is there and the server gave a checksum. Whether the app's folder is writable is the helper's call
+    /// (the sandbox hides it from this app); when it is not, the helper opens the disk image.
     var canSelfUpdate: Bool {
         guard enabled, let offer, FileManager.default.fileExists(atPath: Self.helperURL.path) else { return false }
-        let folder = Bundle.main.bundleURL.deletingLastPathComponent().path
-        return SelfUpdate.route(folderWritable: FileManager.default.isWritableFile(atPath: folder),
-                                hasChecksum: !offer.sha256.isEmpty) == .inPlace
+        return SelfUpdate.route(folderWritable: true, hasChecksum: !offer.sha256.isEmpty) == .inPlace
     }
 
     /// The "Update and Relaunch" click: starts the helper through LaunchServices (so it is not sandboxed), then quits.
