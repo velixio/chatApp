@@ -239,7 +239,7 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         // the same state `VideoController.setVideo(nil, ...)` leaves it in, and the capturer is not started.
         // The camera source, track and capturer may already exist: `setVideo` and `addLocalRenderer` create them before
         // the peer connection does, so the camera and the local picture start at the tap and not after the TURN fetch.
-        let (_, vTrack, controller) = ensureLocalVideo()
+        guard let (_, vTrack, controller) = ensureLocalVideo() else { throw MediaSessionError.notConfigured }
         let vSender = pc.add(vTrack, streamIds: ["call"])
         vSender?.track = nil   // the line stays sendrecv; no frames until setVideo turns the camera on
         startRemoteVideoMonitor()
@@ -255,11 +255,19 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
     /// The call's camera pieces, made once and without a peer connection: the video source and track (disabled, detached
     /// from any sender), the capturer (none on a preview connection, which shares the call's) and the controller.
     /// Local renderers registered so far attach to the track here, and a probe reports the first local frame.
-    private func ensureLocalVideo() -> (RTCVideoSource, RTCVideoTrack, VideoController) {
-        if let existing: (RTCVideoSource, RTCVideoTrack, VideoController) = lock.withLock({
-            guard let s = videoSource, let t = videoTrack, let c = videoController else { return nil }
-            return (s, t, c)
-        }) { return existing }
+    private func ensureLocalVideo() -> (RTCVideoSource, RTCVideoTrack, VideoController)? {
+        // Nil once closed: a late `setVideo` or `configure` must not make a camera that `close` already let go of.
+        enum Early { case closed, ready((RTCVideoSource, RTCVideoTrack, VideoController)), none }
+        let early: Early = lock.withLock {
+            if closed { return .closed }
+            guard let s = videoSource, let t = videoTrack, let c = videoController else { return .none }
+            return .ready((s, t, c))
+        }
+        switch early {
+        case .closed: return nil
+        case .ready(let existing): return existing
+        case .none: break
+        }
         let factory = MediaFactory.shared()
         let source = sharedSource ?? factory.videoSource()
         let track = factory.videoTrack(with: source, trackId: "video0")
@@ -268,12 +276,14 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         let cap: RTCCameraVideoCapturer? = sharedSource == nil ? RTCCameraVideoCapturer(delegate: source) : nil
         let controller = VideoController(source: source, track: track, sender: nil, capturer: cap, following: following)
         let probe = FirstFrameProbe { [weak self] in self?.firstLocalFrameHandler?() }
-        let (winner, waiting): ((RTCVideoSource, RTCVideoTrack, VideoController), [any RTCVideoRenderer]) = lock.withLock {
+        let (won, waiting): ((RTCVideoSource, RTCVideoTrack, VideoController)?, [any RTCVideoRenderer]) = lock.withLock {
+            if closed { return (nil, []) }
             if let s = videoSource, let t = videoTrack, let c = videoController { return ((s, t, c), []) }
             videoSource = source; videoTrack = track; capturer = cap; videoController = controller
             firstFrameProbe = probe
             return ((source, track, controller), localRenderers)
         }
+        guard let winner = won else { return nil }
         if winner.1 === track {
             track.add(probe)
             // Local renderers added before the video track existed (the stage shows from ringing) attach now.
@@ -405,7 +415,7 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
 
     public func setVideo(_ tier: VideoTier?, ceiling: DataMode) async {
         if lock.withLock({ closed }) { return }
-        let controller = ensureLocalVideo().2   // the camera does not wait for the peer connection
+        guard let controller = ensureLocalVideo()?.2 else { return }   // the camera does not wait for the peer connection
         // The estimator may probe up to the highest tier the ceiling allows, not just the current tier's budget. It is
         // raised before the camera starts: while the call was audio only it sat at the audio budget.
         let video = MediaLogic.bweVideoCeiling(tier: MediaLogic.effectiveTier(tier, ceiling: ceiling), ceiling: ceiling)

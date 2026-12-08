@@ -1184,8 +1184,8 @@ final class AppModel {
             let verdict = await CallStartCheck.run(signaling)
             switch verdict {
             case .go: self.calls.start(with: contact, video: video)
-            case .callsOff: self.callsOffAlert = true
-            case .suspended: self.callsSuspendedAlert = true
+            case .callsOff: self.liveCalls?.setBeforeInvite(nil); self.callsOffAlert = true
+            case .suspended: self.liveCalls?.setBeforeInvite(nil); self.callsSuspendedAlert = true
             }
         }
     }

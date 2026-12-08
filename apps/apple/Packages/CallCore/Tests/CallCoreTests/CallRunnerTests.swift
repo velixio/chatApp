@@ -160,6 +160,45 @@ private final class Rig {
         #expect(r.media.configuredServers == [])
     }
 
+    @Test func aTurnFetchThatFailsFallsBackToTheLastServersFetched() async {
+        let r = Rig()
+        let cached = [IceServer(urls: ["turn:relay.example"], username: "u", credential: "c")]
+        let flaky = FlakyIceSignaling(base: r.signaling, cached: cached)
+        let runner = CallRunner(context: ctx(), callID: "c1", contactID: "bob", signaling: flaky, sealer: r.sealer,
+                                clock: r.clock, makeMedia: { [media = r.media] in media },
+                                publish: { _ in }, record: { _, _, _, _ in })
+        runner.handle(.start(contact: bob, video: false, callID: "c1"))
+        await runner.settled()
+        #expect(r.media.configuredServers == cached)
+        #expect(!runner.isFinished)
+    }
+
+    @Test func aRelayOnlyCallWithNoTurnServerFailsBeforeTheRing() async {
+        let r = Rig()
+        let flaky = FlakyIceSignaling(base: r.signaling)
+        let stranger = CallContext(server: server, settings: UserSettings(ipHiding: .nonContacts), network: .wifi, isContact: false)
+        let runner = CallRunner(context: stranger, callID: "c1", contactID: "bob", signaling: flaky, sealer: r.sealer,
+                                clock: r.clock, makeMedia: { [media = r.media] in media },
+                                publish: { _ in }, record: { _, _, _, _ in })
+        runner.handle(.start(contact: bob, video: false, callID: "c1"))
+        await runner.settled()
+        #expect(runner.isFinished)
+        #expect(!r.frames().contains("call.invite"))   // nobody was rung
+        #expect(!r.media.calls.contains("configure"))
+    }
+
+    @Test func aHangupDuringTheDeviceReconcileDoesNotRingTheCallee() async {
+        let r = Rig()
+        let gate = AsyncStream<Void>.makeStream()
+        r.runner.beforeInvite = { for await _ in gate.stream { break } }
+        r.runner.handle(.start(contact: bob, video: false, callID: "c1"))
+        for _ in 0..<100 where !r.media.calls.contains("configure") { try? await Task.sleep(for: .milliseconds(5)) }
+        r.runner.handle(.hangup)
+        gate.continuation.yield(()); gate.continuation.finish()
+        await r.runner.settled()
+        #expect(!r.frames().contains("call.invite"))
+    }
+
     @Test func theCameraStartsBeforeTheTurnServersArrive() async {
         let r = Rig()
         let slow = SlowIceSignaling(base: r.signaling)
@@ -228,6 +267,7 @@ private final class Rig {
                                 clock: r.clock, makeMedia: { [media = r.media] in media },
                                 publish: { _ in }, record: { _, _, _, _ in }, log: { lines.add($0) })
         runner.handle(.start(contact: bob, video: false, callID: "abcdef123456"))
+        for _ in 0..<200 where !r.frames().contains("call.invite") { try? await Task.sleep(for: .milliseconds(5)) }
         runner.handle(.hangup)
         await runner.settled()
         #expect(r.frames() == ["call.invite", "call.hangup"])
@@ -315,7 +355,9 @@ private final class FlakyIceSignaling: CallSignaling, @unchecked Sendable {
     let base: FakeCallSignaling
     private let lock = NSLock()
     private var count = 0
-    init(base: FakeCallSignaling) { self.base = base }
+    private let cached: [IceServer]?
+    init(base: FakeCallSignaling, cached: [IceServer]? = nil) { self.base = base; self.cached = cached }
+    func cachedIceServers() async -> [IceServer]? { cached }
     var attempts: Int { lock.withLock { count } }
     var events: AsyncStream<CallServerEvent> { base.events }
     func invite(callID: String, to accountID: String, video: Bool, payload: Data) async throws { try await base.invite(callID: callID, to: accountID, video: video, payload: payload) }

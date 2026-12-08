@@ -168,6 +168,7 @@ class LiveCallEngineTest {
         media: MediaSessionFactory?,
         sealer: CallSignalSealer,
         mobileLimit: CoreMode = CoreMode.DataSaver,
+        beforePlace: suspend (String) -> Unit = {},
     ) {
         val signaling = FakeSignaling()
         val controller = FakeController()
@@ -191,11 +192,12 @@ class LiveCallEngineTest {
             },
             clock = Clock { nowMs },
             newCallId = { "c1" },
+            beforePlace = beforePlace,
         )
     }
 
-    private fun TestScope.harness(peer: CallPeer? = CallPeer(bob, isContact = true, isBlocked = false), media: MediaSessionFactory? = null, mobileLimit: CoreMode = CoreMode.DataSaver): Harness {
-        return Harness(backgroundScope, peer, media, PlainSealer(), mobileLimit).also { it.engine.attach(); runCurrent() }
+    private fun TestScope.harness(peer: CallPeer? = CallPeer(bob, isContact = true, isBlocked = false), media: MediaSessionFactory? = null, mobileLimit: CoreMode = CoreMode.DataSaver, beforePlace: suspend (String) -> Unit = {}): Harness {
+        return Harness(backgroundScope, peer, media, PlainSealer(), mobileLimit, beforePlace).also { it.engine.attach(); runCurrent() }
     }
 
     private fun ring(video: Boolean = false) = RingOutcome.Ring("c1", "bob", "Bob", video)
@@ -275,6 +277,33 @@ class LiveCallEngineTest {
         assertEquals(emptyList(), h.session.lastIce)
         assertEquals(CallPhase.Ringing, h.engine.state.value?.phase)
         assertEquals(listOf(CallFrame.INVITE), h.signaling.frames)
+    }
+
+    @Test
+    fun aRelayOnlyCallWithNoTurnServerFailsBeforeTheRing() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness(CallPeer(bob, isContact = false, isBlocked = false))
+        h.signaling.iceError = java.io.IOException("down")
+        h.engine.start("bob", video = false)
+        runCurrent()
+        assertEquals(emptyList(), h.signaling.frames.filter { it == CallFrame.INVITE }, "nobody was rung")
+        assertEquals(CallPhase.Ended(CallEndReason.Failed), h.engine.state.value?.phase)
+    }
+
+    @Test
+    fun aHangupDuringTheDeviceReconcileDoesNotRingTheCalleeButTheCallStartsAtOnce() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val h = harness(beforePlace = { gate.await() })
+        h.engine.start("bob", video = false)
+        runCurrent()
+        assertTrue(h.session.configured, "the media setup did not wait for the reconcile")
+        assertEquals(emptyList(), h.signaling.frames, "the invite is waiting for it")
+        h.engine.hangUp()
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(CallFrame.INVITE !in h.signaling.frames, "hung up before the ring: the callee is not rung")
     }
 
     @Test

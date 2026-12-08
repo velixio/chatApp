@@ -120,6 +120,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     private var videoSource: VideoSource? = null
     private var videoTrack: VideoTrack? = null
     private var videoSender: RtpSender? = null
+    private var videoTrackTaken = false // `addTrack` took the local video track: the peer connection disposes it
     private var firstFrameHandler: (() -> Unit)? = null
     private var firstFrameProbe: VideoSink? = null
     private var lastVideoRequest: Pair<VideoTier?, DataMode>? = null // so the sender gets the tier's limits once it exists
@@ -212,7 +213,20 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             attach(f, peer, video)
         } catch (e: Exception) {
             peer.dispose()
-            synchronized(lock) { videoTrack = null } // the peer connection took it down with it; `close` must not dispose it again
+            synchronized(lock) {
+                // The peer connection disposed the local video track if it had taken it; otherwise stop the camera and dispose it here.
+                // Either way `close` must not dispose it again; the source is still `close`'s.
+                val t = videoTrack
+                if (!videoTrackTaken && t != null) {
+                    stopCapture()
+                    firstFrameProbe?.let { t.removeSink(it) }
+                    localSinks.forEach { t.removeSink(it) }
+                    t.dispose()
+                }
+                firstFrameProbe = null
+                videoTrack = null
+                videoTrackTaken = false
+            }
             throw e
         }
         synchronized(lock) { mainObserver = observer }
@@ -294,6 +308,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             closeAudio(peer, aSender) // nothing is captured or heard until setAudioOpen(true)
             vTrack = ensureLocalVideo() ?: throw MediaSessionException("closed while configuring")
             val sender = peer.addTrack(vTrack, STREAM_IDS)
+            synchronized(lock) { videoTrackTaken = true }
             vSender = sender
             // The transceiver `addTrack` made for the video sender: its receiver is where the other person's video arrives.
             val transceiver = peer.transceivers.first { it.sender.id() == sender.id() }

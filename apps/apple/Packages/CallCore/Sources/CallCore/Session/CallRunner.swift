@@ -38,6 +38,8 @@ public final class CallRunner {
     public var beforeInvite: (@Sendable () async -> Void)?
     /// The TURN servers, fetched in the background from the moment the call's media is opened (the tap), retried once.
     private var turnTask: Task<Result<[IceServer], Error>, Never>?
+    /// The call's relay policy, known from its `configureMedia`: a relay-only call with no TURN server cannot connect.
+    private var relayOnly = false
 
     public init(context: CallContext, callID: String, contactID: String,
                 signaling: CallSignaling, sealer: CallSignalSealer, clock: Clock,
@@ -122,9 +124,10 @@ public final class CallRunner {
         turnTask = Task { await Self.fetchTurn(signaling, log: log) }
     }
 
-    /// The ICE servers: one try, one retry on a shorter limit. A server that is down does not end the call (that would
-    /// ring the callee and then hang up on them): it goes on with no relay servers, and ICE decides. Only "calls are off"
-    /// and "suspended" are answers, and they end the call as before.
+    /// The ICE servers: one try, one retry on a shorter limit. A server that is down does not end the call: the last servers
+    /// fetched are used, even near expiry (they carry the TURN relay); with none, the call goes on with no servers at all,
+    /// which reaches only a peer on the same network, and ICE decides. Only "calls are off" and "suspended" are answers,
+    /// and they end the call as before.
     private static func fetchTurn(_ signaling: CallSignaling, log: @Sendable (String) -> Void) async -> Result<[IceServer], Error> {
         for limit in [Duration.seconds(2), .milliseconds(1_500)] {
             do {
@@ -134,6 +137,10 @@ public final class CallRunner {
             } catch {
                 log("call: ice servers not fetched (\(type(of: error))), retrying")
             }
+        }
+        if let cached = await signaling.cachedIceServers(), !cached.isEmpty {
+            log("call: ice servers not fetched, using the last ones")
+            return .success(cached)
         }
         log("call: going on without ice servers")
         return .success([])
@@ -152,6 +159,7 @@ public final class CallRunner {
     }
 
     private func process(_ effects: [CallEffect]) {
+        for case .configureMedia(let policy, _) in effects { relayOnly = policy == .relay }
         if effects.contains(where: { if case .configureMedia = $0 { true } else { false } }) { openMediaEarly() }
         var queued: [CallEffect] = []
         var publishState = false
@@ -311,12 +319,19 @@ public final class CallRunner {
         case .configureMedia(let policy, let video):
             let servers = try await (turnTask?.value ?? .success([])).get()
             phase("turn.fetched")
+            if policy == .relay, !MediaLogic.hasTurn(servers) { throw RunnerError.noRelay }
             iceConfig = (servers, policy)
             guard let m = media else { throw RunnerError.noMedia }
             try await m.configure(iceServers: servers, policy: policy, video: video, caller: machine.isOutgoing)
             phase("pc.configured")
         case .sendInvite(let p):
             await beforeInvite?()
+            guard !isFinished else { return }   // hung up while the device reconcile ran: the callee is not rung
+            if relayOnly {
+                // A relay-only call (IP hiding, or a stranger) cannot connect without a TURN server: fail before the ring.
+                let servers = try await (turnTask?.value ?? .success([])).get()
+                guard MediaLogic.hasTurn(servers) else { throw RunnerError.noRelay }
+            }
             try await signaling.invite(callID: callID, to: contactID, video: p.video ?? false,
                                        payload: try await sealer.seal(p, to: contactID))
             phase("invite.sent")
@@ -414,7 +429,7 @@ public final class CallRunner {
     }
     private var previewPromoted: [String: Task<Void, Never>] = [:]
 
-    enum RunnerError: Error { case noMedia }
+    enum RunnerError: Error { case noMedia, noRelay }
 
     // MARK: - Timers
 

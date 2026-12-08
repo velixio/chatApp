@@ -163,11 +163,11 @@ class LiveCallEngine(
         _state.value = CallState(contactId, CallPhase.Connecting, video, false, DataMode.entries.first(), net0)
         // A server with calls off says so on the ICE-server fetch: stop before anything is placed or written. A server that
         // does not answer within three seconds is not waited for: the call goes on as it did before this check existed.
-        // The server check and the device reconcile wait side by side: the call starts after the slower one, not after both.
-        val fetch = scope.async { runCatching { withTimeoutOrNull(PREFLIGHT_MS) { signaling.iceServers() } } }   // a failure is rethrown below, not into the scope
-        val reconcileWait = scope.launch { withTimeoutOrNull(RECONCILE_WAIT_MS) { reconcile.join() } }
+        // The ring is sealed with the conversation's keys, so the invite (not the call) waits for the device reconcile, at most
+        // RECONCILE_WAIT_MS; the call, its camera and its picture start as soon as the server check has answered.
+        pendingBeforeInvite = { withTimeoutOrNull(RECONCILE_WAIT_MS) { reconcile.join() }; Unit }
         try {
-            preflightIce = fetch.await().getOrThrow()?.let { id to it }
+            preflightIce = withTimeoutOrNull(PREFLIGHT_MS) { signaling.iceServers() }?.let { lastIceServers = it; id to it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: org.example.app.contracts.ServerException) {
@@ -182,7 +182,6 @@ class LiveCallEngine(
             }
         } catch (_: Exception) {
         }
-        reconcileWait.join()   // the ring is sealed with the conversation's keys: every active device of the callee must be in it
         begin(id, peer?.contact ?: Contact(contactId, "", ""), isOutgoing = true, contact = peer?.isContact == true)
         // The call service starts before anything goes out: a phone that refuses it fails the call before it rings anyone.
         try {
@@ -194,6 +193,8 @@ class LiveCallEngine(
             return@enqueue
         }
         startAudio(id, video)
+        beforeInvite = pendingBeforeInvite
+        pendingBeforeInvite = null
         run(handle(CallEvent.Start(contact, video, id)))
     }
 
@@ -353,6 +354,14 @@ class LiveCallEngine(
 
     @Volatile private var phases: CallPhaseTimer? = null
     @Volatile private var pendingTapMs: Long? = null
+    /** Awaited by the invite just before it is sent (the callee's device reconcile); never by the media setup. */
+    @Volatile private var pendingBeforeInvite: (suspend () -> Unit)? = null
+    @Volatile private var beforeInvite: (suspend () -> Unit)? = null
+    /** The last ICE servers fetched, kept past their expiry: a call whose fetch failed tries them before going on without any. */
+    @Volatile private var lastIceServers: List<org.example.app.calls.session.IceServer>? = null
+    /** The ICE servers of the call being set up, fetched beside the camera; `configure` and a relay-only invite read it. */
+    @Volatile private var iceDeferred: kotlinx.coroutines.Deferred<Result<List<org.example.app.calls.session.IceServer>>>? = null
+    @Volatile private var relayOnly = false
     /** The invite goes out beside the media setup; later frames to the peer wait for it. */
     @Volatile private var inviteJob: Job? = null
 
@@ -401,7 +410,10 @@ class LiveCallEngine(
     private suspend fun run(effects: List<CallEffect>) {
         // The media session exists before the TURN servers do: the camera (the effects after the invite) starts without
         // waiting for them, and the peer connection is built when they arrive.
-        if (effects.any { it is CallEffect.ConfigureMedia }) openMediaEarly()
+        effects.filterIsInstance<CallEffect.ConfigureMedia>().firstOrNull()?.let {
+            relayOnly = it.policy == org.example.app.calls.policy.IceTransportPolicy.Relay
+            openMediaEarly()
+        }
         for (effect in effects) {
             val next = perform(effect) ?: continue
             run(handle(next))
@@ -442,9 +454,18 @@ class LiveCallEngine(
 
     /** Sends the ring on its own coroutine so the media setup that follows does not wait for the network; a failure fails the call. */
     private fun sendInviteBesideMedia(frame: CallEffect.SendFrame): CallEvent? {
+        val id = frame.payload?.callID
         inviteJob = scope.launch {
+            beforeInvite?.invoke()
+            // Hung up (or another call began) while the device reconcile ran: the callee is not rung.
+            if (!live || callId != id) return@launch
+            if (relayOnly) {
+                // A relay-only call with no TURN server cannot connect: fail before the ring.
+                val servers = iceDeferred?.await()?.getOrNull()
+                if (servers == null || !hasTurn(servers)) { if (callId == id) submit(CallEvent.LocalFailure); return@launch }
+            }
             val failed = send(frame)
-            if (failed != null) submit(failed) else phase("invite.sent")
+            if (failed == null) phase("invite.sent") else if (callId == id) submit(failed)
         }
         return null
     }
@@ -479,6 +500,7 @@ class LiveCallEngine(
 
     private suspend fun openMediaEarly() {
         closeMedia()
+        iceDeferred = null
         try {
             val s = media.create()
             synchronized(sessionLock) {
@@ -486,6 +508,8 @@ class LiveCallEngine(
                 mediaJob = scope.launch { s.events.collect { submit(CallEvent.Media(it)) } }
             }
             s.setFirstLocalFrameHandler { phase("camera.first_local_frame") }
+            val preflight = takePreflight()
+            iceDeferred = scope.async { runCatching { preflight ?: fetchServers() } } // a failure is rethrown in `configure`, not into the scope
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -501,7 +525,7 @@ class LiveCallEngine(
     private suspend fun fetchServers(): List<org.example.app.calls.session.IceServer> {
         for (limit in longArrayOf(2_000, 1_500)) {
             try {
-                withTimeoutOrNull(limit) { signaling.iceServers() }?.let { return it }
+                withTimeoutOrNull(limit) { signaling.iceServers() }?.let { lastIceServers = it; return it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: org.example.app.contracts.ServerException) {
@@ -509,14 +533,20 @@ class LiveCallEngine(
             } catch (_: Exception) {
             }
         }
-        return emptyList()
+        // Not fetched: the last servers fetched (their TURN relay may still accept the credentials), else none, which reaches only a peer on the same network.
+        return lastIceServers.orEmpty()
     }
+
+    private fun hasTurn(servers: List<org.example.app.calls.session.IceServer>) =
+        servers.any { s -> s.urls.any { it.startsWith("turn:", ignoreCase = true) || it.startsWith("turns:", ignoreCase = true) } }
 
     private suspend fun configure(effect: CallEffect.ConfigureMedia): CallEvent? {
         return try {
             val s = session ?: run { openMediaEarly(); session } ?: return CallEvent.LocalFailure
-            val servers = takePreflight() ?: fetchServers()
+            val servers = (iceDeferred ?: return CallEvent.LocalFailure).await().getOrThrow()
             phase("turn.fetched")
+            // A relay-only call (IP hiding, or a stranger) cannot connect without a TURN server.
+            if (effect.policy == org.example.app.calls.policy.IceTransportPolicy.Relay && !hasTurn(servers)) return CallEvent.LocalFailure
             s.configure(servers, effect.policy, effect.video, caller = outgoing)
             phase("pc.configured")
             null

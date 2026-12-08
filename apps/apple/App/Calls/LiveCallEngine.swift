@@ -301,7 +301,7 @@ extension LiveCallEngine: @MainActor CallEngine {
     func noteTap() { tapAt = Date() }
 
     /// For the next call started: awaited by the invite before it is sealed (see `CallRunner.beforeInvite`).
-    func setBeforeInvite(_ work: @escaping @Sendable () async -> Void) { pendingBeforeInvite = work }
+    func setBeforeInvite(_ work: (@Sendable () async -> Void)?) { pendingBeforeInvite = work }
 
     func start(with contact: Contact, video: Bool) {
         guard !hasLiveCall else { return }
