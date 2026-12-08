@@ -34,3 +34,6 @@ Same steps and words as Mac. Phone layout from the v2 spec: title 28 bold, field
 2. Info as a trailing inspector (stays open while you switch chats) instead of a pushed screen. Recommendation: yes.
 3. Optional profile photo on the Name step (the v2 spec has none; you asked for name and photo). Recommendation: optional, tap the avatar; no extra step.
 4. No "done" screen: sign-up lands on an empty chat list with the system notification prompt. OK, or do you want a one-screen "You're in" step? Recommendation: no extra screen.
+
+## Decision
+Owner 2026-12-08 ("nice, finish it"): approved as proposed, all four recommendations: native sidebar with bottom section bar (replaces the rail of the 2026-12-03 overhaul spec), info as a trailing inspector, optional photo on the Name step, no done screen.
