@@ -809,8 +809,8 @@ final class AppModel {
     func scenePhaseChanged(_ phase: ScenePhase) {
         peopleScenePhase(phase)
         switch phase {
-        case .active: metrics()?.enteredForeground()
-        case .background: metrics()?.enteredBackground()
+        case .active: metrics()?.enteredForeground(); appLogs()?.enteredForeground()
+        case .background: metrics()?.enteredBackground(); appLogs()?.enteredBackground()
         default: break
         }
         sceneActive = phase == .active
@@ -842,6 +842,14 @@ final class AppModel {
         guard !isSampleData else { return nil }
         if deviceMetrics == nil { deviceMetrics = DeviceMetricsRecorder(client: { [weak self] in self?.live?.client }) }
         return deviceMetrics
+    }
+
+    /// App logs on the server: reads this process's log and uploads it. Off with sample data.
+    @ObservationIgnored private var appLogRecorder: AppLogRecorder?
+    private func appLogs() -> AppLogRecorder? {
+        guard !isSampleData else { return nil }
+        if appLogRecorder == nil { appLogRecorder = AppLogRecorder(client: { [weak self] in self?.live?.client }) }
+        return appLogRecorder
     }
 
     /// The incoming call screen or banner appeared or went away.
@@ -987,7 +995,9 @@ final class AppModel {
         engine.onMetrics = { [weak self] event, video, totals in
             switch event {
             case .start: self?.metrics()?.call(.start, video: video)
-            case .end: self?.metrics()?.call(.end, video: video, totals: totals)
+            case .end:
+                self?.metrics()?.call(.end, video: video, totals: totals)
+                self?.appLogs()?.callEnded()
             case .video: self?.metrics()?.callVideoChanged(video)
             }
         }
