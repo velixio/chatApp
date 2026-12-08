@@ -63,6 +63,23 @@ class AppLogsWiring private constructor(
         })
     }
 
+    /** Next launch: queue the crashes an earlier run left and flush them (spec: crashes reach our server). */
+    fun reportEarlierCrashes() {
+        scope.launch {
+            try {
+                val lines = withContext(Dispatchers.IO) { CrashCapture.collect(app, prefs) }
+                if (lines.isNotEmpty()) {
+                    policy.enqueue(lines)
+                    upload(AppLogsPolicy.Trigger.Background)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "crash collect failed: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
     private fun onForeground() {
         tickJob?.cancel()
         tickJob = scope.launch {

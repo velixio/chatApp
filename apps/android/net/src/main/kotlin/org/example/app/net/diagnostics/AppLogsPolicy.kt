@@ -76,6 +76,13 @@ class AppLogsPolicy(
         return added
     }
 
+    /** Queues lines that did not come from logcat (crash reports); they skip the watermark, since their time is old. */
+    @Synchronized
+    fun enqueue(lines: List<LogLine>) {
+        lines.forEach { queue.addLast(it) }
+        while (queue.size > cap) queue.removeFirst()
+    }
+
     @Synchronized
     fun pending(): List<LogLine> = queue.toList()
 
@@ -117,7 +124,7 @@ class AppLogsPolicy(
                         put("at", Instant.ofEpochMilli(it.atMs).toString())
                         put("level", it.level)
                         put("cat", it.cat)
-                        put("msg", it.msg.take(LogcatParser.MAX_MSG))
+                        put("msg", it.msg.take(if (it.cat == CrashLines.CAT) CrashLines.MAX_MSG else LogcatParser.MAX_MSG))
                     }
                 },
             ),
