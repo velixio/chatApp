@@ -13,6 +13,27 @@ public struct PlannedNotification: Equatable, Sendable {
     /// App lock is on: nobody is named, no text is shown, and there is no Reply.
     public var hidesContent: Bool
     public var bodyNeedsTranslation: Bool
+    /// The notification may offer Reply: only the full form of a chat that is not a request.
+    public var allowsReply: Bool = false
+    /// An attachment thumbnail may be shown: only when the message text is shown too.
+    public var allowsThumbnail: Bool = false
+}
+
+/// How much a message notification shows (Settings, Notifications, "Show in notifications"). Per device, kept in the
+/// shared app-group defaults so the notification extension reads it. Missing or unknown means `full`.
+public enum NotificationPreview: String, CaseIterable, Sendable {
+    /// Name and message.
+    case full
+    /// Name only: the body is "New message".
+    case nameOnly
+    /// Nothing: the app name and "New message".
+    case none
+
+    public static let defaultsKey = "notificationPreview"
+
+    public init(stored: String?) {
+        self = stored.flatMap(NotificationPreview.init(rawValue:)) ?? .full
+    }
 }
 
 public enum ReplyDecision: Equatable, Sendable {
@@ -54,19 +75,25 @@ public enum NotificationPlan {
     /// `isRequest`: the chat is a message request; the content shows but there is no Reply.
     public static func content(
         chatID: String, sender: String, text: String, muted: Bool, appLockOn: Bool, missedCall: Bool = false,
-        isRequest: Bool = false
+        isRequest: Bool = false, preview: NotificationPreview = .full
     ) -> PlannedNotification {
         // A missed call is never silent, muted chat or not.
         let silent = muted && !missedCall
-        if appLockOn {
+        // The setting can only hide more: app lock hides everything under every choice.
+        if appLockOn || preview == .none {
             return PlannedNotification(
                 title: "", body: missedCall ? missedCallText : hiddenText, threadIdentifier: chatID,
                 category: lockedCategory, silent: silent, hidesContent: true, bodyNeedsTranslation: true)
         }
+        if preview == .nameOnly {
+            return PlannedNotification(
+                title: sender, body: missedCall ? missedCallText : hiddenText, threadIdentifier: chatID,
+                category: lockedCategory, silent: silent, hidesContent: false, bodyNeedsTranslation: true)
+        }
         return PlannedNotification(
             title: sender, body: missedCall ? missedCallText : MessageFormat.plain(text), threadIdentifier: chatID,
             category: isRequest ? lockedCategory : messageCategory, silent: silent, hidesContent: false,
-            bodyNeedsTranslation: missedCall)
+            bodyNeedsTranslation: missedCall, allowsReply: !isRequest, allowsThumbnail: true)
     }
 
     /// How long to keep the app alive after a reply was queued so it can leave: at most 5 seconds, and never more
