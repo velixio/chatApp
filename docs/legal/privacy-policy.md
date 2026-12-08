@@ -32,6 +32,9 @@ The server keeps only what it needs to deliver your messages and calls. Each ite
 - **Block lists and reports:** the accounts you have blocked, and reports you send about other accounts or messages. A report holds up to 50 message texts you chose to share, plus any note you add. It is sent by email to the operator's abuse contact through the email provider (see section 5), so the operator and the provider can read it.
 - **Attachments:** photos and files are encrypted on your device before upload. They are deleted after the number of days set by `retention.attachmentDays` (30 days by default). The server also sees attachment sizes and timing.
 - **Escrow copies:** only in chats marked as server-readable, the server keeps a copy it can read. See section 3.
+- **Diagnostics:** the app's own technical log (connection and call events, errors), linked to your device, kept 30 days. It never contains your messages or contacts.
+- **Device metrics:** battery level, charging state, device temperature state, app CPU and memory use, linked to your device, kept 30 days.
+- **Profile photo:** your small profile photo is also stored on the server unencrypted, so the server operator can see it. Your messages, the full-size photo and everything else stay end-to-end encrypted.
 - **IP addresses:** the server writes IP addresses to no logs. The server, the call relay servers and the push gateway still see your IP address for a moment while you connect.
 
 For reference, this is the full list of what the server operator can see, as written in the server design:
