@@ -47,6 +47,7 @@ const ICONS = {
   inbox: "M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z",
   alert: "M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z",
   check: "M20 6 9 17l-5-5",
+  phone: "M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z",
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
 };
 
@@ -490,6 +491,7 @@ const NAV = [
   ["invites", "invites.html", "Invites", "invites"],
   ["reports", "reports.html", "Reports", "reports"],
   ["errors", "errors.html", "Errors", "alert"],
+  ["calls", "calls.html", "Calls", "phone"],
   ["admins", "admins.html", "Admins", "admins"],
   ["audit", "audit.html", "Audit log", "audit"],
   ["server", "server.html", "Server", "server"],
