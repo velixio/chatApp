@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -197,5 +198,34 @@ func TestLogsPurge(t *testing.T) {
 	_ = e.d.DB.QueryRow(context.Background(), `select msg from device_logs`).Scan(&msg)
 	if msg != "fresh" {
 		t.Fatalf("kept %s", msg)
+	}
+}
+
+func TestLogsCrashLevelAndLongMsg(t *testing.T) {
+	e := newEnv(t)
+	now := e.d.Now()
+	crash := e.line(now, strings.Repeat("c", 40000))
+	crash["level"] = "crash"
+	crash["cat"] = "app.crash"
+	info := e.line(now, strings.Repeat("i", 3000))
+	if r := e.c.Do(&e.dev, "POST", logsPath, e.logBody(crash, info)); r.Status != 204 {
+		t.Fatalf("%s", r)
+	}
+	rows, err := e.d.DB.Query(context.Background(), `select level, char_length(msg) from device_logs order by id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var lv string
+		var n int
+		if err := rows.Scan(&lv, &n); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, lv+":"+strconv.Itoa(n))
+	}
+	if len(got) != 2 || got[0] != "crash:32000" || got[1] != "info:2000" {
+		t.Fatalf("%v", got)
 	}
 }
