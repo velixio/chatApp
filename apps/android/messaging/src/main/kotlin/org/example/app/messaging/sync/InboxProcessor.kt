@@ -18,6 +18,10 @@ import org.example.app.contracts.MlsEngine
 import org.example.app.contracts.MlsException
 import org.example.app.contracts.ReceivedRef
 import org.example.app.contracts.ServerException
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogKind
+import org.example.app.core.log.LogOp
 import org.example.app.messaging.ports.Clock
 import org.example.app.messaging.ports.ConversationMode
 import org.example.app.messaging.ports.GroupMemberRecord
@@ -119,6 +123,7 @@ class InboxProcessor(
         var fetched = 0
         var failure: Exception? = null
         var reachedEnd = false
+        val startedAt = System.currentTimeMillis()
         fetchSection.withLock {
             try {
                 reachedEnd = fetch(maxItems) { fetched = it }
@@ -128,6 +133,10 @@ class InboxProcessor(
                 failure = e
             }
         }
+        failure?.let { f ->
+            if (f is ServerException) AppLog.fail(LogOp.SyncInboxFetch, LogField.n(fetched), LogField.code(f.status), LogField.ms(System.currentTimeMillis() - startedAt))
+            else AppLog.fail(LogOp.SyncInboxFetch, LogField.n(fetched), LogField.err(f), LogField.ms(System.currentTimeMillis() - startedAt))
+        } ?: if (fetched > 0) AppLog.ok(LogOp.SyncInboxFetch, LogField.n(fetched), LogField.ms(System.currentTimeMillis() - startedAt))
         val results = drain()
         // An answer that says "there is nothing more for this device": the fetch read to the end of the inbox (it was
         // not stopped by its own limit and did not fail), and everything it brought is processed.
@@ -152,6 +161,7 @@ class InboxProcessor(
             // The server counts a message as held only while it is in this device's inbox: report before the ack.
             reportReceived(page.items)
             server.ack(last)
+            AppLog.ok(LogOp.SyncAck, LogField.n(page.items.size))
             for (event in page.items.mapNotNull { it.membersEvent() }) {
                 try {
                     onMembers?.invoke(event)
@@ -247,6 +257,7 @@ class InboxProcessor(
         try {
             val hash = PayloadHash.of(raw.payload)
             if (repo.isProcessed(hash)) {
+                AppLog.ok(LogOp.ReceiveDuplicate, LogField.kind(kindOf(raw)))
                 accepted.remove(raw.cursor)
                 repo.deleteRaw(raw.cursor)
                 return Step.Done(null)
@@ -323,6 +334,7 @@ class InboxProcessor(
     private suspend fun processLocked(raw: RawInboxRecord, hash: ByteArray, serverMode: String?, group: ConversationManager.GroupJoin? = null): AppliedResult? {
         // Another path (the notification processor) may have handled this payload since the check above.
         if (repo.isProcessed(hash)) {
+            AppLog.ok(LogOp.ReceiveDuplicate, LogField.kind(kindOf(raw)))
             accepted.remove(raw.cursor)
             repo.deleteRaw(raw.cursor)
             return null
@@ -335,8 +347,10 @@ class InboxProcessor(
         val incoming = accepted[raw.cursor] ?: try {
             stage(raw.payload)
         } catch (e: MlsException.Storage) {
+            logMlsFailure(raw, e, retry = true)
             throw e // possibly temporary (disk): the raw row stays
-        } catch (_: MlsException) {
+        } catch (e: MlsException) {
+            logMlsFailure(raw, e, retry = false)
             // Anything else the engine rejects is permanent for this payload. A group's Welcome is only parked: there is no
             // one-to-one chat with its sender to show "couldn't open".
             repo.transaction {
@@ -345,6 +359,7 @@ class InboxProcessor(
             }
             return null
         }
+        if (accepted[raw.cursor] == null) AppLog.ok(LogOp.ReceiveDecrypt, LogField.kind(kindOf(raw)))
         accepted[raw.cursor] = incoming
         if (raw.cursor !in listChecked) handler.unlistedGroupConversation(incoming, repo)?.let { throw ListNeeded(it) }
 
@@ -360,6 +375,7 @@ class InboxProcessor(
                 conversations.planJoin(incoming.group, raw.conversationId, serverMode, group)
             } catch (e: Exception) {
                 val name = e.javaClass.simpleName.ifEmpty { "error" }
+                if (isPermanentJoinFailure(e)) AppLog.fail(LogOp.CryptoGroupJoin, LogField.err(e)) else AppLog.retry(LogOp.CryptoGroupJoin, LogField.err(e))
                 if (isPermanentJoinFailure(e)) {
                     failure = name
                 } else {
@@ -384,6 +400,7 @@ class InboxProcessor(
                 }
                 if (failCount(raw.cursor) != 0) repo.set(failKey(raw.cursor), "0".encodeToByteArray())
                 plan.store(repo)
+                AppLog.ok(LogOp.CryptoGroupJoin)
                 handler.apply(incoming, raw, repo, plan.keys)
             }
         } else {
@@ -399,10 +416,30 @@ class InboxProcessor(
                 unreadable?.let { g -> repo.conversationByGroup(g.raw) }?.let { Membership.markUnreadable(it.serverId, repo) }
                 handler.apply(incoming, raw, repo, keys)
             }
+            if (incoming is Incoming.Commit) AppLog.ok(LogOp.CryptoCommit)
         }
+        if (result != null) AppLog.ok(LogOp.ReceiveStored, LogField.kind(kindOf(raw)))
         accepted.remove(raw.cursor)
         confirm(incoming)
         return result
+    }
+
+    private fun kindOf(raw: RawInboxRecord): LogKind = when (raw.kind) {
+        "message" -> LogKind.Message
+        "welcome" -> LogKind.Welcome
+        "commit" -> LogKind.Commit
+        else -> LogKind.Other
+    }
+
+    /** Error kind only (the type name), never key material or message text. */
+    private fun logMlsFailure(raw: RawInboxRecord, e: MlsException, retry: Boolean) {
+        val op = when {
+            e === MlsException.EpochGap -> LogOp.CryptoEpochMismatch
+            raw.kind == "welcome" -> LogOp.CryptoGroupJoin
+            raw.kind == "commit" -> LogOp.CryptoCommit
+            else -> LogOp.ReceiveDecrypt
+        }
+        if (retry) AppLog.retry(op, LogField.err(e), LogField.kind(kindOf(raw))) else AppLog.fail(op, LogField.err(e), LogField.kind(kindOf(raw)))
     }
 
     /** Thrown before any row is written: the sender of a group message is not in the stored list. */
