@@ -32,7 +32,8 @@ public enum CallDiagnostics {
                 finish()
                 let parts = line.dropFirst(2).split(separator: " ").map(String.init)
                 guard parts.count >= 3 else { current = nil; continue }
-                current = MediaSection(kind: parts[0], port: parts[1], direction: "sendrecv",
+                // The port can be a real candidate port: keep only whether the section is rejected (0) or set.
+                current = MediaSection(kind: parts[0], port: parts[1] == "0" ? "0" : "set", direction: "sendrecv",
                                        payloadTypes: Array(parts.dropFirst(3)))
                 currentExplicit = false
             } else if line.hasPrefix("a="), directions.contains(String(line.dropFirst(2))) {
@@ -89,9 +90,13 @@ public enum CallDiagnostics {
             + "availableOutgoing=\(n(pair, "availableOutgoingBitrate"))"
     }
 
+    #if canImport(os)
+    private static let logger = Logger(subsystem: "app.messenger", category: "calls")
+    #endif
+
     public static func log(_ message: String) {
         #if canImport(os)
-        Logger(subsystem: "app.messenger", category: "calls").info("\(message, privacy: .public)")
+        logger.info("\(message, privacy: .public)")
         #endif
     }
 }

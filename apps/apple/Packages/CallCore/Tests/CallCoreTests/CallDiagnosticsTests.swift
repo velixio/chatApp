@@ -8,7 +8,7 @@ import Testing
     @Test func parsesSections() {
         let s = CallDiagnostics.mediaSections(sdp: sdp)
         #expect(s == [
-            .init(kind: "audio", port: "9", direction: "sendrecv", payloadTypes: ["111", "63"]),
+            .init(kind: "audio", port: "set", direction: "sendrecv", payloadTypes: ["111", "63"]),
             .init(kind: "video", port: "0", direction: "recvonly", payloadTypes: ["102", "103"]),
         ])
     }
@@ -20,8 +20,8 @@ import Testing
 
     @Test func summaryLine() {
         #expect(CallDiagnostics.sdpSummary("local offer", sdp: sdp)
-                == "local offer: video port=0 dir=recvonly pt=102,103 | audio port=9 dir=sendrecv pt=111,63")
-        #expect(CallDiagnostics.sdpSummary("x", sdp: "m=audio 9 X 111\n") == "x: video none | audio port=9 dir=sendrecv pt=111")
+                == "local offer: video port=0 dir=recvonly pt=102,103 | audio port=set dir=sendrecv pt=111,63")
+        #expect(CallDiagnostics.sdpSummary("x", sdp: "m=audio 9 X 111\n") == "x: video none | audio port=set dir=sendrecv pt=111")
     }
 
     @Test func videoStats() {

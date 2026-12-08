@@ -96,6 +96,23 @@ private func peerOffer(_ f: String, sdpFP: String? = nil) -> CallSignalPayload {
         #expect(m.state?.isVideoOn == true)
     }
 
+    @Test func videoOnSyncsAudioBitrateAndWantedFlag() {
+        var (m, _) = callerActive()
+        // Two lossy samples with a good estimate step the audio mode down.
+        for _ in 0..<2 { _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 600_000, inboundLossFraction: 0.2))) }
+        let degraded = m.state?.effectiveMode
+        #expect(degraded != nil && degraded != .high)
+        // Video on jumps to the best fit for the 600k estimate, which also moves the mode back up: the bitrate follows now.
+        let fx = m.handle(.setVideo(true))
+        #expect(m.state?.effectiveMode == .high && m.state?.isVideoOn == true && m.state?.isVideoWanted == true)
+        #expect(fx.contains(.setAudioMaxBitrate(AudioProfile.for(.high).maxAverageBitrate)))
+        // The adaptor drops video on a weak estimate: the wish stays, so the button can still turn it off.
+        _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 20_000)))
+        #expect(m.state?.isVideoOn == false && m.state?.isVideoWanted == true)
+        _ = m.handle(.setVideo(false))
+        #expect(m.state?.isVideoWanted == false)
+    }
+
     @Test func modeChangeRenegotiates() {
         var (m, _) = callerActive()
         // high -> balanced: same ptime, FEC and DTX, so only the bitrate steps.

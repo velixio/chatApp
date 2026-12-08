@@ -49,6 +49,7 @@ public final class SimulatedCallEngine: CallEngine {
         update {
             $0.phase = .active
             $0.isVideoOn = video && $0.isVideoCall && !(self.network == .mobile && self.settings.videoOffOnMobile)
+            $0.isVideoWanted = $0.isVideoOn
         }
     }
 
@@ -65,7 +66,7 @@ public final class SimulatedCallEngine: CallEngine {
     public func setSpeaker(_ on: Bool) { update { $0.isSpeakerOn = on } }
 
     public func setVideo(_ on: Bool) {
-        update { $0.isVideoOn = on && self.condition != .veryWeak }
+        update { $0.isVideoOn = on && self.condition != .veryWeak; $0.isVideoWanted = on }
     }
 
     public func end() {

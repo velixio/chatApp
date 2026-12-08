@@ -176,6 +176,14 @@ private struct SeededRNG: RandomNumberGenerator {
         #expect(o.video == .p180)
     }
 
+    @Test func enablingVideoInDegradedModeStaysAudio() {
+        var a = QualityAdaptor(ceiling: .high, videoWanted: false)
+        _ = a.ingest(sample(600_000))
+        #expect(a.ingest(sample(20_000)).mode == .ultraLow)
+        a.setVideoWanted(true)
+        #expect(a.currentTier == nil && a.currentMode == .ultraLow)
+    }
+
     @Test func enablingVideoUnderCapStepsDownOnLoss() {
         var a = QualityAdaptor(ceiling: .high, videoWanted: false)
         a.setVideoWanted(true)
