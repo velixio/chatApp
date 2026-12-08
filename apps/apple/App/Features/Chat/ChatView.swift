@@ -201,12 +201,6 @@ struct ChatView: View {
             }
             #endif
         }
-        #if os(macOS)
-        .inspector(isPresented: $model.chatInspectorOpen) {
-            ChatInfoView(chatID: chatID, model: model)
-                .inspectorColumnWidth(min: 280, ideal: 300, max: 320)
-        }
-        #endif
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)

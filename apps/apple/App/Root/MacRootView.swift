@@ -83,8 +83,23 @@ struct MacRootView: View {
                     }
             }
             .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+            // One inspector for the window, not one per chat: each chat view is rebuilt (.id) on selection, and an open
+            // inspector torn down with it sent AppKit into a constraint-update loop that crashed the app.
+            .inspector(isPresented: inspectorShown) {
+                if let id = selectedChatID {
+                    ChatInfoView(chatID: id, model: model)
+                        .id(id)
+                        .inspectorColumnWidth(min: 280, ideal: 300, max: 320)
+                }
+            }
         }
         .navigationTitle("")
+    }
+
+    /// The info inspector shows for the selected chat in the Chats section; it stays open across chat switches.
+    private var inspectorShown: Binding<Bool> {
+        Binding(get: { model.chatInspectorOpen && section == .chats && selectedChatID != nil },
+                set: { model.chatInspectorOpen = $0 })
     }
 
     /// The shell, acting on the model's requests (menu commands, opened chats, the key window's chat).
