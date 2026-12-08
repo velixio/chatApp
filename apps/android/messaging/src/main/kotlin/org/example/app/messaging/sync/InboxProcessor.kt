@@ -133,10 +133,15 @@ class InboxProcessor(
                 failure = e
             }
         }
-        failure?.let { f ->
-            if (f is ServerException) AppLog.fail(LogOp.SyncInboxFetch, LogField.n(fetched), LogField.code(f.status), LogField.ms(System.currentTimeMillis() - startedAt))
-            else AppLog.fail(LogOp.SyncInboxFetch, LogField.n(fetched), LogField.err(f), LogField.ms(System.currentTimeMillis() - startedAt))
-        } ?: if (fetched > 0) AppLog.ok(LogOp.SyncInboxFetch, LogField.n(fetched), LogField.ms(System.currentTimeMillis() - startedAt))
+        val fetchFailure = failure
+        val fetchMs = LogField.ms(System.currentTimeMillis() - startedAt)
+        if (fetchFailure == null) {
+            if (fetched > 0) AppLog.ok(LogOp.SyncInboxFetch, LogField.n(fetched), fetchMs)
+        } else if (fetchFailure is ServerException) {
+            AppLog.fail(LogOp.SyncInboxFetch, LogField.n(fetched), LogField.code(fetchFailure.status), fetchMs)
+        } else {
+            AppLog.fail(LogOp.SyncInboxFetch, LogField.n(fetched), LogField.err(fetchFailure), fetchMs)
+        }
         val results = drain()
         // An answer that says "there is nothing more for this device": the fetch read to the end of the inbox (it was
         // not stopped by its own limit and did not fail), and everything it brought is processed.

@@ -23,6 +23,7 @@ import org.example.app.messaging.ports.ConversationMode
 import org.example.app.messaging.ports.ConversationRecord
 import org.example.app.core.log.AppLog
 import org.example.app.core.log.LogField
+import org.example.app.core.log.LogKind
 import org.example.app.core.log.LogOp
 import org.example.app.messaging.ports.MessageRecord
 import org.example.app.messaging.ports.MlsLock

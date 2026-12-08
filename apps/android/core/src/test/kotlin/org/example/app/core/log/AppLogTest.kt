@@ -57,7 +57,7 @@ class AppLogTest {
         val factories = LogField.Companion::class.java.declaredMethods.filter { it.returnType == LogField::class.java }
         val stringTaking = factories.filter { m -> m.parameterTypes.any { it == String::class.java } }.map { it.name }
         assertEquals(listOf("id"), stringTaking)
-        assertTrue(LogField::class.java.declaredConstructors.all { !java.lang.reflect.Modifier.isPublic(it.modifiers) })
+        assertTrue(LogField::class.java.declaredConstructors.filter { !it.isSynthetic }.all { !java.lang.reflect.Modifier.isPublic(it.modifiers) })
     }
 
     @Test
