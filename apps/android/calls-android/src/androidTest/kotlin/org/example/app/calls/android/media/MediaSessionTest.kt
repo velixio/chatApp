@@ -82,7 +82,7 @@ class MediaSessionTest {
 
     private fun has(name: String, state: IceState) = iceStates[name]?.contains(state) == true
 
-    private suspend fun waitFor(ms: Long, cond: () -> Boolean): Boolean {
+    private suspend fun waitFor(ms: Long, cond: suspend () -> Boolean): Boolean {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) {
             if (cond()) return true
