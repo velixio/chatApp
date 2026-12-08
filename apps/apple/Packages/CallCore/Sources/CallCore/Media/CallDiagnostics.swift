@@ -72,6 +72,7 @@ public enum CallDiagnostics {
         func kind(_ s: RawStat) -> String? { s.strings["kind"] ?? s.strings["mediaType"] }
         func n(_ s: RawStat?, _ k: String) -> String { s?.numbers[k].map { String(Int64($0.rounded())) } ?? "nil" }
         func t(_ s: RawStat?, _ k: String) -> String { s?.strings[k] ?? "nil" }
+        func secs(_ s: RawStat?, _ k: String) -> String { s?.numbers[k].map { String(format: "%.2f", $0) } ?? "nil" }
         let out = stats.first { $0.type == "outbound-rtp" && kind($0) == "video" }
         let inn = stats.first { $0.type == "inbound-rtp" && kind($0) == "video" }
         var pair: RawStat?
@@ -84,10 +85,35 @@ public enum CallDiagnostics {
         guard out != nil || inn != nil else { return nil }
         return "videoStats out[bytesSent=\(n(out, "bytesSent")) framesEncoded=\(n(out, "framesEncoded")) framesSent=\(n(out, "framesSent")) "
             + "encoder=\(t(out, "encoderImplementation")) limit=\(t(out, "qualityLimitationReason")) target=\(n(out, "targetBitrate")) "
-            + "size=\(n(out, "frameWidth"))x\(n(out, "frameHeight"))] "
+            + "size=\(n(out, "frameWidth"))x\(n(out, "frameHeight")) fps=\(n(out, "framesPerSecond")) "
+            + "resChanges=\(n(out, "qualityLimitationResolutionChanges"))] "
             + "in[bytesReceived=\(n(inn, "bytesReceived")) framesReceived=\(n(inn, "framesReceived")) framesDecoded=\(n(inn, "framesDecoded")) "
-            + "pli=\(n(inn, "pliCount")) decoder=\(t(inn, "decoderImplementation"))] "
+            + "pli=\(n(inn, "pliCount")) decoder=\(t(inn, "decoderImplementation")) "
+            + "fps=\(n(inn, "framesPerSecond")) freezes=\(n(inn, "freezeCount")) freezeSecs=\(secs(inn, "totalFreezesDuration")) "
+            + "dropped=\(n(inn, "framesDropped")) nack=\(n(inn, "nackCount"))] "
             + "availableOutgoing=\(n(pair, "availableOutgoingBitrate"))"
+    }
+
+    /// `iceState <state>`: every ICE connection state change.
+    public static func iceStateLine(_ state: IceState) -> String { "iceState \(state)" }
+
+    /// The selected candidate pair as `icePath local=<type> remote=<type> proto=<udp|tcp> rtt=<ms>`; nil without a selected
+    /// pair. Candidate types and protocol only, each from a fixed set: never an address, port or candidate string.
+    public static func icePathLine(_ stats: [RawStat]) -> String? {
+        guard let p = icePath(stats) else { return nil }
+        return "icePath local=\(p.local) remote=\(p.remote) proto=\(p.proto) rtt=\(p.rtt)"
+    }
+
+    fileprivate static func icePath(_ stats: [RawStat]) -> (local: String, remote: String, proto: String, rtt: String)? {
+        guard let tid = stats.first(where: { $0.type == "transport" })?.strings["selectedCandidatePairId"],
+              let pair = stats.first(where: { $0.id == tid }),
+              let lid = pair.strings["localCandidateId"], let rid = pair.strings["remoteCandidateId"],
+              let l = stats.first(where: { $0.id == lid }), let r = stats.first(where: { $0.id == rid }) else { return nil }
+        let types: Set<String> = ["host", "srflx", "prflx", "relay"]
+        func type(_ s: RawStat) -> String { s.strings["candidateType"].flatMap { types.contains($0) ? $0 : nil } ?? "unknown" }
+        let proto = ["udp", "tcp"].contains(l.strings["protocol"] ?? "") ? l.strings["protocol"]! : "unknown"
+        let rtt = pair.numbers["currentRoundTripTime"].map { String(Int(($0 * 1000).rounded())) } ?? "nil"
+        return (type(l), type(r), proto, rtt)
     }
 
     #if canImport(os)
@@ -98,5 +124,18 @@ public enum CallDiagnostics {
         #if canImport(os)
         logger.info("\(message, privacy: .public)")
         #endif
+    }
+}
+
+/// Logs the selected path once when it is first known and again only when its types or protocol change (not on rtt alone).
+public struct IcePathTracker: Sendable {
+    private var last: String?
+    public init() {}
+    public mutating func update(_ stats: [RawStat]) -> String? {
+        guard let p = CallDiagnostics.icePath(stats) else { return nil }
+        let key = "\(p.local)/\(p.remote)/\(p.proto)"
+        guard key != last else { return nil }
+        last = key
+        return CallDiagnostics.icePathLine(stats)
     }
 }

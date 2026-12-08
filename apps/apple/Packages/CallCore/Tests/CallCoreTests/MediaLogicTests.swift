@@ -130,4 +130,44 @@ final class MediaLogicTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(total, Double(audio + top.minBps) * QualityAdaptor.stepUpMargin, "\(mode) steps up")
         }
     }
+
+    // MARK: capture plan (no camera restart on tier changes)
+
+    func testCaptureTierIsTheCeilingsTopTier() {
+        XCTAssertEqual(MediaLogic.captureTier(ceiling: .high), .p1080)
+        XCTAssertEqual(MediaLogic.captureTier(ceiling: .balanced), .p360)
+        XCTAssertEqual(MediaLogic.captureTier(ceiling: .dataSaver), .p180)
+        XCTAssertEqual(MediaLogic.captureTier(ceiling: .ultraLow), .p180)
+    }
+
+    func testTierChangesWithinCeilingNeverRestartCapture() {
+        for ceiling in DataMode.allCases {
+            let cap = MediaLogic.captureTier(ceiling: ceiling)
+            for tier in VideoTier.allCases {
+                let plan = MediaLogic.capturePlan(running: true, capturedTier: cap, tier: tier, ceiling: ceiling)
+                XCTAssertFalse(plan.restart, "\(ceiling) \(tier)")
+                XCTAssertEqual(plan.captureTier, cap)
+            }
+        }
+    }
+
+    func testOutputSizeFollowsEffectiveTier() {
+        let plan = MediaLogic.capturePlan(running: true, capturedTier: .p1080, tier: .p360, ceiling: .high)
+        XCTAssertEqual(plan.width, 640); XCTAssertEqual(plan.height, 360); XCTAssertEqual(plan.fps, 20)
+        // A tier above the ceiling is clamped.
+        let clamped = MediaLogic.capturePlan(running: true, capturedTier: .p360, tier: .p1080, ceiling: .balanced)
+        XCTAssertEqual(clamped.height, 360); XCTAssertFalse(clamped.restart)
+    }
+
+    func testRestartWhenVideoTurnsOnOrCeilingNeedsAnotherFormat() {
+        XCTAssertTrue(MediaLogic.capturePlan(running: false, capturedTier: nil, tier: .p360, ceiling: .high).restart)
+        XCTAssertEqual(MediaLogic.capturePlan(running: false, capturedTier: nil, tier: .p360, ceiling: .high).captureTier, .p1080)
+        // Stopped capture restarts even if the old tier matches.
+        XCTAssertTrue(MediaLogic.capturePlan(running: false, capturedTier: .p1080, tier: .p360, ceiling: .high).restart)
+        // Ceiling dropped from high to balanced.
+        XCTAssertTrue(MediaLogic.capturePlan(running: true, capturedTier: .p1080, tier: .p360, ceiling: .balanced).restart)
+        XCTAssertEqual(MediaLogic.capturePlan(running: true, capturedTier: .p1080, tier: .p360, ceiling: .balanced).captureTier, .p360)
+        // Same capture tier for dataSaver and ultraLow: no restart between them.
+        XCTAssertFalse(MediaLogic.capturePlan(running: true, capturedTier: .p180, tier: .p180, ceiling: .ultraLow).restart)
+    }
 }

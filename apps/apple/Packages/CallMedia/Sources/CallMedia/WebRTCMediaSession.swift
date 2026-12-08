@@ -574,7 +574,10 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         func peerConnection(_ pc: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) {}
 
         func peerConnection(_ pc: RTCPeerConnection, didChange newState: RTCIceConnectionState) {
-            if let s = MediaLogic.iceState(fromRTCRaw: newState.rawValue) { owner?.continuation.yield(.iceState(s)) }
+            if let s = MediaLogic.iceState(fromRTCRaw: newState.rawValue) {
+                CallDiagnostics.log(CallDiagnostics.iceStateLine(s))
+                owner?.continuation.yield(.iceState(s))
+            }
         }
         func peerConnection(_ pc: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {
             owner?.continuation.yield(.localCandidate(

@@ -9,11 +9,13 @@ public protocol StatsSource: Sendable {
 public actor StatsSampler {
     private let source: StatsSource
     private var aggregator = MediaStatsAggregator()
+    private var icePath = IcePathTracker()
     public init(source: StatsSource) { self.source = source }
 
     public func sample() async -> MediaStats {
         let raw = await source.rawStats()
         if let line = CallDiagnostics.videoStatsLine(raw) { CallDiagnostics.log(line) }
+        if let line = icePath.update(raw) { CallDiagnostics.log(line) }
         return aggregator.aggregate(raw)
     }
 }

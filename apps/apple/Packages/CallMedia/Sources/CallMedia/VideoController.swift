@@ -90,7 +90,6 @@ final class VideoController: @unchecked Sendable {
             }
             sender.parameters = params
         }
-        if capturer != nil { source.adaptOutputFormat(toWidth: Int32(p.width), height: Int32(p.height), fps: Int32(p.fps)) }
         track.isEnabled = true
         sender?.track = track
         for (i, e) in (sender?.parameters.encodings ?? []).enumerated() {
@@ -99,9 +98,22 @@ final class VideoController: @unchecked Sendable {
                 scaleResolutionDownBy: e.scaleResolutionDownBy?.doubleValue, index: i))
         }
         guard capturer != nil else { return }
-        // The camera already runs at this tier (started before the peer connection existed): only the sender was missing.
-        if lock.withLock({ running != nil && lastTierStore == tier }) { return }
-        await startCapture(tier: tier, fps: p.fps, position: lock.withLock { position })
+        // The camera runs at the ceiling's top tier format and stays there: a tier change only adapts the output size.
+        // It restarts only when video turns on, the ceiling needs another format, or the camera is switched.
+        let (isRunning, captured) = lock.withLock { (running != nil, lastTierStore) }
+        let plan = MediaLogic.capturePlan(running: isRunning, capturedTier: captured, tier: tier, ceiling: ceiling)
+        source.adaptOutputFormat(toWidth: Int32(plan.width), height: Int32(plan.height), fps: Int32(plan.fps))
+        if !plan.restart {
+            Self.log.info("adaptOutput tier=\(String(describing: tier), privacy: .public) size=\(plan.width, privacy: .public)x\(plan.height, privacy: .public) fps=\(plan.fps, privacy: .public) (capture \(self.capturedSizeText, privacy: .public) kept)")
+            return
+        }
+        await startCapture(tier: plan.captureTier, fps: MediaLogic.videoParameters(plan.captureTier).fps, position: lock.withLock { position })
+    }
+
+    private var capturedSizeText: String {
+        guard let t = lastTier else { return "none" }
+        let p = MediaLogic.videoParameters(t)
+        return "\(p.width)x\(p.height)"
     }
 
     /// Restarts capture on the other camera at the same tier. Does nothing when capture is not running
