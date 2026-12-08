@@ -39,6 +39,8 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
     /// wrapper's dealloc removes the sinks added through it. Behind `lock`.
     private var remoteTrack: RTCVideoTrack?
     private var lastLoggedRemoteFrames = -1                        // behind `lock`
+    private var lastRemoteLogKey = ""                              // behind `lock`
+    private var lastRemoteLogAt: Date?                             // behind `lock`
     private static let log = Logger(subsystem: "app.messenger", category: "calls")
     private var localRenderers: [any RTCVideoRenderer] = []    // behind `lock`
     private var localAttachments = 0                           // renderers handed to the video track (tests); behind `lock`
@@ -84,7 +86,10 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
     /// Shows the other side's video in `renderer` (an `RTCMTLVideoView`). The renderer is kept until removed
     /// and is attached to the remote track as soon as one exists, so adding it before the call connects is fine.
     public func addRemoteRenderer(_ renderer: any RTCVideoRenderer) {
-        lock.withLock { remoteRenderers.append(RemoteRendererForwarder(renderer)) }
+        lock.withLock {
+            guard !remoteRenderers.contains(where: { $0.target === renderer }) else { return }
+            remoteRenderers.append(RemoteRendererForwarder(renderer))
+        }
         refreshRemoteRenderers()
     }
 
@@ -121,8 +126,9 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
     private func refreshRemoteRenderers() {
         let (pc, ours): (RTCPeerConnection?, RTCRtpSender?) = lock.withLock { (self.pc, videoSender) }
         let fresh = Self.remoteVideoTrack(of: pc, ours: ours)   // WebRTC is queried outside the lock
-        let (old, oldForwarders, track, toAttach): (RTCVideoTrack?, [RemoteRendererForwarder], RTCVideoTrack?, [RemoteRendererForwarder]) = lock.withLock {
-            if closed { return (nil, [], nil, []) }
+        let (old, oldForwarders, track, toAttach, changedTo): (RTCVideoTrack?, [RemoteRendererForwarder], RTCVideoTrack?, [RemoteRendererForwarder], String?) = lock.withLock {
+            if closed { return (nil, [], nil, [], nil) }
+            var changedTo: String?
             var old: RTCVideoTrack?
             var oldForwarders: [RemoteRendererForwarder] = []
             if let fresh, remoteTrack?.trackId != fresh.trackId {
@@ -130,29 +136,43 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
                 oldForwarders = remoteRenderers
                 for f in remoteRenderers { f.attachedTrackId = nil }
                 remoteTrack = fresh
-                Self.log.info("remoteTrack changed track=\(fresh.trackId, privacy: .public)")
+                changedTo = fresh.trackId
             }
-            guard let current = remoteTrack else { return (old, oldForwarders, nil, []) }
+            guard let current = remoteTrack else { return (old, oldForwarders, nil, [], changedTo) }
             let pending = remoteRenderers.filter { $0.attachedTrackId != current.trackId }
             for f in pending { f.attachedTrackId = current.trackId }
-            return (old, oldForwarders, current, pending)
+            return (old, oldForwarders, current, pending, changedTo)
         }
+        if let changedTo { Self.log.info("remoteTrack changed track=\(changedTo, privacy: .public)") }
         for f in oldForwarders { old?.remove(f) }
         guard let track else { return }
-        for f in toAttach { track.add(f) }
+        for f in toAttach {
+            track.add(f)
+            // A concurrent remove or track change may have run while this was outside the lock: undo the attach.
+            let stale = lock.withLock { !(remoteRenderers.contains { $0 === f } && remoteTrack === track) }
+            if stale { track.remove(f) }
+        }
     }
 
-    /// Logs the remote render counters about every 2 s while the frame count changes.
+    /// Logs the remote render counters on the first frame, when the renderers or track change, then at most every 30 s.
     private func logRemoteRender() {
-        let (frames, size, count, id): (Int, CGSize, Int, String?) = lock.withLock {
-            (remoteRenderers.map { $0.frames }.max() ?? 0, remoteRenderers.last?.size ?? .zero, remoteRenderers.count, remoteTrack?.trackId)
-        }
-        let changed: Bool = lock.withLock {
-            if frames == lastLoggedRemoteFrames { return false }
+        let now = Date()
+        let (frames, size, count, id, doLog): (Int, CGSize, Int, String?, Bool) = lock.withLock {
+            let frames = remoteRenderers.map { $0.frames }.max() ?? 0
+            let size = remoteRenderers.last?.size ?? .zero
+            let count = remoteRenderers.count, id = remoteTrack?.trackId
+            let key = "\(count)/\(id ?? "")"
+            let first = frames > 0 && lastLoggedRemoteFrames <= 0
+            let keyChanged = key != lastRemoteLogKey && (frames > 0 || count > 0)
+            let periodic = frames != lastLoggedRemoteFrames && frames > 0
+                && now.timeIntervalSince(lastRemoteLogAt ?? .distantPast) >= 30
+            guard first || keyChanged || periodic else { return (frames, size, count, id, false) }
             lastLoggedRemoteFrames = frames
-            return true
+            lastRemoteLogKey = key
+            lastRemoteLogAt = now
+            return (frames, size, count, id, true)
         }
-        guard changed, frames > 0 || count > 0 else { return }
+        guard doLog else { return }
         Self.log.info("remoteRender frames=\(frames, privacy: .public) size=\(Int(size.width), privacy: .public)x\(Int(size.height), privacy: .public) renderers=\(count, privacy: .public) track=\(id ?? "none", privacy: .public)")
     }
 
