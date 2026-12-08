@@ -89,10 +89,13 @@ public actor InboxProcessor {
         await acquire(.fetch)
         var fetched = 0
         var failure: Error?
+        let started = Date()
         do {
             fetched = try await fetch(maxItems: maxItems)
+            AppEvent.log(.sync, "inbox", .ok, .n(fetched), .ms(since: started))
         } catch {
             failure = error
+            AppEvent.log(.sync, "inbox", .fail, .ms(since: started), .err(error))
         }
         release(.fetch)
         // Items stored before a failure are still processed.
@@ -113,6 +116,7 @@ public actor InboxProcessor {
             // The server only accepts the report for items this device has not acknowledged yet, so it goes first.
             await reportReceived(page.items)
             try await deps.server.ackInbox(upTo: last)
+            AppEvent.log(.sync, "ack", .ok, .n(page.items.count))
             try deps.repo.set(Self.cursorKey, Data(String(last).utf8))
             if let onDevicesChanged = devicesChangedHook.get(), !changed.isEmpty {
                 let ids = Array(Set(changed.flatMap { $0.conversations ?? [$0.conversationID] })).sorted()
@@ -232,6 +236,7 @@ public actor InboxProcessor {
                 if step == .stop { break scan }
                 if case .stored(let message)? = applied, message.senderAccount != deps.me.accountID, !message.undecryptable {
                     newMessages[message.chatID, default: []].append(message.id)
+                    AppEvent.log(.receive, "stored", .ok, .id(message.id))
                     // Nothing is fetched on behalf of a blocked member of a group.
                     if !(ChatID.isGroup(message.chatID) && ((try? deps.repo.isBlocked(message.senderAccount)) ?? false)) {
                         storedFromOthers.append(message)
@@ -341,6 +346,7 @@ public actor InboxProcessor {
             let hash = PortableSHA256.hash(raw.payload)
             if try repo.isProcessed(hash: hash) {
                 try repo.deleteRaw(cursor: raw.cursor)
+                AppEvent.log(.receive, "duplicate", .ok, .kind("processed"))
                 return (.done, nil)
             }
             if try handler.isEchoedOwnCommit(raw, db: repo) {
@@ -414,6 +420,7 @@ public actor InboxProcessor {
                 if try repo.isProcessed(hash: hash) {
                     pendingJoins[raw.cursor] = nil
                     try repo.deleteRaw(cursor: raw.cursor)
+                    AppEvent.log(.receive, "duplicate", .ok, .kind("processed"))
                     return nil
                 }
                 if try handler.isEchoedOwnCommit(raw, db: repo) {
@@ -430,11 +437,16 @@ public actor InboxProcessor {
                 } else {
                     do {
                         incoming = try await deps.mls.process(raw.payload)
+                        AppEvent.log(.receive, "decrypt", .ok, .kind(raw.kind == "message" ? "message" : "handshake"))
                     } catch MLSError.busy {
+                        AppEvent.log(.receive, "decrypt", .retry, .reason("engine_busy"))
                         throw MLSError.busy
                     } catch MLSError.storage(let reason) {
+                        AppEvent.log(.receive, "decrypt", .retry, .reason("storage"))
                         throw MLSError.storage(reason)  // possibly temporary (disk): retry later
                     } catch {
+                        AppEvent.log(.receive, "decrypt", .fail, .kind(raw.kind == "message" ? "message" : "handshake"), .err(error))
+                        if raw.kind == "commit" { AppEvent.log(.crypto, "commit", .fail, .err(error)) }
                         // Anything else the engine rejects is permanent for this payload.
                         try repo.transaction {
                             try placeholderOrPark(raw, reason: "mls_error", group: isGroupWelcome)
@@ -462,6 +474,7 @@ public actor InboxProcessor {
                                 info: serverInfo, adder: raw.senderAccount)
                         } catch {
                             let name = Self.failureName(error)
+                            AppEvent.log(.crypto, "group_join", .fail, .err(error))
                             if Self.isPermanentJoinFailure(error) {
                                 failure = name
                             } else {
@@ -486,6 +499,7 @@ public actor InboxProcessor {
                             return nil
                         }
                         try plan.store(in: repo)
+                        AppEvent.log(.crypto, "group_join", .ok)
                         return try handler.apply(incoming, raw: raw, db: repo, memberKeys: plan.keys)
                     }
                     pendingJoins[raw.cursor] = nil
@@ -499,6 +513,7 @@ public actor InboxProcessor {
                 }
                 return try repo.transaction {
                     if unreadable { try Membership.markUnreadable(conversationID: raw.conversationID, db: repo) }
+                    if raw.kind == "commit" { AppEvent.log(.crypto, "commit", .ok, .reason(unreadable ? "members_unreadable" : "applied")) }
                     let result = try handler.apply(incoming, raw: raw, db: repo, memberKeys: keys, knownGroupAccounts: knownGroupAccounts)
                     try repo.markProcessed(hash: hash)
                     try repo.deleteRaw(cursor: raw.cursor)
