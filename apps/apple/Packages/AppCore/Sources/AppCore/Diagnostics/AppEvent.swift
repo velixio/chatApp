@@ -126,12 +126,21 @@ public enum AppEventFormat {
 public enum AppEvent {
     public static let subsystem = "app.messenger"
 
+    /// Set by a process that never uploads its own log (the notification extension): every event is also kept
+    /// in this file for the app to upload.
+    public static func mirror(to file: ExtensionLogFile?) { mirrorState.current = file }
+    private static let mirrorState = MirrorState()
+
     public static func log(_ area: LogArea, _ operation: StaticString, _ outcome: LogOutcome, _ keys: LogKey...) {
         emit(area, operation, outcome, keys)
     }
 
     static func emit(_ area: LogArea, _ operation: StaticString, _ outcome: LogOutcome, _ keys: [LogKey]) {
         let text = AppEventFormat.line(area, operation, outcome, keys)
+        if let file = mirrorState.current {
+            file.append(AppLogLine(at: Date(), level: outcome == .fail ? .error : outcome == .retry ? .notice : .info,
+                                   cat: AppLogFilter.cat(subsystem: subsystem, category: area.rawValue), msg: text))
+        }
         #if canImport(os)
         let logger = Logger(subsystem: subsystem, category: area.rawValue)
         switch outcome {
@@ -140,5 +149,14 @@ public enum AppEvent {
         case .ok: logger.info("\(text, privacy: .public)")
         }
         #endif
+    }
+}
+
+private final class MirrorState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var file: ExtensionLogFile?
+    var current: ExtensionLogFile? {
+        get { lock.lock(); defer { lock.unlock() }; return file }
+        set { lock.lock(); defer { lock.unlock() }; file = newValue }
     }
 }

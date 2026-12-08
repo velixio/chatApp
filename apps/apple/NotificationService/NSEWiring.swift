@@ -13,8 +13,14 @@ import UserNotifications
 /// extension never throws and never logs.
 enum NSEWiring {
     static func process(pushData: Data, deadline: Date) async -> NotificationOutcome {
-        guard let deps = makeDeps() else { return .fallback }
-        guard let adapters = NSEAdapters.make(deps: deps) else { return .fallback }
+        guard let deps = makeDeps() else {
+            AppEvent.log(.push, "extension_setup", .fail, .reason("no_session_or_storage"))
+            return .fallback
+        }
+        guard let adapters = NSEAdapters.make(deps: deps) else {
+            AppEvent.log(.push, "extension_setup", .fail, .reason("adapters"))
+            return .fallback
+        }
         let processor = NotificationProcessor(
             deps: deps, handler: adapters.handler, inbox: adapters.inbox,
             conversations: adapters.conversations, strings: NotificationStrings.localized())

@@ -1,5 +1,7 @@
 import AppCore
 import Foundation
+import LocalStore
+import Messaging
 import MetricKit
 import OSLog
 import ServerKit
@@ -102,7 +104,12 @@ final class AppLogRecorder {
         let result = await Task.detached(priority: .utility) {
             Self.read(since: since, bundleID: bundleID)
         }.value
-        queue.add(result.lines, newest: result.newest)
+        // The notification extension keeps its own lines in the app group; they go into the same queue with their times.
+        var extensionLines: [AppLogLine] = []
+        if let group = MessagingLocations.appGroupID, let container = StoreLocation.appGroup(group) {
+            extensionLines = ExtensionLogFile(container: container).take()
+        }
+        queue.add(result.lines + extensionLines, newest: result.newest)
     }
 
     private func upload(_ trigger: AppLogTrigger) async {
