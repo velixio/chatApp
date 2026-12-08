@@ -64,7 +64,8 @@ func New(d core.Deps) *App {
 	d.Live = rt
 
 	dl := delivery.New(d)
-	d.Groups = dl // account deletion takes the account out of its groups
+	d.Groups = dl  // account deletion takes the account out of its groups
+	d.Devices = dl // a new device tells the contacts' devices to reconcile
 	id := identity.New(d)
 	dl.HandleFrames(rt)
 	cl := calls.New(d, rt)

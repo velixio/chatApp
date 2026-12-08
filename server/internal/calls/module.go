@@ -151,6 +151,11 @@ func (m *Module) invite(ctx context.Context, from core.Principal, data json.RawM
 	if err != nil {
 		return nil, err
 	}
+	// Only active devices ring: one not seen for 30 days is stale.
+	devs, err = m.activeOnly(ctx, devs)
+	if err != nil {
+		return nil, err
+	}
 	blocked, err := m.d.Blocks.IsBlocked(ctx, f.To, from.AccountID)
 	if err != nil {
 		return nil, err
@@ -395,4 +400,38 @@ func wirePayload(data any) any {
 	}
 	out["payload"] = httpx.Bytes(p)
 	return out
+}
+
+// activeWindow is how long a device may go unseen and still ring.
+const activeWindow = 30 * 24 * time.Hour
+
+// activeOnly keeps the devices seen within activeWindow.
+func (m *Module) activeOnly(ctx context.Context, devs []string) ([]string, error) {
+	if len(devs) == 0 {
+		return devs, nil
+	}
+	rows, err := m.d.DB.Query(ctx, `select id::text from devices where id = any($1::uuid[]) and last_seen_at > $2`,
+		devs, m.d.Now().Add(-activeWindow))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	live := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		live[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(devs))
+	for _, d := range devs {
+		if live[d] {
+			out = append(out, d)
+		}
+	}
+	return out, nil
 }

@@ -60,3 +60,10 @@ racing), and a call ringing two devices where the second answer ends with answer
 ## Review
 Protocol state and MLS membership: owner review list; an independent review of each part before
 merge.
+
+## Known edges
+- Removal race: a device that was removed as stale (or whose removal commit is in flight) can come back, since its next request refreshes `last_seen_at`. It then shows up again in `missingDevices` and is re-added with a fresh KeyPackage. That is the intended repair, not an error.
+- `last_seen_at` is refreshed only by HTTP requests, and at most once a minute. A device that only holds a WebSocket open is not refreshed by that, so "active" can lag by up to a minute plus the idle time of its last request.
+- Revoked or deleted devices leave `conversation_devices` at once, but stay leaves of the MLS tree. The server keeps a tombstone per (conversation, device) (90 days) and lists it in `staleDevices` until a commit removes it.
+- An account holds at most 10 devices. The 11th creation drops the stale device seen longest ago, or is refused with `409 too_many_devices` when none is stale.
+- In a direct conversation, the devices of an account that blocked the caller are in neither list, and a block also stops `devices.changed` going to the blocked account.

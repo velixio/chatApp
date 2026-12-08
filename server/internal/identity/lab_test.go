@@ -13,7 +13,18 @@ import (
 
 func labCmd(t *testing.T, lab bool) (core.Deps, *identity.Module, core.Command) {
 	t.Helper()
-	d, _ := testkit.NewDeps(t, func(d *core.Deps) { d.Config.LabMode = lab })
+	return labCmdWith(t, nil, func(d *core.Deps) { d.Config.LabMode = lab })
+}
+
+func labCmdWith(t *testing.T, obs core.DeviceObserver, opts ...func(*core.Deps)) (core.Deps, *identity.Module, core.Command) {
+	t.Helper()
+	opts = append([]func(*core.Deps){func(d *core.Deps) {
+		d.Config.LabMode = true
+		if obs != nil {
+			d.Devices = obs
+		}
+	}}, opts...)
+	d, _ := testkit.NewDeps(t, opts...)
 	m := identity.New(d)
 	cmd := m.Commands()["lab session"]
 	if cmd == nil {

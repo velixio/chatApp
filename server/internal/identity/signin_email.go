@@ -155,6 +155,7 @@ func (m *Module) emailSignInFinish(w http.ResponseWriter, r *http.Request) error
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
+	m.deviceCreated(ctx, accountID, deviceID)
 	httpx.JSON(w, http.StatusOK, map[string]string{"accountID": accountID, "deviceID": deviceID, "sessionToken": token})
 	return nil
 }

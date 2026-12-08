@@ -51,6 +51,9 @@ func (m *Module) issueSession(ctx context.Context, tx pgx.Tx, accountID, deviceN
 	if suspended {
 		return "", "", core.ErrSuspended
 	}
+	if err := m.makeRoom(ctx, tx, accountID); err != nil {
+		return "", "", err
+	}
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return "", "", err
@@ -109,4 +112,33 @@ func (m *Module) Verify(ctx context.Context, token string) (core.Principal, erro
 		}
 	}
 	return p, nil
+}
+
+// maxDevices is how many devices an account may hold.
+const maxDevices = 10
+
+// staleAfter is how long a device may go unseen before it counts as stale.
+const staleAfter = 30 * 24 * time.Hour
+
+// makeRoom keeps an account at no more than maxDevices: at the limit it
+// removes the stale device seen longest ago (its conversations tombstone it),
+// and when none is stale it refuses with too_many_devices.
+func (m *Module) makeRoom(ctx context.Context, tx pgx.Tx, accountID string) error {
+	var n int
+	if err := tx.QueryRow(ctx, `select count(*) from devices where account_id = $1`, accountID).Scan(&n); err != nil {
+		return err
+	}
+	if n < maxDevices {
+		return nil
+	}
+	tag, err := tx.Exec(ctx,
+		`delete from devices where id = (select id from devices where account_id = $1 and last_seen_at <= $2
+		   order by last_seen_at, id limit 1)`, accountID, m.d.Now().Add(-staleAfter))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return httpx.Err("too_many_devices", "this account already has 10 devices; remove one first")
+	}
+	return nil
 }

@@ -231,6 +231,7 @@ func (m *Module) linkClaimHandler(w http.ResponseWriter, r *http.Request) error 
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
+	m.deviceCreated(ctx, *accountID, deviceID)
 	var sealedOut *string
 	if sealed != nil {
 		s := base64.RawURLEncoding.EncodeToString(sealed)

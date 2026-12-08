@@ -12,15 +12,15 @@ const PLATFORMS = { iphone: "iPhone", mac: "Mac", android: "Android" };
 
 async function signOutDevice(acc, dev, button) {
   const ok = await confirmDialog(
-    "Sign out " + dev.name + "? It must sign in again.",
+    "Remove " + dev.name + "? It is signed out and stops getting messages and calls.",
     null,
-    { title: "Sign out this device", confirmLabel: "Sign out device", danger: true },
+    { title: "Remove this device", confirmLabel: "Remove device", danger: true },
   );
   if (!ok) return;
   await withBusy(button, async () => {
     try {
       await api("POST", "/admin/api/accounts/" + encodeURIComponent(acc.id) + "/devices/" + encodeURIComponent(dev.id) + "/revoke");
-      notice("Device signed out.");
+      notice("Device removed.");
       await load();
       focusOn(document.getElementById("devices-title"));
     } catch (err) {
@@ -144,9 +144,9 @@ function render(acc) {
     devPanel.appendChild(emptyState("No devices", "Not signed in anywhere", "server"));
   } else {
     const body = devices.map((d) => {
-      const b = el("button", { type: "button", className: "secondary", "aria-label": "Sign out this device: " + d.name }, "Sign out");
+      const b = el("button", { type: "button", className: "secondary", "aria-label": "Remove device: " + d.name }, "Remove device");
       b.addEventListener("click", () => signOutDevice(acc, d, b));
-      return [d.name, badge(PLATFORMS[d.platform] || d.platform), formatTime(d.createdAt), formatTime(d.lastSeenAt), appCell(d), osCell(d), b];
+      return [d.name, badge(PLATFORMS[d.platform] || d.platform), formatTime(d.createdAt), el("span", {}, formatTime(d.lastSeenAt), " ", d.active ? badge("Active", "ok") : badge("Stale", "warn")), appCell(d), osCell(d), b];
     });
     devPanel.appendChild(table("Devices", ["Name", "Type", "Added", "Last seen", "App", "System", "Action"], body));
   }
