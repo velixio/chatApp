@@ -23,9 +23,10 @@ public struct CallPhaseTimer: Sendable {
     }
 
     /// The log line for `name`, or nil when it was logged already. The first mark is t=0.
-    public mutating func mark(_ name: String) -> String? {
+    /// `at` is when the phase really happened (the button press), when that is earlier than now.
+    public mutating func mark(_ name: String, at when: Date? = nil) -> String? {
         guard seen.insert(name).inserted else { return nil }
-        let now = clock.now
+        let now = when ?? clock.now
         let start = origin ?? now
         origin = start
         let ms = Int((now.timeIntervalSince(start) * 1000).rounded())

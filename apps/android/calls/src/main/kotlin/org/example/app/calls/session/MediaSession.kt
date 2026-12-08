@@ -21,6 +21,9 @@ interface MediaSession {
     val events: Flow<MediaEvent>
     /** [caller] is true for the side that rings: it gathers candidates during the ring ([CallPhaseTimer.candidatePoolSize]). */
     suspend fun configure(iceServers: List<IceServer>, policy: IceTransportPolicy, video: Boolean, caller: Boolean = false)
+
+    /** Called once, when the camera's first frame reaches the local picture (the call's phase timing). The default never calls it. */
+    fun setFirstLocalFrameHandler(handler: () -> Unit) {}
     suspend fun makeOffer(receive: AudioProfile, iceRestart: Boolean): String
     suspend fun acceptOffer(sdp: String, send: AudioProfile, receive: AudioProfile): String
     suspend fun acceptAnswer(sdp: String, send: AudioProfile)

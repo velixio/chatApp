@@ -10,11 +10,11 @@ class CallPhaseTimer(callId: String, caller: Boolean, private val clock: Clock) 
     private var origin: Long? = null
     private val seen = HashSet<String>()
 
-    /** The log line for [name], or null when it was logged already. The first mark is t=0. */
+    /** The log line for [name], or null when it was logged already. The first mark is t=0. [atMs] is when it really happened (the button press), when earlier than now. */
     @Synchronized
-    fun mark(name: String): String? {
+    fun mark(name: String, atMs: Long? = null): String? {
         if (!seen.add(name)) return null
-        val now = clock.nowMs()
+        val now = atMs ?: clock.nowMs()
         val start = origin ?: now
         origin = start
         return "call.phase $name call=$short role=$role t=${now - start}"

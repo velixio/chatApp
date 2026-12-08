@@ -25,6 +25,8 @@ public protocol MediaSession: AnyObject, Sendable {
     /// `caller` is true for the side that rings: it gathers candidates during the ring (`MediaLogic.candidatePoolSize`).
     /// The callee gathers nothing until it has its offer. The default ignores the role.
     func configure(iceServers: [IceServer], policy: IceTransportPolicy, video: Bool, caller: Bool) async throws
+    /// Reports the first local camera frame (for the call's phase timing), once. A session that cannot may ignore it.
+    func setFirstLocalFrameHandler(_ handler: @escaping @Sendable () -> Void)
     func makeOffer(receive: AudioProfile, iceRestart: Bool) async throws -> String
     func acceptOffer(_ sdp: String, send: AudioProfile, receive: AudioProfile) async throws -> String
     func acceptAnswer(_ sdp: String, send: AudioProfile) async throws
@@ -49,6 +51,8 @@ public protocol MediaSession: AnyObject, Sendable {
 }
 
 public extension MediaSession {
+    /// Called once, when the camera's first frame reaches the local picture. The default never calls it.
+    func setFirstLocalFrameHandler(_ handler: @escaping @Sendable () -> Void) {}
     func configure(iceServers: [IceServer], policy: IceTransportPolicy, video: Bool, caller: Bool) async throws {
         try await configure(iceServers: iceServers, policy: policy, video: video)
     }

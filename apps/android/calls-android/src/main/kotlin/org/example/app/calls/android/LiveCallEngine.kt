@@ -143,7 +143,12 @@ class LiveCallEngine(
 
     // CallEngine
 
-    override fun start(contactId: String, video: Boolean) = enqueue {
+    override fun start(contactId: String, video: Boolean) {
+        pendingTapMs = clock.nowMs()   // the button press: the phase-timing lines measure from here
+        startQueued(contactId, video)
+    }
+
+    private fun startQueued(contactId: String, video: Boolean) = enqueue {
         if (live) return@enqueue
         if (org.example.app.core.groups.ChatID.isGroup(contactId)) return@enqueue // a group chat ID is no one to call
         val peer = peers.peer(contactId)
@@ -346,7 +351,8 @@ class LiveCallEngine(
 
     // The queue
 
-    private var phases: CallPhaseTimer? = null
+    @Volatile private var phases: CallPhaseTimer? = null
+    @Volatile private var pendingTapMs: Long? = null
     /** The invite goes out beside the media setup; later frames to the peer wait for it. */
     @Volatile private var inviteJob: Job? = null
 
@@ -355,15 +361,19 @@ class LiveCallEngine(
         return machine.ingest(e)
     }
 
-    private fun phase(name: String) {
-        val line = phases?.mark(name) ?: return
+    private fun phase(name: String, atMs: Long? = null) {
+        val line = phases?.mark(name, atMs) ?: return
         safely { log(line) }
     }
 
     /** Every machine input goes through here, so the phase-timing lines see it. */
     private fun handle(event: CallEvent): List<CallEffect> {
         when (event) {
-            is CallEvent.Start -> { phases = CallPhaseTimer(event.callID, caller = true, clock); phase("call.tap") }
+            is CallEvent.Start -> {
+                phases = CallPhaseTimer(event.callID, caller = true, clock)
+                phase("call.tap", pendingTapMs)
+                pendingTapMs = null
+            }
             is CallEvent.Incoming -> { phases = CallPhaseTimer(event.callID, caller = false, clock); phase("ring.received") }
             is CallEvent.Answer -> phase("answer.tapped")
             is CallEvent.LocalOffer -> phase("offer.ready")
@@ -389,6 +399,9 @@ class LiveCallEngine(
 
     /** Runs effects in order. An effect may produce the machine's next input; once the call ends, the rest of the batch is stale. */
     private suspend fun run(effects: List<CallEffect>) {
+        // The media session exists before the TURN servers do: the camera (the effects after the invite) starts without
+        // waiting for them, and the peer connection is built when they arrive.
+        if (effects.any { it is CallEffect.ConfigureMedia }) openMediaEarly()
         for (effect in effects) {
             val next = perform(effect) ?: continue
             run(handle(next))
@@ -405,7 +418,7 @@ class LiveCallEngine(
         CallEffect.Rollback -> quietly { it.rollback() }
         is CallEffect.AddCandidate -> quietly { it.add(effect.candidate) }
         is CallEffect.SetAudioMaxBitrate -> quietly { it.setAudioMaxBitrate(effect.bps) }
-        is CallEffect.SetVideo -> quietly { it.setVideo(effect.tier, effect.ceiling); if (effect.tier != null) phase("camera.first_local_frame") }   // capture started; the first frame follows within a frame time
+        is CallEffect.SetVideo -> quietly { it.setVideo(effect.tier, effect.ceiling) }
         is CallEffect.SetMuted -> quietly { it.setMuted(effect.on) }
         CallEffect.OpenAudio -> quietly { it.setAudioOpen(true); phase("audio.activated") }
         is CallEffect.PreviewAccept -> previewAccept(effect)
@@ -464,15 +477,45 @@ class LiveCallEngine(
         return kept?.takeIf { it.first == callId }?.second
     }
 
-    private suspend fun configure(effect: CallEffect.ConfigureMedia): CallEvent? {
+    private suspend fun openMediaEarly() {
         closeMedia()
-        return try {
+        try {
             val s = media.create()
             synchronized(sessionLock) {
                 session = s
                 mediaJob = scope.launch { s.events.collect { submit(CallEvent.Media(it)) } }
             }
-            val servers = takePreflight() ?: signaling.iceServers()
+            s.setFirstLocalFrameHandler { phase("camera.first_local_frame") }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // `configure` fails the call: there is no session.
+        }
+    }
+
+    /**
+     * The ICE servers: one try, one retry on a shorter limit. A server that is down does not end the call (that would ring the
+     * callee and then hang up on them): it goes on with no relay servers and ICE decides. "Calls off" and "suspended" are answers
+     * and end the call as before.
+     */
+    private suspend fun fetchServers(): List<org.example.app.calls.session.IceServer> {
+        for (limit in longArrayOf(2_000, 1_500)) {
+            try {
+                withTimeoutOrNull(limit) { signaling.iceServers() }?.let { return it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: org.example.app.contracts.ServerException) {
+                if (e.suspended || e.code == "calls_disabled") throw e
+            } catch (_: Exception) {
+            }
+        }
+        return emptyList()
+    }
+
+    private suspend fun configure(effect: CallEffect.ConfigureMedia): CallEvent? {
+        return try {
+            val s = session ?: run { openMediaEarly(); session } ?: return CallEvent.LocalFailure
+            val servers = takePreflight() ?: fetchServers()
             phase("turn.fetched")
             s.configure(servers, effect.policy, effect.video, caller = outgoing)
             phase("pc.configured")

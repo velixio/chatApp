@@ -139,6 +139,9 @@ final class LiveCallEngine {
 
     // MARK: - Calls
 
+    private var tapAt: Date?
+    private var pendingBeforeInvite: (@Sendable () async -> Void)?
+
     private var hasLiveCall: Bool { runner.map { !$0.isFinished } ?? false }
 
     private func makeRunner(callID: String, contactID: String) -> CallRunner {
@@ -293,10 +296,21 @@ final class LiveCallEngine {
 // MARK: - CallEngine
 
 extension LiveCallEngine: @MainActor CallEngine {
+    /// The button press that starts the next call, so the phase-timing lines measure from it and not from when the call
+    /// object was made (after the pre-call checks).
+    func noteTap() { tapAt = Date() }
+
+    /// For the next call started: awaited by the invite before it is sealed (see `CallRunner.beforeInvite`).
+    func setBeforeInvite(_ work: @escaping @Sendable () async -> Void) { pendingBeforeInvite = work }
+
     func start(with contact: Contact, video: Bool) {
         guard !hasLiveCall else { return }
         let callID = UUID().uuidString.lowercased()
         let r = makeRunner(callID: callID, contactID: contact.id)
+        if let tap = tapAt, Date().timeIntervalSince(tap) < 10 { r.noteTap(at: tap) }
+        tapAt = nil
+        r.beforeInvite = pendingBeforeInvite
+        pendingBeforeInvite = nil
         outgoing = true
         #if os(iOS)
         audio.configure()

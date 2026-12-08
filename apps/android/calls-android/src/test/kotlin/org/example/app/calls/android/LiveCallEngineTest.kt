@@ -110,6 +110,8 @@ class LiveCallEngineTest {
         @Volatile var configured = false
         @Volatile var lastIce: List<IceServer> = emptyList()
         @Volatile var lastCaller: Boolean? = null
+        @Volatile var videoBeforeConfigure: Boolean? = null
+        override suspend fun setVideo(tier: VideoTier?, ceiling: DataMode) { if (tier != null && videoBeforeConfigure == null) videoBeforeConfigure = !configured }
         override suspend fun configure(iceServers: List<IceServer>, policy: IceTransportPolicy, video: Boolean, caller: Boolean) { lastIce = iceServers; lastCaller = caller; configured = true }
         val offers = mutableListOf<Boolean>()
         val offerProfiles = mutableListOf<AudioProfile>()
@@ -119,7 +121,6 @@ class LiveCallEngineTest {
         override suspend fun rollback() = Unit
         override suspend fun add(candidate: IceCandidate) = Unit
         override suspend fun setAudioMaxBitrate(bps: Int) = Unit
-        override suspend fun setVideo(tier: VideoTier?, ceiling: DataMode) = Unit
         override suspend fun setMuted(on: Boolean) = Unit
         override suspend fun setNoiseSuppression(mode: NoiseSuppression) = Unit
         override suspend fun stats() = MediaStats()
@@ -254,6 +255,26 @@ class LiveCallEngineTest {
         runCurrent()
         assertEquals(listOf(CallFrame.INVITE), h.signaling.frames, "the ring did not wait for the media setup")
         assertEquals(false, h.session.configured)
+    }
+
+    @Test
+    fun aVideoCallStartsTheCameraBeforeThePeerConnectionIsBuilt() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.engine.start("bob", video = true)
+        runCurrent()
+        assertEquals(true, h.session.videoBeforeConfigure)
+    }
+
+    @Test
+    fun aTurnFetchThatFailsDoesNotEndTheCallItGoesOnWithoutServers() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.signaling.iceError = java.io.IOException("down")
+        h.engine.start("bob", video = false)
+        runCurrent()
+        assertTrue(h.session.configured)
+        assertEquals(emptyList(), h.session.lastIce)
+        assertEquals(CallPhase.Ringing, h.engine.state.value?.phase)
+        assertEquals(listOf(CallFrame.INVITE), h.signaling.frames)
     }
 
     @Test

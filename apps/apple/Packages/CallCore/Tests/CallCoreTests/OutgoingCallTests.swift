@@ -51,7 +51,7 @@ private func published(_ fx: [CallEffect]) -> CallState? {
         let (_, _, fx) = started(video: true, context: ctx(network: .wifi))
         let cfg = fx.firstIndex(of: .configureMedia(policy: .all, video: true))
         let cam = fx.firstIndex { if case .setVideo(let t, _) = $0 { t != nil } else { false } }
-        #expect(cfg != nil && cam != nil && cfg! < cam!)   // after the media is configured
+        #expect(cfg != nil && cam != nil && cam! < cfg!)   // before the peer connection: the camera does not wait for it
     }
 
     @Test func audioCallDoesNotStartTheCamera() {

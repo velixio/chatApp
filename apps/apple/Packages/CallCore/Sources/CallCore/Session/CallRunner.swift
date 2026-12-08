@@ -33,6 +33,11 @@ public final class CallRunner {
     private var mediaEvents: Task<Void, Never>?
     private var generation = 0
     private var phases: CallPhaseTimer
+    /// Awaited by the invite just before it is sealed, never by the media setup: the app uses it to finish the callee's
+    /// device reconcile, which the ring's encryption needs, while the camera and the peer connection already start.
+    public var beforeInvite: (@Sendable () async -> Void)?
+    /// The TURN servers, fetched in the background from the moment the call's media is opened (the tap), retried once.
+    private var turnTask: Task<Result<[IceServer], Error>, Never>?
 
     public init(context: CallContext, callID: String, contactID: String,
                 signaling: CallSignaling, sealer: CallSignalSealer, clock: Clock,
@@ -94,7 +99,60 @@ public final class CallRunner {
         }
     }
 
+    /// The call's moment of origin is the button press, which came before the runner did: `call.tap` is logged at t=0 for
+    /// that moment and every later phase is measured from it.
+    public func noteTap(at date: Date) {
+        if let line = phases.mark("call.tap", at: date) { log(line) }
+    }
+
+    /// Opens the media session at once, before the queue reaches `configureMedia`, so the camera (the effects after the
+    /// invite) starts without waiting for the TURN fetch, which runs beside it.
+    private func openMediaEarly() {
+        guard media == nil, turnTask == nil else { return }
+        let m = makeMedia()
+        media = m
+        mediaEvents?.cancel()
+        mediaEvents = Task { [weak self] in
+            for await e in m.events { self?.handle(.media(e)) }
+        }
+        m.setFirstLocalFrameHandler { [weak self] in
+            Task { @MainActor in self?.phase("camera.first_local_frame") }
+        }
+        let signaling = self.signaling
+        turnTask = Task { await Self.fetchTurn(signaling, log: log) }
+    }
+
+    /// The ICE servers: one try, one retry on a shorter limit. A server that is down does not end the call (that would
+    /// ring the callee and then hang up on them): it goes on with no relay servers, and ICE decides. Only "calls are off"
+    /// and "suspended" are answers, and they end the call as before.
+    private static func fetchTurn(_ signaling: CallSignaling, log: @Sendable (String) -> Void) async -> Result<[IceServer], Error> {
+        for limit in [Duration.seconds(2), .milliseconds(1_500)] {
+            do {
+                return .success(try await withLimit(limit) { try await signaling.iceServers() })
+            } catch let e as CallError where e == .disabled || e == .suspended {
+                return .failure(e)
+            } catch {
+                log("call: ice servers not fetched (\(type(of: error))), retrying")
+            }
+        }
+        log("call: going on without ice servers")
+        return .success([])
+    }
+
+    private struct TimedOut: Error {}
+
+    private static func withLimit<T: Sendable>(_ limit: Duration, _ op: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T?.self) { group in
+            group.addTask { try await op() }
+            group.addTask { try await Task.sleep(for: limit); return nil }
+            defer { group.cancelAll() }
+            guard let first = try await group.next(), let value = first else { throw TimedOut() }
+            return value
+        }
+    }
+
     private func process(_ effects: [CallEffect]) {
+        if effects.contains(where: { if case .configureMedia = $0 { true } else { false } }) { openMediaEarly() }
         var queued: [CallEffect] = []
         var publishState = false
         for effect in effects {
@@ -251,18 +309,14 @@ public final class CallRunner {
         switch effect {
         case .publish, .recordHistory: break   // handled in `handle`
         case .configureMedia(let policy, let video):
-            let servers = try await signaling.iceServers()
+            let servers = try await (turnTask?.value ?? .success([])).get()
             phase("turn.fetched")
             iceConfig = (servers, policy)
-            let m = makeMedia()
-            media = m
-            mediaEvents?.cancel()
-            mediaEvents = Task { [weak self] in
-                for await e in m.events { self?.handle(.media(e)) }
-            }
+            guard let m = media else { throw RunnerError.noMedia }
             try await m.configure(iceServers: servers, policy: policy, video: video, caller: machine.isOutgoing)
             phase("pc.configured")
         case .sendInvite(let p):
+            await beforeInvite?()
             try await signaling.invite(callID: callID, to: contactID, video: p.video ?? false,
                                        payload: try await sealer.seal(p, to: contactID))
             phase("invite.sent")
@@ -287,10 +341,10 @@ public final class CallRunner {
         case .setAudioMaxBitrate(let bps): await media?.setAudioMaxBitrate(bps)
         case .setVideo(let tier, let ceiling):
             await media?.setVideo(tier, ceiling: ceiling)
-            if tier != nil { phase("camera.first_local_frame") }   // capture started; the first frame follows within a frame time
         case .setMuted(let on): await media?.setMuted(on)
         case .setNoiseSuppression(let mode): await media?.setNoiseSuppression(mode)
         case .closeMedia:
+            turnTask?.cancel(); turnTask = nil
             ticker?.cancel(); ticker = nil
             mediaEvents?.cancel(); mediaEvents = nil
             for task in previewPromoted.values { task.cancel() }

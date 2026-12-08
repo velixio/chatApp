@@ -153,14 +153,15 @@ public struct CallSessionMachine: Sendable {
         var fx: [CallEffect] = [
             .sendInvite(CallSignalPayload(kind: .ring, callID: id, video: video, ceiling: ceiling,
                                           preview: ringOfferedPreview ? true : nil)),
-            .configureMedia(policy: policy, video: video),
         ]
-        // The camera starts while the call rings, so the caller sees their own picture. Nothing is sent: no
-        // offer exists yet (the callee makes it), and `closeMedia` stops the capture if the call ends unanswered.
+        // The camera starts at once, before the peer connection exists (the runner opens the media session first and
+        // fetches the TURN servers in the background), so the caller sees their own picture at the tap. Nothing is
+        // sent: no offer exists yet (the callee makes it), and `closeMedia` stops the capture if the call ends unanswered.
         if let tier = adaptor.currentTier {
             fx.append(.setVideo(tier, ceiling: effectiveCeiling))   // lastSentCeiling stays nil: the first sync re-sends
         }
         fx += [
+            .configureMedia(policy: policy, video: video),
             .setNoiseSuppression(context.settings.noiseSuppression),
             .publish(state),
         ]

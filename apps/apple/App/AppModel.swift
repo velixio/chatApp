@@ -1162,6 +1162,7 @@ final class AppModel {
 
     func startCall(contactID: String, video: Bool) {
         guard let contact = chatStore.contact(id: contactID) else { return }
+        liveCalls?.noteTap()
         // A server without call relays: no call screen, no call line, an alert on the screen that asked.
         guard let signaling = liveCalls?.signaling else { calls.start(with: contact, video: video); return }
         // Suspended: say so at once; the call would only fail after the socket wait.
@@ -1174,13 +1175,13 @@ final class AppModel {
         if video, CameraAccess.status == .notDetermined { Task { _ = await CameraAccess.ensure() } }
         Task {
             defer { checkingCallStart = false }
-            // The ring is sealed with the conversation's keys: every active device of the contact must be in it, so the
-            // device reconcile (capped by its own timeout) still finishes before the call starts. It runs beside the
-            // check, which also fetches the TURN servers into the cache the call's own setup then reads, so the two
-            // overlap and the call starts after the slower one, not after both.
-            async let reconciled: Void? = await self.messaging?.contactDevices.beforeCall(with: contactID)
+            // The ring is sealed with the conversation's keys: every active device of the contact must be in it. The device
+            // reconcile (capped by its own timeout) runs beside the check, and the invite waits for it just before it is
+            // sealed (`beforeInvite`), so the call itself, its camera and its self-view, starts as soon as the check
+            // (which also fetches the TURN servers into the cache the call's own setup reads) has answered.
+            let reconciled = Task { await self.messaging?.contactDevices.beforeCall(with: contactID) }
+            self.liveCalls?.setBeforeInvite { _ = await reconciled.value }
             let verdict = await CallStartCheck.run(signaling)
-            _ = await reconciled
             switch verdict {
             case .go: self.calls.start(with: contact, video: video)
             case .callsOff: self.callsOffAlert = true

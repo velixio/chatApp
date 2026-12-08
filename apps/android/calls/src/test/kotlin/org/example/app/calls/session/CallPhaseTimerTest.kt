@@ -14,6 +14,12 @@ class CallPhaseTimerTest {
         assertNull(t.mark("answer.tapped"))
     }
 
+    @Test fun theTapTimeIsTheOrigin() {
+        val t = CallPhaseTimer("0123456789", caller = true) { 5_000L }
+        assertEquals("call.phase call.tap call=01234567 role=caller t=0", t.mark("call.tap", atMs = 4_600L))
+        assertEquals("call.phase invite.sent call=01234567 role=caller t=400", t.mark("invite.sent"))
+    }
+
     @Test fun callerGathersEarlyCalleeDoesNot() {
         assertEquals(2, CallPhaseTimer.candidatePoolSize(caller = true))
         assertEquals(0, CallPhaseTimer.candidatePoolSize(caller = false))
