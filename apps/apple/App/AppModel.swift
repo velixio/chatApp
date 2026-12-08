@@ -172,8 +172,6 @@ final class AppModel {
     /// A Settings page to open at once (the chat list's "Chat folders" item); the Settings tab takes it and clears it.
     var settingsPageRequest: SettingsPage?
     var chatInfoRequests = 0
-    /// Mac: the chat info inspector is shown (app-level, so it stays open as the chat changes).
-    var chatInspectorOpen = false
     var newGroupRequests = 0
     /// Delete Chat and Mark as Unread name the chat they checked; only the key window showing that chat acts.
     var deleteChatRequest: ChatCommandRequest?

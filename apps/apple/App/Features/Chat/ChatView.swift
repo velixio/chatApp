@@ -152,7 +152,7 @@ struct ChatView: View {
             #if os(macOS)
             ToolbarItem(placement: .navigation) {
                 ChatHeaderView(name: chat.map { model.chatName($0) } ?? "", colorKey: contact?.id ?? (ChatID.isGroup(chatID) ? chatID : nil), status: headerSubtitle) {
-                    model.chatInspectorOpen = true
+                    open(.info(chatID: chatID))
                 }
             }
             if chat?.isRequest == false {
@@ -168,7 +168,7 @@ struct ChatView: View {
                     Button { startSearch() } label: { Image(systemName: "magnifyingglass") }
                         .accessibilityLabel("Search")
                         .accessibilityIdentifier("chat.search")
-                    Button { model.chatInspectorOpen.toggle() } label: { Image(systemName: "sidebar.trailing") }
+                    Button { open(.info(chatID: chatID)) } label: { Image(systemName: "info.circle") }
                         .accessibilityLabel("Info")
                         .accessibilityIdentifier("chat.menu.info")
                 }
