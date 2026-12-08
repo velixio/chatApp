@@ -14,7 +14,7 @@ const ACTIONS = [
   ["invite.create", "Invite created"],
   ["invite.revoke", "Invite revoked"],
   ["account.view", "Account viewed"],
-  ["device.revoke", "Device signed out"],
+  ["device.revoke", "Device removed"],
   ["account.delete", "Account deleted"],
   ["account.suspend", "Account suspended"],
   ["account.unsuspend", "Account suspension lifted"],

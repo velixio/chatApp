@@ -63,6 +63,7 @@ func (m *Module) postMessage(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	var seq int64
+	var missing []string
 	recipients, dup := 0, true
 	err = m.inTx(r.Context(), func(ctx context.Context, tx pgx.Tx) error {
 		// The conversation row lock orders messages and commits, so seq
@@ -86,6 +87,11 @@ func (m *Module) postMessage(w http.ResponseWriter, r *http.Request) error {
 			return notFound
 		}
 
+		// Devices to add (or remove) are reported with the answer; they never
+		// block delivery.
+		if missing, _, err = m.missingStale(ctx, tx, id); err != nil {
+			return err
+		}
 		// A repeated clientMsgID gets the first answer back, for 7 days.
 		now := m.d.Now()
 		if _, err := tx.Exec(ctx, `delete from client_messages where device_id = $1 and conversation_id = $2 and client_msg_id = $3 and created_at < $4`,
@@ -182,8 +188,9 @@ func (m *Module) postMessage(w http.ResponseWriter, r *http.Request) error {
 	m.d.Log.Info("message accepted", "acct", core.ShortID(p.AccountID), "dev", core.ShortID(p.DeviceID),
 		"conv", core.ShortID(id), "seq", seq, "recipient_devices", recipients, "duplicate", dup)
 	httpx.JSON(w, http.StatusOK, struct {
-		Seq int64 `json:"seq"`
-	}{seq})
+		Seq            int64    `json:"seq"`
+		MissingDevices []string `json:"missingDevices"`
+	}{seq, missing})
 	return nil
 }
 

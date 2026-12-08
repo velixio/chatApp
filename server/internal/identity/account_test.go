@@ -280,3 +280,19 @@ func TestDeleteAccount(t *testing.T) {
 		t.Fatalf("token of deleted account: %v", err)
 	}
 }
+
+type deviceSpy struct{ got []string }
+
+func (s *deviceSpy) DeviceCreated(_ context.Context, accountID, deviceID string) {
+	s.got = append(s.got, accountID+" "+deviceID)
+}
+
+func TestNewDeviceTellsDeviceObserver(t *testing.T) {
+	spy := &deviceSpy{}
+	e := newSignupEnv(t, func(d *core.Deps) { d.Devices = spy })
+	first, _ := e.signUp(t, "ana")
+	s := e.emailSignIn(t, "ana@example.org")
+	if len(spy.got) != 2 || spy.got[0] != first.AccountID+" "+first.DeviceID || spy.got[1] != s.AccountID+" "+s.DeviceID {
+		t.Fatalf("observer calls: %v", spy.got)
+	}
+}

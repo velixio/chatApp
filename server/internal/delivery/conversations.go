@@ -142,6 +142,8 @@ func (m *Module) getConversation(w http.ResponseWriter, r *http.Request) error {
 		conversationResponse
 		Members        []memberJSON `json:"members"`
 		MembersVersion int64        `json:"membersVersion"`
+		MissingDevices []string     `json:"missingDevices"`
+		StaleDevices   []string     `json:"staleDevices"`
 	}
 	// One snapshot, so the member list and its version always agree.
 	tx, err := m.d.DB.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -178,6 +180,10 @@ func (m *Module) getConversation(w http.ResponseWriter, r *http.Request) error {
 		out.Members = append(out.Members, mm)
 	}
 	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	if out.MissingDevices, out.StaleDevices, err = m.missingStale(ctx, tx, id); err != nil {
 		return err
 	}
 	httpx.JSON(w, http.StatusOK, out)
@@ -267,17 +273,20 @@ func (m *Module) postCommit(w http.ResponseWriter, r *http.Request) error {
 		var allowed []string
 		if kind == "group" && len(remove) > 0 {
 			// In a group every named device must be a device of the sender's
-			// own account, or a device of a non-member account that is still
-			// in conversation_devices. Unknown IDs and everything else are
+			// own account, a stale device of a member account, or a device of a
+			// non-member account that is still in conversation_devices. Unknown IDs and everything else are
 			// refused, so the list cannot be used to probe. Accounts are
 			// removed through the account endpoint instead.
 			var ok int
 			if err := tx.QueryRow(ctx,
 				`select count(*) from devices d
 				 where d.id::text = any($1) and (d.account_id = $2 or (
+				   d.last_seen_at <= $4
+				   and exists (select 1 from conversation_devices cd where cd.conversation_id = $3 and cd.device_id = d.id)
+				 ) or (
 				   not exists (select 1 from conversation_accounts ca where ca.conversation_id = $3 and ca.account_id = d.account_id)
 				   and exists (select 1 from conversation_devices cd where cd.conversation_id = $3 and cd.device_id = d.id)))`,
-				remove, p.AccountID, id).Scan(&ok); err != nil {
+				remove, p.AccountID, id, m.d.Now().Add(-activeWindow)).Scan(&ok); err != nil {
 				return err
 			}
 			if ok != len(remove) {

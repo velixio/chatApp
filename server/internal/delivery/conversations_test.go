@@ -21,13 +21,15 @@ type convo struct {
 // world has ana (devices ana1, ana2), bob (bob1, bob2) and carol.
 type world struct {
 	kpEnv
+	dl                            *delivery.Module
 	ana1, ana2, bob1, bob2, carol core.Principal
 }
 
 func newWorld(t *testing.T, opts ...func(*core.Deps)) world {
 	t.Helper()
 	d, f := testkit.NewDeps(t, opts...)
-	w := world{kpEnv: kpEnv{d, f, testkit.Serve(t, d, delivery.New(d))}}
+	dl := delivery.New(d)
+	w := world{kpEnv: kpEnv{d, f, testkit.Serve(t, d, dl)}, dl: dl}
 	w.ana1 = testkit.Account(t, d, "ana")
 	w.ana2 = testkit.Device(t, d, w.ana1.AccountID, "mac")
 	w.bob1 = testkit.Account(t, d, "bob")

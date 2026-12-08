@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -69,6 +70,38 @@ func TestAdminRevokeDevice(t *testing.T) {
 	}
 	if rec := call(t, m, "POST", "/admin/api/accounts/nope/devices/nope/revoke", nil); rec.Code != 404 {
 		t.Errorf("bad ids: %d", rec.Code)
+	}
+}
+
+func TestAdminAccountDevicesActiveOrStale(t *testing.T) {
+	m, d, f := newAccountEnv(t)
+	fresh := testkit.Account(t, d, "bob")
+	old := testkit.Device(t, d, fresh.AccountID, "mac")
+	mustExec(t, d, `update devices set last_seen_at = $2 where id = $1`, old.DeviceID, f.Clock.Now().Add(-31*24*time.Hour))
+	rec := call(t, m, "GET", "/admin/api/accounts/"+fresh.AccountID, nil)
+	if rec.Code != 200 {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Devices []struct {
+			ID     string `json:"id"`
+			Active bool   `json:"active"`
+		} `json:"devices"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Devices) != 2 {
+		t.Fatalf("%v %s", err, rec.Body.String())
+	}
+	for _, dv := range out.Devices {
+		if dv.Active != (dv.ID == fresh.DeviceID) {
+			t.Errorf("device %s active=%v", dv.ID, dv.Active)
+		}
+	}
+	// Remove device: the stale one goes, audited.
+	if rec := call(t, m, "POST", "/admin/api/accounts/"+fresh.AccountID+"/devices/"+old.DeviceID+"/revoke", nil); rec.Code != 204 {
+		t.Fatal(rec.Code)
+	}
+	if auditCount(t, d, "device.revoke") != 1 || rowCount(t, d, `select count(*) from devices where id = $1`, old.DeviceID) != 0 {
+		t.Fatal("stale device not removed and audited")
 	}
 }
 

@@ -58,6 +58,7 @@ func (m *Module) labSessionCommand(ctx context.Context, args []string, out io.Wr
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
+	m.deviceCreated(ctx, accountID, deviceID)
 	_, err = fmt.Fprintf(out, "%s %s %s\n", accountID, deviceID, token)
 	return err
 }

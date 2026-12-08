@@ -228,6 +228,7 @@ func (m *Module) signupFinish(w http.ResponseWriter, r *http.Request) error {
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
+	m.deviceCreated(ctx, s.accountID, deviceID)
 	httpx.JSON(w, http.StatusOK, map[string]string{"accountID": s.accountID, "deviceID": deviceID, "sessionToken": token})
 	return nil
 }
@@ -367,6 +368,7 @@ func (m *Module) signinFinish(w http.ResponseWriter, r *http.Request) error {
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
+	m.deviceCreated(ctx, accountID, deviceID)
 	httpx.JSON(w, http.StatusOK, map[string]string{"accountID": accountID, "deviceID": deviceID, "sessionToken": token})
 	return nil
 }

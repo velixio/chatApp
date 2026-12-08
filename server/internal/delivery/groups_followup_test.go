@@ -204,7 +204,7 @@ func TestGroupGetByUnjoinedDeviceShowsOnlyTheBasics(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	want := []string{"conversationID", "epoch", "kind", "members", "membersVersion", "mode"}
+	want := []string{"conversationID", "epoch", "kind", "members", "membersVersion", "missingDevices", "mode", "staleDevices"}
 	if fmt.Sprint(keys) != fmt.Sprint(want) {
 		t.Fatalf("keys = %v", keys)
 	}

@@ -14,7 +14,7 @@ import (
 // InboxItem is one entry of a device's inbox, as sent to the client.
 type InboxItem struct {
 	Cursor          int64     `json:"cursor"`
-	Kind            string    `json:"kind"` // "message", "commit", "welcome", "members" or "delivered"
+	Kind            string    `json:"kind"` // "message", "commit", "welcome", "members", "devices.changed" or "delivered"
 	ConversationID  string    `json:"conversationID"`
 	Seq             *int64    `json:"seq,omitempty"`
 	Epoch           int64     `json:"epoch"`
@@ -24,6 +24,10 @@ type InboxItem struct {
 	SentAt          time.Time `json:"sentAt"`
 	// MembersVersion is set on kind "members" items only; their payload is empty.
 	MembersVersion *int64 `json:"membersVersion,omitempty"`
+	// AccountID and Conversations are set on kind "devices.changed" items only:
+	// the account that got a new device and the conversations to reconcile.
+	AccountID     string   `json:"accountID,omitempty"`
+	Conversations []string `json:"conversations,omitempty"`
 	// ExpiresAt, when set, is when the server drops an undelivered copy. It is
 	// not sent to clients: they count the timer from SentAt themselves.
 	ExpiresAt *time.Time `json:"-"`
@@ -100,6 +104,9 @@ func (m *Module) deliverPush(ctx context.Context, tx pgx.Tx, deviceIDs []string,
 		if it.MembersVersion != nil {
 			// Stored as JSON; getInbox turns it back into MembersVersion.
 			payload = []byte(fmt.Sprintf(`{"membersVersion":%d}`, *it.MembersVersion))
+		}
+		if it.Kind == "devices.changed" {
+			payload = marshalDevicesChanged(it)
 		}
 		err := tx.QueryRow(ctx,
 			`insert into inbox (device_id, kind, conversation_id, seq, epoch, sender_account, sender_device, payload, sent_at, expires_at)

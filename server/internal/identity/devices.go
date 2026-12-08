@@ -92,3 +92,13 @@ func (m *Module) revokeDevice(ctx context.Context, accountID, id string) error {
 	}
 	return nil
 }
+
+// deviceCreated tells the devices that share conversations with the account
+// that it has a new device. It runs after the commit that created the device
+// and never fails the request: a lost notice is repaired when the apps
+// reconcile on start.
+func (m *Module) deviceCreated(ctx context.Context, accountID, deviceID string) {
+	if m.d.Devices != nil {
+		m.d.Devices.DeviceCreated(context.WithoutCancel(ctx), accountID, deviceID)
+	}
+}

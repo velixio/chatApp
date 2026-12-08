@@ -63,6 +63,13 @@ func (m *Module) getInbox(w http.ResponseWriter, r *http.Request) error {
 				it.Payload = nil
 			}
 		}
+		if it.Kind == "devices.changed" {
+			var dc devicesChangedPayload
+			if json.Unmarshal(it.Payload, &dc) == nil {
+				it.AccountID, it.Conversations = dc.AccountID, dc.Conversations
+				it.Payload = nil
+			}
+		}
 		items = append(items, it)
 	}
 	if err := rows.Err(); err != nil {

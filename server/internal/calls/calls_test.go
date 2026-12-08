@@ -418,3 +418,21 @@ func TestInviteBadTargetAndCallsDisabled(t *testing.T) {
 		t.Fatalf("calls disabled: %v", err)
 	}
 }
+
+func TestInviteRingsOnlyActiveDevices(t *testing.T) {
+	w := setup(t)
+	if _, err := w.m.d.DB.Exec(context.Background(), `update devices set last_seen_at = $2 where id = $1`,
+		w.bob2.DeviceID, w.f.Clock.Now().Add(-31*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.invite(t, "c-active"); err != nil {
+		t.Fatal(err)
+	}
+	w.m.WaitBackground()
+	if n := len(w.fr.to(w.bob1.DeviceID, "call.ring")); n != 1 {
+		t.Fatalf("active device rang %d times", n)
+	}
+	if n := len(w.fr.to(w.bob2.DeviceID, "call.ring")); n != 0 {
+		t.Fatalf("stale device rang %d times", n)
+	}
+}

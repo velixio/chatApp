@@ -114,6 +114,12 @@ type GroupLeaver interface {
 // Command is an admin CLI subcommand.
 type Command func(ctx context.Context, args []string, out io.Writer) error
 
+// DeviceObserver is told after an account gets a new device, so the devices
+// that share conversations with it can reconcile their membership.
+type DeviceObserver interface {
+	DeviceCreated(ctx context.Context, accountID, deviceID string)
+}
+
 // Deps is everything a module needs; app wires it once and passes it to every
 // module's New.
 type Deps struct {
@@ -128,7 +134,8 @@ type Deps struct {
 	Notify    Notifier
 	Push      Pusher
 	Live      Disconnector
-	Groups    GroupLeaver // may be nil (modules that never delete accounts)
+	Groups    GroupLeaver    // may be nil (modules that never delete accounts)
+	Devices   DeviceObserver // may be nil (modules that never create devices)
 }
 
 // ShortID returns the first 8 characters of an ID, for logs.

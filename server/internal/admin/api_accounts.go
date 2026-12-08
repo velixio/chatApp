@@ -105,6 +105,8 @@ type deviceRow struct {
 	Platform   string    `json:"platform"`
 	CreatedAt  time.Time `json:"createdAt"`
 	LastSeenAt time.Time `json:"lastSeenAt"`
+	// Active is false (the device is stale) when it was not seen for 30 days.
+	Active bool `json:"active"`
 	// The app version the device last reported; null for older apps.
 	AppPlatform *string    `json:"appPlatform"`
 	AppVersion  *string    `json:"appVersion"`
@@ -150,6 +152,7 @@ func (m *Module) getAccount(w http.ResponseWriter, r *http.Request, s Session) e
 		if err := rows.Scan(&d.ID, &d.Name, &d.Platform, &d.CreatedAt, &d.LastSeenAt, &d.AppPlatform, &d.AppVersion, &d.AppBuild, &d.AppSeenAt, &d.OSVersion, &d.DeviceModel); err != nil {
 			return err
 		}
+		d.Active = d.LastSeenAt.After(m.d.Now().Add(-30 * 24 * time.Hour))
 		devices = append(devices, d)
 	}
 	if err := rows.Err(); err != nil {
