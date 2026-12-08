@@ -47,9 +47,10 @@ final class URLSessionWebSocketChannel: WebSocketChannel, @unchecked Sendable {
     func ping() async throws {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-                task.sendPing { error in
-                    if let error { c.resume(throwing: error) } else { c.resume() }
-                }
+                // The system can call the pong handler more than once (for example when the socket closes while a
+                // ping is out); a second resume crashed the Mac app (0.4.12, 2026-12-08). Resume only the first time.
+                let once = ResumeOnce(c)
+                task.sendPing { error in once.resume(error) }
             }
         } onCancel: {
             task.cancel(with: .goingAway, reason: nil)
@@ -63,6 +64,20 @@ final class URLSessionWebSocketChannel: WebSocketChannel, @unchecked Sendable {
     var closeCode: Int? {
         let c = task.closeCode.rawValue
         return c == 0 ? nil : c
+    }
+}
+
+/// Resumes a continuation at most once, whatever thread calls.
+private final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+    init(_ c: CheckedContinuation<Void, Error>) { continuation = c }
+    func resume(_ error: Error?) {
+        let c = lock.withLock { () -> CheckedContinuation<Void, Error>? in
+            defer { continuation = nil }
+            return continuation
+        }
+        if let error { c?.resume(throwing: error) } else { c?.resume() }
     }
 }
 #endif
