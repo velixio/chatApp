@@ -5670,6 +5670,61 @@
         }
       }
     },
+    "Update and Relaunch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update and Relaunch"
+          }
+        }
+      }
+    },
+    "Updating…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating…"
+          }
+        }
+      }
+    },
+    "Couldn't update automatically. Drag %@ to Applications to finish." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't update automatically. Drag %@ to Applications to finish."
+          }
+        }
+      }
+    },
+    "Install the new version and reopen the app" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install the new version and reopen the app"
+          }
+        }
+      }
+    },
+    "Installs the new version and reopens the app" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installs the new version and reopens the app"
+          }
+        }
+      }
+    },
     "Update available" : {
       "extractionState" : "manual",
       "localizations" : {

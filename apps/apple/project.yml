@@ -158,6 +158,35 @@ targets:
       - package: WebRTCBinary
         product: WebRTC
       - target: AppNSEMac
+      # The unsandboxed helper that swaps the app in place (Contents/Library/Updater). Mac only.
+      - target: AppUpdaterMac
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Library/Updater
+  AppUpdaterMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: Updater
+        excludes: ['*.entitlements']
+    info:
+      path: Generated/AppUpdaterMac-Info.plist
+      properties:
+        CFBundleDisplayName: Yapp Updater
+        LSUIElement: true
+        LSBackgroundOnly: true
+    settings:
+      base:
+        PRODUCT_NAME: Updater
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID).updater
+        # Not sandboxed on purpose (it replaces the installed app) and no entitlements, so no provisioning profile.
+        ENABLE_HARDENED_RUNTIME: 'YES'
+        SKIP_INSTALL: 'YES'
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: 'NO'
+    dependencies:
+      - package: AppCore
   AppNSEiOS:
     type: app-extension
     platform: iOS
