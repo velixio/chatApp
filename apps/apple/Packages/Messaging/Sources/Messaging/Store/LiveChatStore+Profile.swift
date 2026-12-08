@@ -7,7 +7,7 @@ import os
 
 private func logAccountPhoto(_ message: String) {
     #if canImport(os)
-    Logger(subsystem: "org.example.app", category: "profile").error("account_photo_\(message, privacy: .public)")
+    Logger(subsystem: Bundle.main.bundleIdentifier ?? "app", category: "profile").error("account_photo_\(message, privacy: .public)")
     #endif
 }
 
