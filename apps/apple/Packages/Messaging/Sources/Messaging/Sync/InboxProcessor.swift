@@ -46,7 +46,7 @@ public actor InboxProcessor {
     private var groupLists: [String: Set<String>] = [:]
     /// `members` items seen during a drain: (conversation, the item's sender), reported after the drain.
     private var pendingMembers: [(conversationID: String, actor: String)] = []
-    private var onDevicesChanged: (@Sendable ([String]) async -> Void)?
+    private let devicesChangedHook = DevicesChangedHook()
     private var onMembers: (@Sendable (String, String?) async -> Void)?
     private var held: Set<Section> = []
     private var waiters: [Section: [CheckedContinuation<Void, Never>]] = [:]
@@ -67,7 +67,8 @@ public actor InboxProcessor {
 
     /// Called with the conversations (server IDs) of each stored `devices.changed` item, after the inbox is acknowledged.
     /// Such an item is never kept as a raw row, decrypted or shown. It must not wait for the reconcile: start it and return.
-    public func setOnDevicesChanged(_ hook: (@Sendable ([String]) async -> Void)?) { onDevicesChanged = hook }
+    /// Not isolated: the app sets it before the inbox starts.
+    nonisolated public func setOnDevicesChanged(_ hook: (@Sendable ([String]) async -> Void)?) { devicesChangedHook.set(hook) }
 
     public func setOnStored(_ hook: (@Sendable (MessageRecord) async -> Void)?) { onStored = hook }
 
@@ -113,7 +114,7 @@ public actor InboxProcessor {
             await reportReceived(page.items)
             try await deps.server.ackInbox(upTo: last)
             try deps.repo.set(Self.cursorKey, Data(String(last).utf8))
-            if let onDevicesChanged, !changed.isEmpty {
+            if let onDevicesChanged = devicesChangedHook.get(), !changed.isEmpty {
                 let ids = Array(Set(changed.flatMap { $0.conversations ?? [$0.conversationID] })).sorted()
                 await onDevicesChanged(ids)
             }
@@ -622,3 +623,11 @@ public actor InboxProcessor {
 }
 
 extension InboxProcessor: InboxSyncing {}
+
+/// The `devices.changed` hook behind a lock, so it can be set without waiting for the processor.
+private final class DevicesChangedHook: @unchecked Sendable {
+    private let lock = NSLock()
+    private var hook: (@Sendable ([String]) async -> Void)?
+    func set(_ new: (@Sendable ([String]) async -> Void)?) { lock.withLock { hook = new } }
+    func get() -> (@Sendable ([String]) async -> Void)? { lock.withLock { hook } }
+}

@@ -187,14 +187,13 @@ public actor DeviceSync {
         guard !claimed.isEmpty else { throw SyncError.noKeyPackages }
 
         do {
-            _ = try await conversations.postCommitWithRetry(
-                serverID: serverID, group: group, addDevices: claimed.map(\.deviceID), removeDevices: []
-            ) {
+            // The posted device list is the one of the commit that was built last (fewer after a stale epoch).
+            _ = try await conversations.postCommitWithRetry(serverID: serverID, group: group) {
                 // After a stale epoch the inbox has been read: another own device may have added them.
                 let still = try await missing()
                 let use = claimed.filter { still.contains($0.deviceID) }
                 if use.isEmpty { throw AlreadyDone() }
-                return try await deps.mls.add(keyPackages: use.map(\.keyPackage), to: group)
+                return (try await deps.mls.add(keyPackages: use.map(\.keyPackage), to: group), use.map(\.deviceID), [])
             }
         } catch is AlreadyDone {
             return
@@ -228,11 +227,9 @@ public actor DeviceSync {
         }
         guard try await members().contains(identity) else { return }
         do {
-            _ = try await conversations.postCommitWithRetry(
-                serverID: serverID, group: group, addDevices: [], removeDevices: [deviceID]
-            ) {
+            _ = try await conversations.postCommitWithRetry(serverID: serverID, group: group) {
                 guard try await members().contains(identity) else { throw AlreadyDone() }
-                return try await deps.mls.remove(members: [identity], from: group)
+                return (try await deps.mls.remove(members: [identity], from: group), [], [deviceID])
             }
         } catch is AlreadyDone {
             return

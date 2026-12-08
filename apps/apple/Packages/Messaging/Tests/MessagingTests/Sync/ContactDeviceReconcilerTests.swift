@@ -43,9 +43,12 @@ private struct Node: Sendable {
         try await device.deps.mls.members(of: GroupID(raw: try #require(try device.deps.repo.conversation(serverID: serverID)).groupID))
     }
 
-    static func make(_ device: TestDevice) -> Node {
+    static func make(_ device: TestDevice, beforeSync: Box<(@Sendable () async -> Void)?>? = nil) -> Node {
         let box = ProcessorBox()
-        let manager = ConversationManager(deps: device.deps, escrowKey: { escrowKey }, syncOnce: { _ = try await box.syncOnce() })
+        let manager = ConversationManager(deps: device.deps, escrowKey: { escrowKey }, syncOnce: {
+            await beforeSync?.value?()
+            _ = try await box.syncOnce()
+        })
         let processor = InboxProcessor(
             deps: device.deps, conversations: manager,
             handler: IncomingHandler(me: device.deps.me, now: device.deps.now, log: { _ in }))
@@ -77,6 +80,20 @@ private struct Rig {
         let c = await makeDevice(server, account: "acc-carol", username: "carol")
         for d in [a, b, c] { try await upload(d) }
         let ana = Node.make(a), bob = Node.make(b), carol = Node.make(c)
+        let conv = try await ana.conversations.create(with: "acc-bob")
+        try await bob.syncInbox()
+        return Rig(server: server, ana: ana, bob: bob, carol: carol, direct: conv.serverID, clock: clock)
+    }
+
+    /// A rig whose ana runs `beforeSync` each time a stale epoch makes her read the inbox.
+    static func make(beforeSync: Box<(@Sendable () async -> Void)?>) async throws -> Rig {
+        let clock = Box(testEpochDate)
+        let server = FakeServer()
+        let a = await makeDevice(server, account: "acc-ana", username: "ana", now: { clock.value })
+        let b = await makeDevice(server, account: "acc-bob", username: "bob")
+        let c = await makeDevice(server, account: "acc-carol", username: "carol")
+        for d in [a, b, c] { try await upload(d) }
+        let ana = Node.make(a, beforeSync: beforeSync), bob = Node.make(b), carol = Node.make(c)
         let conv = try await ana.conversations.create(with: "acc-bob")
         try await bob.syncInbox()
         return Rig(server: server, ana: ana, bob: bob, carol: carol, direct: conv.serverID, clock: clock)
@@ -118,7 +135,7 @@ private struct Rig {
         let tasks = Box<[Task<Void, Never>]>([])
         let reconciler = rig.ana.reconciler
         // As the app wires it: start the reconcile and return (it reads the inbox itself).
-        await rig.ana.processor.setOnDevicesChanged { ids in
+        rig.ana.processor.setOnDevicesChanged { ids in
             tasks.update { $0.append(Task { await reconciler.devicesChanged(conversations: ids) }) }
         }
         let bob2 = try await rig.newDevice(of: "acc-bob", username: "bob")
@@ -132,6 +149,93 @@ private struct Rig {
         // Acknowledged: the item does not come again.
         try await rig.ana.syncInbox()
         #expect(tasks.value.count == 1)
+    }
+
+    @Test func staleEpochRetryPostsOnlyTheDevicesTheRebuiltCommitHas() async throws {
+        let hook = Box<(@Sendable () async -> Void)?>(nil)
+        let rig = try await Rig.make(beforeSync: hook)
+        let bob2 = try await rig.newDevice(of: "acc-bob", username: "bob")
+        let bob3 = try await rig.newDevice(of: "acc-bob", username: "bob")
+        await rig.server.rejectNextCommits(1)
+        let bob = rig.bob.device
+        let direct = rig.direct
+        let bob2ID = bob2.id
+        // While ana reads the inbox after the refusal, another device of bob's contact side adds bob2 alone.
+        hook.update { $0 = {
+            guard let record = try? bob.deps.repo.conversation(serverID: direct) else { return }
+            let group = GroupID(raw: record.groupID)
+            _ = try? await bob.deps.server.inbox(after: nil)
+            guard let kp = try? await bob.deps.server.claimKeyPackages(accountID: "acc-bob", deviceIDs: [bob2ID]),
+                  let bundle = try? await bob.deps.mls.add(keyPackages: kp.map(\.keyPackage), to: group),
+                  let epoch = try? await bob.deps.mls.epoch(of: group) else { return }
+            _ = try? await bob.deps.server.postCommit(
+                conversationID: direct, epoch: epoch, commit: bundle.commit, welcome: bundle.welcome,
+                addDevices: [bob2ID], removeDevices: [])
+            try? await bob.deps.mls.commitAccepted(group)
+        } }
+        try await rig.ana.reconciler.reconcile(serverID: rig.direct)
+        let adds = await rig.server.acceptedCommits().filter { $0.conversationID == rig.direct }.map(\.add).filter { !$0.isEmpty }
+        // bob's commit added bob2; ana's retry added only bob3 (the list she first claimed had both).
+        #expect(Array(adds.dropFirst()) == [[bob2.id], [bob3.id]])   // the first add is the chat's own creation
+        #expect(await rig.server.memberDevices(of: rig.direct).contains(bob3.id))
+    }
+
+    @Test func ownDevicesAreLeftToDeviceSync() async throws {
+        let rig = try await Rig.make()
+        let ana2 = try await rig.newDevice(of: "acc-ana", username: "ana")
+        let before = try rig.ana.epoch(rig.direct)
+        await rig.ana.reconciler.devicesChanged(conversations: [rig.direct])
+        #expect(await rig.server.memberDevices(of: rig.direct).contains(ana2.id) == false)
+        #expect(try rig.ana.epoch(rig.direct) == before)
+        // Added by DeviceSync, then stale: ana's own reconcile leaves it to DeviceSync (bob's side may remove it).
+        try await DeviceSync(deps: rig.ana.device.deps, conversations: rig.ana.conversations, wipeMLS: {}).reconcileOwnDevices()
+        try await rig.bob.syncInbox()
+        #expect(await rig.server.memberDevices(of: rig.direct).contains(ana2.id))
+        await rig.server.setStale(ana2.id)
+        await rig.ana.reconciler.devicesChanged(conversations: [rig.direct])
+        #expect(await rig.server.memberDevices(of: rig.direct).contains(ana2.id))
+    }
+
+    @Test func aChangeDuringARunRunsItOnceMore() async throws {
+        let hook = Box<(@Sendable () async -> Void)?>(nil)
+        let rig = try await Rig.make(beforeSync: hook)
+        let bob2 = try await rig.newDevice(of: "acc-bob", username: "bob")
+        let bob3ID = Box<String?>(nil)
+        let reconciler = rig.ana.reconciler
+        let direct = rig.direct
+        let server = rig.server
+        // The run is past its fetch (its commit is being retried) when bob3 appears and its item arrives.
+        await server.rejectNextCommits(1)
+        hook.update { $0 = {
+            let d = await makeDevice(server, account: "acc-bob", username: "bob")
+            _ = try? await d.deps.server.uploadKeyPackages(try await d.deps.mls.makeKeyPackages(count: 3))
+            bob3ID.update { $0 = d.deviceID }
+            Task { await reconciler.devicesChanged(conversations: [direct]) }
+            try? await Task.sleep(for: .milliseconds(200))
+        } }
+        await rig.ana.reconciler.devicesChanged(conversations: [rig.direct])
+        let members = await rig.server.memberDevices(of: rig.direct)
+        #expect(members.contains(bob2.id))
+        #expect(members.contains(try #require(bob3ID.value)))
+    }
+
+    @Test func hourlyRunIsRecordedEvenWhenAConversationIsGone() async throws {
+        let rig = try await Rig.make()
+        await rig.server.removeConversation(rig.direct)
+        await rig.ana.reconciler.reconcileAllIfDue()
+        let key = try rig.ana.device.deps.repo.get(ContactDeviceReconciler.lastAllKey)
+        #expect(key != nil && key?.isEmpty == false)
+    }
+
+    @Test func beforeCallLeavesTheModeAnnouncementToTheNextSend() async throws {
+        let rig = try await Rig.make()
+        let bob2 = try await rig.newDevice(of: "acc-bob", username: "bob")
+        let sent = await rig.server.storedMessages(in: rig.direct).count
+        await rig.ana.reconciler.beforeCall(with: "acc-bob")
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await rig.server.memberDevices(of: rig.direct).contains(bob2.id))
+        #expect(await rig.server.storedMessages(in: rig.direct).count == sent)
+        #expect(try await rig.ana.conversations.isModePending(rig.direct))
     }
 
     @Test func nothingToDoMeansNoWaitAndNoCommit() async throws {

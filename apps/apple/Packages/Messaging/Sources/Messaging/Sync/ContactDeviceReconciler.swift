@@ -23,6 +23,8 @@ public actor ContactDeviceReconciler {
     private let delay: @Sendable () -> Duration
     private let sleep: @Sendable (Duration) async throws -> Void
     private var running: [String: Task<Void, Error>] = [:]
+    private var rerun: Set<String> = []
+    private let callTimeout: Duration
     private var lastSendTrigger: [String: Date] = [:]
 
     /// The group already has (or already lacks) the devices by the time a commit is rebuilt: another device did it.
@@ -31,8 +33,10 @@ public actor ContactDeviceReconciler {
     public init(
         deps: MessagingDeps, conversations: ConversationManager,
         delay: @escaping @Sendable () -> Duration = { .milliseconds(Int.random(in: 0...3000)) },
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        callTimeout: Duration = .milliseconds(1500)
     ) {
+        self.callTimeout = callTimeout
         self.deps = deps
         self.conversations = conversations
         self.delay = delay
@@ -66,7 +70,11 @@ public actor ContactDeviceReconciler {
         var failed = false
         let records = (try? deps.repo.chats().flatMap { try deps.repo.conversations(chatID: $0.id) }.filter(\.active)) ?? []
         for record in records {
-            do { try await reconcile(serverID: record.serverID) } catch { failed = true }
+            do { try await reconcile(serverID: record.serverID) } catch {
+                // A conversation the server no longer shows me (404) or refuses (403) is not worth another run.
+                if let e = error as? ServerError, e.status == 403 || e.status == 404 { continue }
+                failed = true
+            }
         }
         if !failed {
             try? deps.repo.set(Self.lastAllKey, Data(String(Int64((now.timeIntervalSince1970 * 1000).rounded())).utf8))
@@ -75,23 +83,43 @@ public actor ContactDeviceReconciler {
 
     /// Before a call to `contactID`: their conversation is brought in line at once (no random wait), so the ring,
     /// sealed with its keys, can be opened on every active device. Never throws: a call is not blocked by this.
+    /// It takes at most `callTimeout` (the work then goes on in the background), starts at once without joining a run that
+    /// is in its random wait, and leaves the mode announcement to the next send (the marker is set).
     public func beforeCall(with contactID: String) async {
         guard !ChatID.isGroup(contactID), let record = try? deps.repo.preferredConversation(chatID: contactID) else { return }
-        try? await reconcile(serverID: record.serverID, randomWait: false)
+        let serverID = record.serverID
+        let work = Task { try? await self.run(serverID: serverID, randomWait: false, announce: false) }
+        let timeout = callTimeout
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await work.value }
+            group.addTask { try? await Task.sleep(for: timeout) }
+            await group.next()
+            group.cancelAll()   // stops waiting only; `work` is its own task and carries on
+        }
     }
 
     // MARK: Reconcile
 
     /// Brings one conversation in line. One run per conversation at a time: a second call waits for the first.
+    /// A call that arrives while a run is going waits for it and sets a flag, so the run goes once more (the running one
+    /// may be past its fetch and not see the new device).
     public func reconcile(serverID: String, randomWait: Bool = true) async throws {
-        if let task = running[serverID] { return try await task.value }
-        let task = Task { try await self.run(serverID: serverID, randomWait: randomWait) }
-        running[serverID] = task
+        if let task = running[serverID] {
+            rerun.insert(serverID)
+            return try await task.value
+        }
         defer { running[serverID] = nil }
-        try await task.value
+        var failure: Error?
+        repeat {
+            rerun.remove(serverID)
+            let task = Task { try await self.run(serverID: serverID, randomWait: randomWait, announce: true) }
+            running[serverID] = task
+            do { try await task.value; failure = nil } catch { failure = error }
+        } while rerun.contains(serverID)
+        if let failure { throw failure }
     }
 
-    private func run(serverID: String, randomWait: Bool) async throws {
+    private func run(serverID: String, randomWait: Bool, announce: Bool) async throws {
         guard let record = try deps.repo.conversation(serverID: serverID), record.active else { return }
         let group = GroupID(raw: record.groupID)
         let me = "\(deps.me.accountID)/\(deps.me.deviceID)"
@@ -111,7 +139,7 @@ public actor ContactDeviceReconciler {
         if isGroup { await conversations.acquireGroup() }
         var failure: Error?
         if !missing.isEmpty {
-            do { try await add(missing, info: info, record: record) } catch { failure = error }
+            do { try await add(missing, info: info, record: record, announce: announce) } catch { failure = error }
         }
         if !stale.isEmpty {
             do { try await remove(stale, record: record) } catch { failure = failure ?? error }
@@ -124,7 +152,7 @@ public actor ContactDeviceReconciler {
         (Array(Set(info.missingDevices).subtracting([me])).sorted(), Array(Set(info.staleDevices).subtracting([me])).sorted())
     }
 
-    private func add(_ missing: [String], info: NewConversation, record: ConversationRecord) async throws {
+    private func add(_ missing: [String], info: NewConversation, record: ConversationRecord, announce: Bool) async throws {
         let deps = self.deps
         let group = GroupID(raw: record.groupID)
         let serverID = record.serverID
@@ -138,7 +166,8 @@ public actor ContactDeviceReconciler {
 
         // A group lists its accounts; a direct chat is the peer and me. The claim names the devices, so an account
         // that owns none of them answers with nothing.
-        let accounts = info.kind == "group" ? info.members.map(\.account) : [record.chatID, deps.me.accountID]
+        // My own devices are left to `DeviceSync` (its two-lists-ten-minutes rule), so my account is never claimed from.
+        let accounts = (info.kind == "group" ? info.members.map(\.account) : [record.chatID]).filter { $0 != deps.me.accountID }
         var claimed: [ClaimedKeyPackage] = []
         for account in accounts {
             let remaining = todo.filter { id in !claimed.contains { $0.deviceID == id } }
@@ -154,13 +183,12 @@ public actor ContactDeviceReconciler {
         guard !claimed.isEmpty else { return }
 
         do {
-            _ = try await conversations.postCommitWithRetry(
-                serverID: serverID, group: group, addDevices: claimed.map(\.deviceID), removeDevices: []
-            ) {
+            // The posted device list is the one of the commit built last (fewer after a stale epoch).
+            _ = try await conversations.postCommitWithRetry(serverID: serverID, group: group) {
                 let still = try await stillMissing()
                 let use = claimed.filter { still.contains($0.deviceID) }
                 if use.isEmpty { throw AlreadyDone() }
-                return try await deps.mls.add(keyPackages: use.map(\.keyPackage), to: group)
+                return (try await deps.mls.add(keyPackages: use.map(\.keyPackage), to: group), use.map(\.deviceID), [])
             }
         } catch is AlreadyDone {
             return
@@ -170,7 +198,7 @@ public actor ContactDeviceReconciler {
         guard let fresh = try deps.repo.conversation(serverID: serverID), fresh.innerMode != nil else { return }
         try deps.repo.set(await conversations.pendingKey(serverID), Data([1]))
         try deps.repo.set(await conversations.sealedModeKey(serverID), Data())
-        try await conversations.announceMode(fresh)
+        if announce { try await conversations.announceMode(fresh) }
     }
 
     private func remove(_ stale: [String], record: ConversationRecord) async throws {
@@ -180,19 +208,17 @@ public actor ContactDeviceReconciler {
         @Sendable func present() async throws -> [(identity: String, device: String)] {
             try await Membership.members(of: group, conversationID: serverID, mls: deps.mls, db: deps.repo).compactMap { identity in
                 let parts = identity.split(separator: "/", maxSplits: 1)
-                guard parts.count == 2, stale.contains(String(parts[1])), String(parts[1]) != deps.me.deviceID else { return nil }
+                guard parts.count == 2, String(parts[0]) != deps.me.accountID, stale.contains(String(parts[1])) else { return nil }
                 return (identity, String(parts[1]))
             }
         }
         let todo = try await present()
         if todo.isEmpty { return }
         do {
-            _ = try await conversations.postCommitWithRetry(
-                serverID: serverID, group: group, addDevices: [], removeDevices: todo.map(\.device)
-            ) {
+            _ = try await conversations.postCommitWithRetry(serverID: serverID, group: group) {
                 let still = try await present()
                 if still.isEmpty { throw AlreadyDone() }
-                return try await deps.mls.remove(members: still.map(\.identity), from: group)
+                return (try await deps.mls.remove(members: still.map(\.identity), from: group), [], still.map(\.device))
             }
         } catch is AlreadyDone {
             return

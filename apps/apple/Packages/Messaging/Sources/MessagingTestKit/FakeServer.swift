@@ -58,6 +58,7 @@ public actor FakeServer {
     private var messageSeqs: [String: Int64] = [:]              // "device|conv|clientMsgID" -> seq
     private var subscribers: [String: [UUID: AsyncStream<ServerEvent>.Continuation]] = [:]
     private var messageLog: [String: [StoredMessage]] = [:]      // conversation -> messages in seq order
+    private var commits: [(conversationID: String, add: [String], remove: [String])] = []
     private var pendingCommitRejections = 0
     private var commitResponsesToLose = 0
     private var responseLost = false
@@ -117,6 +118,9 @@ public actor FakeServer {
         /// The RFC 3339 text the sender posted as `expiresAt`, if any.
         public let expiresAt: String?
     }
+
+    /// The device lists of every commit the server accepted, in order.
+    public func acceptedCommits() -> [(conversationID: String, add: [String], remove: [String])] { commits }
 
     /// The next `count` commit requests fail with `409 stale_epoch` (the epoch does not change).
     public func rejectNextCommits(_ count: Int) { pendingCommitRejections = count }
@@ -472,6 +476,7 @@ public actor FakeServer {
                 else { return failure(403, "forbidden") }
             }
         }
+        commits.append((id, added, removed))
         let before = c.members
         let newEpoch = c.epoch + 1
         // The commit goes to every device present before it, including the sender.
