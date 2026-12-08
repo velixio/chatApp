@@ -98,4 +98,15 @@ final class MediaLogicTests: XCTestCase {
         XCTAssertNil(d.sample(frames: 25))          // already off
         XCTAssertEqual(d.sample(frames: 40), true)  // comes back
     }
+
+    func testBweVideoCeilingUsesHighestAllowedTier() {
+        XCTAssertEqual(MediaLogic.bweVideoCeiling(tier: nil, ceiling: .high), 0)
+        XCTAssertEqual(MediaLogic.bweVideoCeiling(tier: .p180, ceiling: .high), 300_000)
+        XCTAssertEqual(MediaLogic.bweVideoCeiling(tier: .p180, ceiling: .balanced), 200_000)
+        XCTAssertEqual(MediaLogic.bweVideoCeiling(tier: .p180, ceiling: .dataSaver), 100_000)
+        XCTAssertEqual(MediaLogic.bweVideoCeiling(tier: .p180, ceiling: .ultraLow), 100_000)
+        // At p180 under .high the estimator can reach the p360 budget, not just 75k audio + 100k.
+        let audio = AudioProfile.for(.high).maxAverageBitrate
+        XCTAssertEqual(MediaLogic.bweMaxBitrate(audioBitrate: audio, videoBitrate: MediaLogic.bweVideoCeiling(tier: .p180, ceiling: .high)), 375_000)
+    }
 }
