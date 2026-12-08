@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yapp Mac and sign-in mockups</title>
+<meta name="claude:search" content="Design review page for a messaging app: proposed Mac main window and the sign-up flow on Mac and iPhone, in light and dark. The reader opens each mockup and answers four design questions. Looks like a short review memo with three large links to full-page mockups.">
+<style>
+/* VOICE calm review memo. IDEA a design review sheet clipped to three boards. PICTURE the three boards as large link cards. COLOUR white/near-black with the app's green accent. TYPE system sans. LAYOUT one column, boards first, questions after. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1412);--ink:light-dark(#111b17,#e8efec);--mut:light-dark(#5b6b64,#9fb0a8);--line:light-dark(#e3e9e6,#24302b);--acc:light-dark(#0b7f5a,#3ccf95);--card:light-dark(#f5f8f6,#161e1b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+main{max-width:860px;margin:0 auto;padding:clamp(28px,5vw,56px) max(5vw,16px)}
+h1{font-size:clamp(30px,5vw,42px);line-height:1.08;margin:0 0 10px;text-wrap:balance}
+h2{font-size:21px;margin:40px 0 12px}
+p.lead{color:var(--mut);margin:0 0 28px;max-width:62ch}
+.boards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}
+.boards a{display:block;padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:inherit;text-decoration:none;min-height:130px}
+.boards a:hover,.boards a:focus-visible{border-color:var(--acc);outline:none}
+.boards b{display:block;font-size:18px;margin-bottom:6px;color:var(--acc)}
+.boards span{color:var(--mut);font-size:15px}
+ol{padding-inline-start:1.3em}ol li{margin:0 0 14px}
+.rec{color:var(--mut);font-size:15px;display:block}
+ul.notes{color:var(--mut);padding-inline-start:1.2em}
+</style></head><body><main>
+<h1>Mac window and sign-in: proposals</h1>
+<p class="lead">Nothing in the app changes until you approve. Each board shows light and dark. Words come from the copy deck; colours from the overhaul.</p>
+<div class="boards">
+<a href="mac-main.html"><b>Mac main window</b><span>Native sidebar, conversation, info panel on the right. Opens 1200×740.</span></a>
+<a href="mac-signin.html"><b>Mac sign-up</b><span>Two-pane window: live chat on the left, one step on the right.</span></a>
+<a href="iphone-signin.html"><b>iPhone sign-up</b><span>Same steps and words as the Mac.</span></a>
+</div>
+<h2>Four decisions for you</h2>
+<ol>
+<li>Replace the narrow icon rail with a native Mac sidebar, with Chats, Calls and Contacts in a bar at its bottom (also ⌘1, ⌘2, ⌘3). This changes the 3 December overhaul spec.<span class="rec">Recommended: yes. It feels native and gives back width.</span></li>
+<li>Chat info as a panel on the right that stays open while you switch chats, instead of a separate screen.<span class="rec">Recommended: yes.</span></li>
+<li>Optional profile photo on the name step: tap the avatar to add one, no extra step.<span class="rec">Recommended: yes.</span></li>
+<li>Sign-up ends on the empty chat list with the notification prompt, with no "You're in" screen.<span class="rec">Recommended: yes.</span></li>
+</ol>
+<h2>Notes</h2>
+<ul class="notes">
+<li>Encryption appears only in chat info ("Private chat", safety number), never in the list, chat or call screens.</li>
+<li>Sign-up keeps today's steps: welcome, name, email, code, passkey. The Mac version mainly gets native-size fields and a bottom bar with Back and Continue.</li>
+<li>These are static pictures; nothing is clickable inside the boards.</li>
+</ul>
+</main></body></html>
