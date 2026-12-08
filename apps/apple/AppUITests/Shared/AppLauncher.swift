@@ -29,6 +29,41 @@ extension XCUIApplication {
         descendants(matching: .any)[identifier].firstMatch
     }
 
+    /// Hierarchy text for a failure message: `debugDescription` trimmed to about 4 KB around the first line that
+    /// mentions `focus` (or its start when nothing matches), so the CI annotation shows what was on screen.
+    func hierarchy(around focus: String? = nil) -> String {
+        let lines = debugDescription.components(separatedBy: "\n")
+        var start = 0
+        if let focus, let hit = lines.firstIndex(where: { $0.localizedCaseInsensitiveContains(focus) }) { start = max(0, hit - 10) }
+        var out = ""
+        for line in lines[start...] {
+            if out.utf8.count + line.utf8.count > 4000 { break }
+            out += line + "\n"
+        }
+        return out
+    }
+
+    /// Fails with the hierarchy in the message when `element` does not show up.
+    @discardableResult
+    func expect(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 5, focus: String? = nil,
+                file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let found = element.waitForExistence(timeout: timeout)
+        if !found { XCTFail("\(what) not found. Hierarchy:\n\(hierarchy(around: focus))", file: file, line: line) }
+        return found
+    }
+
+    /// Closes a confirmation dialog or action sheet. On iOS 26 and later it may be a popover without a Cancel
+    /// button, closed by tapping outside it.
+    func dismissDialog(cancelIdentifier: String) {
+        let cancel = buttons[cancelIdentifier].exists ? buttons[cancelIdentifier] : buttons["Cancel"]
+        if cancel.waitForExistence(timeout: 1.5) { cancel.tap(); return }
+        #if os(macOS)
+        typeKey(.escape, modifierFlags: [])
+        #else
+        windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.05)).tap()
+        #endif
+    }
+
     /// Tab bar button by its visible title ("Chats", "Calls", ...).
     func tab(_ title: String) -> XCUIElement {
         tabBars.buttons[title].firstMatch

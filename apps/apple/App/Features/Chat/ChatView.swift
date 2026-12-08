@@ -278,6 +278,7 @@ struct ChatView: View {
             Button("Delete for Me", role: .destructive) { confirmDelete(target, forEveryone: false) }
                 .accessibilityIdentifier("chat.delete.me")
             Button("Cancel", role: .cancel) { deleteTarget = nil }
+                .accessibilityIdentifier("chat.delete.cancel")
         } message: { target in
             if !model.canDeleteForEveryone(target) { Text("It's removed from this device only.") }
         }

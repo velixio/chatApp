@@ -24,7 +24,11 @@ final class MacLayoutTests: XCTestCase {
         XCTAssertFalse(app.menuBars.menuItems["Lock Now"].isEnabled)
         XCTAssertFalse(app.menuBars.menuItems["Chat Info"].isEnabled)
         newChat.click()
-        XCTAssertTrue(app.sheets.buttons["Cancel"].waitToExist())
+        // The sheet may not be exposed as `.sheets` on macOS 27: find its Cancel button by identifier.
+        let cancel = app.element("newchat.cancel")
+        app.expect(cancel, "New Chat sheet Cancel button", timeout: 8, focus: "Cancel")
+        cancel.click()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), "Cancel closes the sheet")
     }
 
     /// With no chat open, ⌘F goes to the chat list's search field (the Edit menu's own Find is replaced).
