@@ -107,6 +107,7 @@ class LiveChatStoreGroupMessagesTest {
         val w = joined()
         val ana = w.device("ana1")
         val s = store(ana)
+        s.settle() // the store may start a flush of its own; Outbox.flush returns at once when one runs, so the send below must not meet it half way
         w.send("m-1")
         w.device("bob1").processor.sync()
         w.device("cat1").processor.sync()
