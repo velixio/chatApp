@@ -186,3 +186,32 @@ func TestDownloadCacheHonoured(t *testing.T) {
 		t.Fatal("last good value lost after failed refresh")
 	}
 }
+
+// A failed refresh (a release still uploading) is retried after 5 minutes, not an hour.
+func TestDownloadFailureRetriedSoon(t *testing.T) {
+	f := newFakeGitHub(t, latest("0.4.9", true, true))
+	f.setCode(404)
+	clk := &clock{t: time.Unix(1_700_000_000, 0)}
+	r := serverinfo.NewReleaseResolver("o", "r", f.srv.URL, nil, clk.now, nil)
+	r.Refresh(context.Background())
+	if _, ok := r.Links(); ok {
+		t.Fatal("links after a failed refresh")
+	}
+	f.setCode(200)
+	clk.add(4 * time.Minute)
+	r.Links()
+	time.Sleep(50 * time.Millisecond)
+	if n := f.hits.Load(); n != 1 {
+		t.Fatalf("hits %d, want 1 within 5 minutes", n)
+	}
+	clk.add(2 * time.Minute)
+	r.Links()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if l, ok := r.Links(); ok && l.Version == "0.4.9" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("not retried after 5 minutes")
+}

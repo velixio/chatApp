@@ -16,6 +16,8 @@ import (
 const (
 	releaseCacheTTL   = time.Hour
 	releaseAPITimeout = 5 * time.Second
+	// releaseRetryAfter is how soon a failed refresh is tried again (a release may still be uploading).
+	releaseRetryAfter = 5 * time.Minute
 	githubBase        = "https://github.com"
 )
 
@@ -40,6 +42,7 @@ type ReleaseResolver struct {
 	have       bool
 	fetchedAt  time.Time
 	refreshing bool
+	failed     bool // the last refresh failed: retry after releaseRetryAfter
 }
 
 // RepoFromReleasesURL returns owner and repo when u is a
@@ -82,7 +85,11 @@ func (r *ReleaseResolver) Links() (ReleaseLinks, bool) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if (r.fetchedAt.IsZero() || r.now().Sub(r.fetchedAt) >= releaseCacheTTL) && !r.refreshing {
+	ttl := releaseCacheTTL
+	if r.failed {
+		ttl = releaseRetryAfter
+	}
+	if (r.fetchedAt.IsZero() || r.now().Sub(r.fetchedAt) >= ttl) && !r.refreshing {
 		r.refreshing = true
 		go r.Refresh(context.Background())
 	}
@@ -111,6 +118,7 @@ func (r *ReleaseResolver) Refresh(ctx context.Context) {
 	defer r.mu.Unlock()
 	r.refreshing = false
 	r.fetchedAt = r.now()
+	r.failed = err != nil
 	if err != nil {
 		r.log.Warn("download links refresh failed", "err", err.Error())
 		return
