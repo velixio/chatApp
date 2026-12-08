@@ -16,10 +16,12 @@ final class LinkPreviewTests: XCTestCase {
 
     private func turnOn(_ app: XCUIApplication) {
         let toggle = openPrivacy(app)
-        // On iOS 27 a tap on the row's edge may not flip it: tap the switch element itself when there is one.
+        // On iOS 27 the row is a Switch element holding the real switch (without an identifier): a tap in the
+        // row's centre misses it, so tap the inner switch, else the trailing edge of the row.
         let sw = app.switches["privacy.linkpreviews"]
-        if sw.exists { sw.tap() } else if toggle.switches.firstMatch.exists { toggle.switches.firstMatch.tap() } else {
-            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let inner = sw.switches.firstMatch
+        if inner.exists { inner.tap() } else {
+            sw.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         }
         let target = sw.exists ? sw : toggle
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: target)

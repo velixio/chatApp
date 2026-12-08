@@ -60,7 +60,14 @@ extension XCUIApplication {
         #if os(macOS)
         typeKey(.escape, modifierFlags: [])
         #else
-        windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.05)).tap()
+        // A popover without Cancel: the system's dismiss region, else a tap on the window outside the dialog.
+        let region = otherElements["PopoverDismissRegion"]
+        if region.exists { region.tap(); return }
+        let window = windows.firstMatch
+        for point in [CGVector(dx: 0.5, dy: 0.04), CGVector(dx: 0.05, dy: 0.5), CGVector(dx: 0.95, dy: 0.5)] {
+            window.coordinate(withNormalizedOffset: point).tap()
+            if buttons["Delete for Me"].waitForNonExistence(timeout: 1.5) { return }
+        }
         #endif
     }
 
