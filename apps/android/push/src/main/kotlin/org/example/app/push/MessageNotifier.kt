@@ -93,7 +93,7 @@ class MessageNotifier(
     fun showMissedCall(chatId: String, callerName: String, hideName: Boolean = false) =
         post(
             NotificationChannels.MESSAGES, CALL_TAG + chatId,
-            if (hideName || appLockOn()) appLabel() else callerName,
+            if (hideName || appLockOn() || !NotificationPlan.namesContactInNotices(preview())) appLabel() else callerName,
             context.getString(R.string.push_missed_call_body), chatId,
         )
 
@@ -144,7 +144,7 @@ class MessageNotifier(
     fun showNotSent(chatId: String, hideName: Boolean = false) = synchronized(NotifierState.lock) {
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return@synchronized
-        val name = if (hideName || appLockOn()) null else shownTitle(chatId)
+        val name = if (hideName || appLockOn() || !NotificationPlan.namesContactInNotices(preview())) null else shownTitle(chatId)
         NotificationChannels.ensure(context)
         val builder = NotificationCompat.Builder(context, NotificationChannels.MESSAGES)
             .setSmallIcon(R.drawable.ic_stat_message)

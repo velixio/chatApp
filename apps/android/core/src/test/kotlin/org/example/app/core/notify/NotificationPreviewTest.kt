@@ -38,6 +38,12 @@ class NotificationPreviewTest {
         assertEquals(listOf(NotificationPlan.HIDDEN_TEXT), s.lines.map { it.text })
     }
 
+    @Test fun missedCallAndNotSentNoticesNameTheContactUnlessNothing() {
+        assertTrue(NotificationPlan.namesContactInNotices(NotificationPreview.Full))
+        assertTrue(NotificationPlan.namesContactInNotices(NotificationPreview.NameOnly))
+        assertFalse(NotificationPlan.namesContactInNotices(NotificationPreview.None))
+    }
+
     @Test fun aPlanThatAlreadyHidesStaysHiddenUnderEveryChoice() {
         for (p in NotificationPreview.entries) {
             val s = NotificationPlan.shown(plan(hide = true), p)

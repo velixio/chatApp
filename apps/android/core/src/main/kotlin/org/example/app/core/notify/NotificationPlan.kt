@@ -71,6 +71,9 @@ object NotificationPlan {
         )
     }
 
+    /** Missed-call and "Not sent" notices name the contact under every choice except Nothing. */
+    fun namesContactInNotices(setting: NotificationPreview): Boolean = setting != NotificationPreview.None
+
     /** A summary groups the chat notifications once there are two or more. */
     fun needsSummary(activeChatIds: Set<String>): Boolean = activeChatIds.size >= 2
 

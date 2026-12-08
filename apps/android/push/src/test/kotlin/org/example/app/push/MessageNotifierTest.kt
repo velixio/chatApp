@@ -145,6 +145,42 @@ class MessageNotifierTest {
     }
 
     @Test
+    fun missedCallNamesTheCallerUnlessNothing() {
+        preview = org.example.app.core.notify.NotificationPreview.NameOnly
+        notifier().showMissedCall("c1", "Zed")
+        assertEquals("Zed", nm.activeNotifications.single { it.tag == "call:c1" }.notification.extras.getString("android.title"))
+        preview = org.example.app.core.notify.NotificationPreview.None
+        notifier().showMissedCall("c2", "Yan")
+        val n = nm.activeNotifications.single { it.tag == "call:c2" }.notification
+        assertTrue(!everything(n).contains("Yan"), everything(n))
+        assertEquals("Missed call", n.extras.getString("android.text"))
+    }
+
+    @Test
+    fun notSentDoesNotNameTheContactUnderNothing() {
+        say("c1", "Ana", "hi")
+        preview = org.example.app.core.notify.NotificationPreview.None
+        notifier().showNotSent("c1")
+        val n = nm.activeNotifications.single { it.tag == "notsent:c1" }.notification
+        assertTrue(!everything(n).contains("Ana"), everything(n))
+    }
+
+    @Test
+    fun sentAndRefreshAddNoTextUnderNameOnlyOrNothing() {
+        for (p in listOf(org.example.app.core.notify.NotificationPreview.NameOnly, org.example.app.core.notify.NotificationPreview.None)) {
+            MessageNotifier.forgetRecent()
+            nm.cancelAll()
+            preview = p
+            say("c1", "Ana", "secret")
+            notifier().showSent("c1", "my reply")
+            notifier().refreshChat("c1")
+            val all = chatNotifications().joinToString("|") { everything(it.notification) }
+            assertTrue(!all.contains("secret") && !all.contains("my reply") && !all.contains("Reply"), all)
+            assertEquals(listOf("New message"), lines(chatNotifications().single().notification))
+        }
+    }
+
+    @Test
     fun fullStillOffersReplyAndHistory() {
         say("c1", "Ana", "one")
         say("c1", "Ana", "two")
