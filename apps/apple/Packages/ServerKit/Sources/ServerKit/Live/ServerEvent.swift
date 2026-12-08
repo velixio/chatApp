@@ -3,8 +3,6 @@ import Foundation
 public enum ServerEvent: Sendable, Equatable {
     case inbox(InboxItem)
     case deviceRevoked(String)
-    /// An account got a new device: the conversations (server IDs) to bring in line.
-    case devicesChanged(accountID: String, conversations: [String])
     case callRing(callID: String, fromAccountID: String, fromDeviceID: String, video: Bool, payload: Data)
     case callAnswered(callID: String, deviceID: String, payload: Data)
     case callSignal(callID: String, fromDeviceID: String, payload: Data)

@@ -1019,7 +1019,6 @@ final class AppModel {
                     signaling.ingest(event)   // call events go to the engine; the rest are handled here
                     switch event {
                     case .deviceRevoked(let id): await self?.deviceRevoked(id)
-                    case .devicesChanged(_, let ids): self?.contactDevicesChanged(ids)
                     case .inbox: await self?.syncInbox()
                     case .conversationEphemeral: self?.messaging?.ephemeral.ingest(event)
                     default: break
@@ -1089,11 +1088,6 @@ final class AppModel {
         await messaging?.reconciler.connected()
         // Not awaited: each conversation may wait up to 3 s before it commits.
         Task { [weak self] in await self?.messaging?.contactDevices.reconcileAllIfDue() }
-    }
-
-    /// A `devices.changed` event: a contact (or another member) has a new device in these conversations.
-    private func contactDevicesChanged(_ conversations: [String]) {
-        Task { [weak self] in await self?.messaging?.contactDevices.devicesChanged(conversations: conversations) }
     }
 
     /// A `device.revoked` event (unsigned). For another device it only runs reconcile; one naming this device is

@@ -170,6 +170,8 @@ struct LiveMessaging {
         let inbox = InboxProcessor(
             deps: deps, conversations: conversations, handler: IncomingHandler(me: deps.me, now: now, mediaDirectory: media), controls: outbox)
         syncHook.set { _ = try await inbox.syncOnce() }
+        // A `devices.changed` inbox item: start the reconcile and return (it reads the inbox itself).
+        Task { await inbox.setOnDevicesChanged { ids in Task { await contactDevices.devicesChanged(conversations: ids) } } }
 
         // Sign-out removes the database rows, the media and the MLS storage in the app-group container.
         let sync = DeviceSync(

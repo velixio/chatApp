@@ -98,7 +98,8 @@ private struct Rig {
         // The server told ana (a member device) about bob's new device.
         var heard: ServerEvent?
         for await event in events { heard = event; break }
-        #expect(heard == .devicesChanged(accountID: "acc-bob", conversations: [rig.direct]))
+        guard case .inbox(let item)? = heard else { Issue.record("no inbox event"); return }
+        #expect(item.kind == "devices.changed" && item.accountID == "acc-bob" && item.conversations == [rig.direct])
         #expect(try await rig.ana.server.conversation(id: rig.direct).missingDevices == [bob2.id])
 
         await rig.ana.reconciler.devicesChanged(conversations: [rig.direct])
@@ -110,6 +111,27 @@ private struct Rig {
         // bob2 got a Welcome and joins; it gets nothing older.
         try await bob2.syncInbox()
         #expect(try await bob2.members(rig.direct).contains("acc-ana/\(rig.ana.id)"))
+    }
+
+    @Test func devicesChangedInboxItemTriggersTheFixAndIsNeverShown() async throws {
+        let rig = try await Rig.make()
+        let tasks = Box<[Task<Void, Never>]>([])
+        let reconciler = rig.ana.reconciler
+        // As the app wires it: start the reconcile and return (it reads the inbox itself).
+        await rig.ana.processor.setOnDevicesChanged { ids in
+            tasks.update { $0.append(Task { await reconciler.devicesChanged(conversations: ids) }) }
+        }
+        let bob2 = try await rig.newDevice(of: "acc-bob", username: "bob")
+        try await rig.ana.syncInbox()
+        for task in tasks.value { await task.value }
+
+        #expect(tasks.value.count == 1)
+        #expect(await rig.server.memberDevices(of: rig.direct).contains(bob2.id))
+        let repo = rig.ana.device.deps.repo
+        #expect(try repo.rawItems(limit: 100).allSatisfy { $0.kind != "devices.changed" })
+        // Acknowledged: the item does not come again.
+        try await rig.ana.syncInbox()
+        #expect(tasks.value.count == 1)
     }
 
     @Test func nothingToDoMeansNoWaitAndNoCommit() async throws {
@@ -234,6 +256,24 @@ private struct Rig {
         await rig.bob.reconciler.devicesChanged(conversations: [group])   // a member removes another member's stale device
         #expect(await rig.server.memberDevices(of: group).contains(carol2.id) == false)
         #expect(await rig.server.memberDevices(of: group).contains(rig.carol.id))
+    }
+
+    @Test func groupReconcileWaitsForTheGroupLock() async throws {
+        let rig = try await Rig.make()
+        let made = try await rig.ana.conversations.createGroup(accounts: ["acc-bob", "acc-carol"], name: "Club", photo: nil)
+        let group = made.conversationID
+        let carol2 = try await rig.newDevice(of: "acc-carol", username: "carol")
+
+        await rig.ana.conversations.acquireGroup()   // a group sync or change is running
+        let run = Task { try await rig.ana.reconciler.reconcile(serverID: group) }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await rig.server.memberDevices(of: group).contains(carol2.id) == false)
+        await rig.ana.conversations.releaseGroup()
+        try await run.value
+        #expect(await rig.server.memberDevices(of: group).contains(carol2.id))
+        // The lock is free again afterwards.
+        await rig.ana.conversations.acquireGroup()
+        await rig.ana.conversations.releaseGroup()
     }
 
     @Test func appStartRunsAllConversationsAtMostOncePerHour() async throws {

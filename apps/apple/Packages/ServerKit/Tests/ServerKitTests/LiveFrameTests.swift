@@ -16,10 +16,12 @@ final class LiveFrameTests: XCTestCase {
         XCTAssertEqual(got.seq, 3)
 
         XCTAssertEqual(decodeFrame(#"{"type":"device.revoked","data":{"deviceID":"d9"}}"#), .event(.deviceRevoked("d9")))
-        XCTAssertEqual(
-            decodeFrame(#"{"type":"devices.changed","data":{"accountID":"a1","conversations":["c1","c2"]}}"#),
-            .event(.devicesChanged(accountID: "a1", conversations: ["c1", "c2"])))
-        XCTAssertEqual(decodeFrame(#"{"type":"devices.changed","data":{"accountID":"a1"}}"#), .malformed(type: "devices.changed"))
+        guard case .event(.inbox(let changed))? = decodeFrame(
+            #"{"type":"inbox","data":{"cursor":9,"kind":"devices.changed","accountID":"a1","conversations":["c1","c2"],"conversationID":"c1","epoch":0,"senderAccountID":"a1","senderDeviceID":"d2","payload":"","sentAt":"2026-10-27T10:00:00Z"}}"#
+        ) else { return XCTFail("devices.changed") }
+        XCTAssertEqual(changed.kind, "devices.changed")
+        XCTAssertEqual(changed.accountID, "a1")
+        XCTAssertEqual(changed.conversations, ["c1", "c2"])
         XCTAssertEqual(
             decodeFrame(#"{"type":"call.ring","data":{"callID":"c","fromAccountID":"a","fromDeviceID":"d","video":true,"payload":"\#(b64)"}}"#),
             .event(.callRing(callID: "c", fromAccountID: "a", fromDeviceID: "d", video: true, payload: p)))

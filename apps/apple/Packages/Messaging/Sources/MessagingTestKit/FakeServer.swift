@@ -187,9 +187,13 @@ public actor FakeServer {
         // Every device in a conversation with this account hears that it has a new device.
         for device in Set(conversations.values.filter { $0.accounts.contains(account) }.flatMap(\.members)) where device != deviceID {
             let ids = conversations.values.filter { $0.accounts.contains(account) && $0.members.contains(device) }.map(\.id).sorted()
-            for continuation in subscribers[device, default: [:]].values {
-                continuation.yield(.devicesChanged(accountID: account, conversations: ids))
-            }
+            // A stored inbox item (empty payload), also pushed live as an `inbox` event; no push.
+            let item = InboxItem(cursor: nextCursor, kind: "devices.changed", conversationID: ids[0], seq: nil, epoch: 0,
+                                 senderAccountID: account, senderDeviceID: deviceID, payload: Data(), sentAt: now(),
+                                 accountID: account, conversations: ids)
+            nextCursor += 1
+            inboxes[device, default: []].append(item)
+            for continuation in subscribers[device, default: [:]].values { continuation.yield(.inbox(item)) }
         }
         return deviceID
     }

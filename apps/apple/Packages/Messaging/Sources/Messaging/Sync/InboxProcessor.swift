@@ -46,6 +46,7 @@ public actor InboxProcessor {
     private var groupLists: [String: Set<String>] = [:]
     /// `members` items seen during a drain: (conversation, the item's sender), reported after the drain.
     private var pendingMembers: [(conversationID: String, actor: String)] = []
+    private var onDevicesChanged: (@Sendable ([String]) async -> Void)?
     private var onMembers: (@Sendable (String, String?) async -> Void)?
     private var held: Set<Section> = []
     private var waiters: [Section: [CheckedContinuation<Void, Never>]] = [:]
@@ -63,6 +64,10 @@ public actor InboxProcessor {
     /// Called after a drain for every conversation that had a `members` item, outside the lock. It must not wait for the
     /// group sync itself (that sync may read the inbox): start it and return.
     public func setOnMembers(_ hook: (@Sendable (String, String?) async -> Void)?) { onMembers = hook }
+
+    /// Called with the conversations (server IDs) of each stored `devices.changed` item, after the inbox is acknowledged.
+    /// Such an item is never kept as a raw row, decrypted or shown. It must not wait for the reconcile: start it and return.
+    public func setOnDevicesChanged(_ hook: (@Sendable ([String]) async -> Void)?) { onDevicesChanged = hook }
 
     public func setOnStored(_ hook: (@Sendable (MessageRecord) async -> Void)?) { onStored = hook }
 
@@ -101,11 +106,17 @@ public actor InboxProcessor {
             let after = try storedCursor()
             let page = try await deps.server.inbox(after: after, limit: Self.pageSize)
             guard let last = page.items.map(\.cursor).max() else { break }
-            try deps.repo.insertRaw(page.items.map(Self.raw))
+            // `devices.changed` carries no ciphertext: it is not stored, only passed on once the page is acknowledged.
+            let changed = page.items.filter { $0.kind == "devices.changed" }
+            try deps.repo.insertRaw(page.items.filter { $0.kind != "devices.changed" }.map(Self.raw))
             // The server only accepts the report for items this device has not acknowledged yet, so it goes first.
             await reportReceived(page.items)
             try await deps.server.ackInbox(upTo: last)
             try deps.repo.set(Self.cursorKey, Data(String(last).utf8))
+            if let onDevicesChanged, !changed.isEmpty {
+                let ids = Array(Set(changed.flatMap { $0.conversations ?? [$0.conversationID] })).sorted()
+                await onDevicesChanged(ids)
+            }
             fetched += page.items.count
             if !page.more { break }
         }

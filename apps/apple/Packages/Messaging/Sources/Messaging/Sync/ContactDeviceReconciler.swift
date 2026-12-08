@@ -106,6 +106,9 @@ public actor ContactDeviceReconciler {
             info = try await deps.server.conversation(id: serverID)
         }
         let (missing, stale) = Self.work(info, me: deps.me.deviceID)
+        // A group commit must not overlap a group reconcile or change (the same one-at-a-time lock).
+        let isGroup = info.kind == "group"
+        if isGroup { await conversations.acquireGroup() }
         var failure: Error?
         if !missing.isEmpty {
             do { try await add(missing, info: info, record: record) } catch { failure = error }
@@ -113,6 +116,7 @@ public actor ContactDeviceReconciler {
         if !stale.isEmpty {
             do { try await remove(stale, record: record) } catch { failure = failure ?? error }
         }
+        if isGroup { await conversations.releaseGroup() }
         if let failure { throw failure }
     }
 
