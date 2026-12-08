@@ -4,6 +4,8 @@ import Foundation
 
 public enum AppLogLevel: String, Codable, Sendable {
     case debug, info, notice, error, fault
+    /// An app crash from MetricKit (`CrashLogLine`).
+    case crash
 
     /// Maps `OSLogEntryLog.Level.rawValue` (undefined 0, debug 1, info 2, notice 3, error 4, fault 5).
     /// Undefined and unknown values are `info`; anything above fault stays `fault`.
@@ -17,12 +19,14 @@ public enum AppLogLevel: String, Codable, Sendable {
         }
     }
 
-    public var isErrorOrWorse: Bool { self == .error || self == .fault }
+    public var isErrorOrWorse: Bool { self == .error || self == .fault || self == .crash }
 }
 
 /// One log line. `msg` is cut at 2,000 characters.
 public struct AppLogLine: Codable, Equatable, Sendable {
     public static let maxMessageLength = 2000
+    /// Crash lines carry a call stack, so they may be longer.
+    public static let maxCrashMessageLength = 30_000
     public var at: Date
     public var level: AppLogLevel
     public var cat: String
@@ -30,7 +34,8 @@ public struct AppLogLine: Codable, Equatable, Sendable {
 
     public init(at: Date, level: AppLogLevel, cat: String, msg: String) {
         self.at = at; self.level = level; self.cat = cat
-        self.msg = msg.count > Self.maxMessageLength ? String(msg.prefix(Self.maxMessageLength)) : msg
+        let limit = level == .crash ? Self.maxCrashMessageLength : Self.maxMessageLength
+        self.msg = msg.count > limit ? String(msg.prefix(limit)) : msg
     }
 }
 

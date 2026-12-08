@@ -1,5 +1,6 @@
 import AppCore
 import Foundation
+import MetricKit
 import OSLog
 import ServerKit
 #if os(iOS)
@@ -18,9 +19,13 @@ final class AppLogRecorder {
     private var callEndTask: Task<Void, Never>?
     private var running = false
     private var pending: AppLogTrigger?
+    private let crashReceiver = CrashDiagnosticReceiver()
 
     init(client: @escaping @MainActor () -> ServerClient?) {
         self.client = client
+        // Crash and hang reports from MetricKit go to our server whatever the opt-in crash reporter is set to.
+        crashReceiver.onLines = { [weak self] lines in Task { @MainActor in await self?.record(lines) } }
+        MXMetricManager.shared.add(crashReceiver)
         let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         fileURL = base?.appendingPathComponent("app-logs.json")
         queue = fileURL.flatMap { try? Data(contentsOf: $0) }.flatMap(AppLogQueue.decode) ?? AppLogQueue()
@@ -64,6 +69,14 @@ final class AppLogRecorder {
             guard !Task.isCancelled else { return }
             await self?.run(.callEnd)
         }
+    }
+
+    /// Crash lines: queued, written to disk at once (the app may crash again), then uploaded right away.
+    private func record(_ lines: [AppLogLine]) async {
+        guard !lines.isEmpty else { return }
+        queue.add(lines, newest: nil)
+        await persist()
+        await run(.background)
     }
 
     // MARK: - Collect and upload
@@ -156,5 +169,35 @@ final class AppLogRecorder {
             platform: platform,
             appVersion: bundle?["CFBundleShortVersionString"] as? String ?? "",
             appBuild: bundle?["CFBundleVersion"] as? String ?? "")
+    }
+}
+
+/// Turns MetricKit crash and hang diagnostics into log lines (`AppCore.CrashLogLine`). MetricKit has no message text.
+final class CrashDiagnosticReceiver: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
+    var onLines: (@Sendable ([AppLogLine]) -> Void)?
+
+    func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        let binary = Bundle.main.executableURL?.lastPathComponent ?? ""
+        var lines: [AppLogLine] = []
+        for payload in payloads {
+            for d in payload.crashDiagnostics ?? [] {
+                var reason: String?
+                if #available(iOS 17.0, macOS 14.0, *) { reason = d.objectiveCExceptionReason?.composedMessage }
+                lines.append(CrashLogLine.make(CrashLogInput(
+                    kind: .crash, at: payload.timeStampEnd, appVersion: d.applicationVersion,
+                    appBuild: d.metaData.applicationBuildVersion, osVersion: d.metaData.osVersion,
+                    exceptionType: d.exceptionType?.intValue, signal: d.signal?.intValue,
+                    terminationReason: d.terminationReason, exceptionReason: reason,
+                    callStackJSON: d.callStackTree.jsonRepresentation(), appBinary: binary)))
+            }
+            for d in payload.hangDiagnostics ?? [] {
+                lines.append(CrashLogLine.make(CrashLogInput(
+                    kind: .hang, at: payload.timeStampEnd, appVersion: d.applicationVersion,
+                    appBuild: d.metaData.applicationBuildVersion, osVersion: d.metaData.osVersion,
+                    exceptionType: nil, signal: nil, terminationReason: nil, exceptionReason: nil,
+                    callStackJSON: d.callStackTree.jsonRepresentation(), appBinary: binary)))
+            }
+        }
+        if !lines.isEmpty { onLines?(lines) }
     }
 }
