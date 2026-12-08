@@ -26,6 +26,12 @@ extension EnvironmentValues {
     }
 }
 
+/// A profile photo prepared on the Name step, saved after sign-up through the same path as Settings.
+struct SignUpPhoto: Equatable, Sendable {
+    let small: Data
+    let full: Data?
+}
+
 /// What the person typed. Kept here so Back, "Start again" and "Username taken" return with the fields filled.
 @MainActor @Observable final class SignUpDraft {
     var inviteText = ""
@@ -38,6 +44,8 @@ extension EnvironmentValues {
     var editingUsername = false
     /// A username the sign-up call refused as taken; the Name step shows "Taken" for it.
     var refusedUsername: String?
+    /// The optional profile photo picked on the Name step: the small one and the full-size one.
+    var photo: SignUpPhoto?
 }
 
 // MARK: - Colours
@@ -165,23 +173,28 @@ struct OnboardingStepLayout<Content: View, Primary: View, Secondary: View>: View
                 .accessibilityAddTraits(.isHeader)
             content
             Spacer(minLength: 12)
-            wideActions
         }
         .padding(.horizontal, 56)
         .padding(.top, 36)
-        .padding(.bottom, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .safeAreaInset(edge: .bottom, spacing: 0) { wideBar }
     }
 
-    private var wideActions: some View {
-        HStack(spacing: 10) {
+    /// The native bottom bar: a thin progress bar, Back and the primary button (Return) at the trailing corner.
+    private var wideBar: some View {
+        HStack(spacing: 12) {
             secondary
             Spacer(minLength: 0)
+            if showsBar, let progress { OnboardingProgressBar(fraction: progress).frame(width: 120) }
             Button(action: { back() }) { Text("Back") }
                 .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("onboarding.back")
             primary
         }
+        .controlSize(.large)
+        .padding(.horizontal, 56)
+        .padding(.top, 12)
+        .padding(.bottom, 20)
     }
 }
 
@@ -425,7 +438,7 @@ struct OnboardingTextField<Trailing: View>: View {
 
     private var wideField: some View {
         HStack(spacing: 8) {
-            field.textFieldStyle(.roundedBorder)
+            field.textFieldStyle(.roundedBorder).controlSize(.large)
             trailing
         }
         .frame(width: 320)

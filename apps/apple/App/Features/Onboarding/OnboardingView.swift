@@ -19,7 +19,8 @@ struct OnboardingView: View {
         #if os(macOS)
         NavigationStack {
             layout
-                .navigationTitle(windowTitle)
+                .navigationTitle("")
+                .toolbarBackground(.hidden, for: .windowToolbar)
         }
         .frame(minWidth: 820, minHeight: 540)
         #else
@@ -61,7 +62,14 @@ struct OnboardingView: View {
                 .transition(stepTransition)
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: model.onboarding.step)
-        .onChange(of: model.onboarding.step) { _, _ in forward = true }
+        .onChange(of: model.onboarding.step) { _, step in
+            forward = true
+            // A photo picked on the Name step belongs to this sign-up only.
+            switch step {
+            case .welcome, .invite, .otherServer, .linkDevice, .lostDevice: AppModel.pendingSignUpPhoto = nil
+            default: break
+            }
+        }
         .environment(\.onboardingWide, wide)
         .environment(\.onboardingBack, { goBack() })
         .environment(\.onboardingProgress, progress)
@@ -104,23 +112,4 @@ struct OnboardingView: View {
             model.onboarding.back()
         }
     }
-
-
-    // MARK: Window title (Mac)
-
-    #if os(macOS)
-    private var windowTitle: String {
-        switch model.onboarding.step {
-        case .welcome: AppBrand.name
-        case .invite: String(localized: "Your invite")
-        case .otherServer: String(localized: "Your server")
-        case .name: String(localized: "What's your name?")
-        case .email: String(localized: "Your email")
-        case .verifyEmail: String(localized: "Enter the code")
-        case .createPasskey: String(localized: "No password")
-        case .linkDevice, .lostDevice: String(localized: "Sign in")
-        case .done: AppBrand.name
-        }
-    }
-    #endif
 }
