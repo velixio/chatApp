@@ -215,7 +215,7 @@ fun AppRoot(
             )
             val opening = rememberCoroutineScope()
             // The signed-in services open off the main thread before the chats show.
-            OnboardingHost(vm, onFinished = { askNotifications = true; opening.launch { graph.openSession(); onboarding = false } })
+            OnboardingHost(vm, onFinished = { askNotifications = true; opening.launch { graph.openSession(); onboarding = false; vm.savePhoto { small, full -> graph.chatStore.setMyPhoto(small, full) } } })
             return@AppTheme
         }
         var opened by remember(sessionEnds) { mutableStateOf(graph.sampleData || graph.liveSession != null) }
