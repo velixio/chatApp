@@ -1,4 +1,6 @@
 import AppCore
+import ImageIO
+import PhotosUI
 import SwiftUI
 
 /// One question: "What's your name?". The username writes itself from the name, checks itself, and can be
@@ -9,6 +11,9 @@ struct NameView: View {
     @Environment(\.onboardingWide) private var wide
     /// `nil` while a check runs (or nothing is typed yet).
     @State private var check: UsernameCheck?
+    @State private var showPicker = false
+    @State private var pickedItem: PhotosPickerItem?
+    @State private var photoFailed = false
 
     private var trimmedName: String { draft.name.trimmingCharacters(in: .whitespaces) }
 
@@ -35,13 +40,48 @@ struct NameView: View {
 
     // MARK: Pieces
 
-    /// Above the title on the phone; the Mac pane has none (mockup 12).
-    private var avatarHeader: AnyView? { wide ? nil : AnyView(avatar) }
+    /// Above the title: the avatar, which opens the photo picker (the photo is optional).
+    private var avatarHeader: AnyView? { AnyView(avatarButton) }
+
+    private var avatarButton: some View {
+        VStack(alignment: wide ? .leading : .center, spacing: 6) {
+            Button { showPicker = true } label: { avatar }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Change photo"))
+                .accessibilityIdentifier("name.photo")
+            if draft.photo != nil {
+                Button("Remove photo", role: .destructive) { draft.photo = nil; photoFailed = false }
+                    .buttonStyle(.plain)
+                    .font(.footnote)
+                    .foregroundStyle(AppColor.danger)
+                    .accessibilityIdentifier("name.photo.remove")
+                Text("Your profile photo is visible to the server operator.")
+                    .font(.footnote)
+                    .foregroundStyle(AppColor.textSecondary)
+            }
+            if photoFailed {
+                Text("Couldn't use that photo. Try another.")
+                    .font(.footnote)
+                    .foregroundStyle(AppColor.danger)
+                    .accessibilityIdentifier("name.photo.error")
+            }
+        }
+        .photosPicker(isPresented: $showPicker, selection: $pickedItem, matching: .images)
+        .onChange(of: pickedItem) { _, item in
+            guard let item else { return }
+            pickedItem = nil
+            Task { await use(item) }
+        }
+    }
 
     private var avatar: some View {
         ZStack {
             Circle().fill(AppColor.accentContainer)
-            if let letter = trimmedName.first {
+            if let image = photoImage {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .scaledToFill()
+            } else if let letter = trimmedName.first {
                 Text(verbatim: String(letter).uppercased())
                     .font(.largeTitle.weight(.bold))
                     .foregroundStyle(AppColor.accent)
@@ -52,7 +92,31 @@ struct NameView: View {
             }
         }
         .frame(width: 76, height: 76)
-        .accessibilityHidden(true)
+        .clipShape(Circle())
+        .overlay(alignment: .bottomTrailing) {
+            Image(systemName: "camera.fill")
+                .font(.caption2)
+                .foregroundStyle(AppColor.accent)
+                .frame(width: 24, height: 24)
+                .background(.background, in: Circle())
+                .overlay(Circle().strokeBorder(AppColor.divider))
+        }
+    }
+
+    private var photoImage: CGImage? {
+        guard let data = draft.photo?.small, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    /// Makes the small and the full-size JPEG off the main thread, as Settings does.
+    private func use(_ item: PhotosPickerItem) async {
+        guard let data = try? await item.loadTransferable(type: Data.self) else { photoFailed = true; return }
+        let (small, full) = await Task.detached(priority: .userInitiated) {
+            (ProfilePhotoEncoder.jpeg(from: data), ProfilePhotoEncoder.fullJPEG(from: data))
+        }.value
+        guard let small, ProfilePhotoRule.isAcceptable(small) else { photoFailed = true; return }
+        photoFailed = false
+        draft.photo = SignUpPhoto(small: small, full: full)
     }
 
     private var nameField: some View {
@@ -187,6 +251,7 @@ struct NameView: View {
     private func next() {
         guard canContinue else { return }
         draft.name = trimmedName
+        AppModel.pendingSignUpPhoto = draft.photo
         model.onboarding.nameConfirmed()
     }
 
