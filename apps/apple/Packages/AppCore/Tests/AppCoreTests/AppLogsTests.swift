@@ -1,0 +1,111 @@
+import Foundation
+import Testing
+@testable import AppCore
+
+@Suite struct AppLogsTests {
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    private func line(_ n: Int, _ level: AppLogLevel = .info) -> AppLogLine {
+        AppLogLine(at: t0.addingTimeInterval(Double(n)), level: level, cat: "c", msg: "m\(n)")
+    }
+
+    @Test func levelMapping() {
+        #expect(AppLogLevel(osLogRaw: 0) == .info)
+        #expect(AppLogLevel(osLogRaw: 1) == .debug)
+        #expect(AppLogLevel(osLogRaw: 2) == .info)
+        #expect(AppLogLevel(osLogRaw: 3) == .notice)
+        #expect(AppLogLevel(osLogRaw: 4) == .error)
+        #expect(AppLogLevel(osLogRaw: 5) == .fault)
+        #expect(AppLogLevel(osLogRaw: 9) == .fault)
+    }
+
+    @Test func filter() {
+        let id = "com.example.app"
+        #expect(AppLogFilter.keep(subsystem: id, level: .info, bundleID: id))
+        #expect(AppLogFilter.keep(subsystem: id + ".calls", level: .debug, bundleID: id))
+        #expect(AppLogFilter.keep(subsystem: "app.messenger", level: .info, bundleID: id))
+        #expect(!AppLogFilter.keep(subsystem: "com.apple.network", level: .notice, bundleID: id))
+        #expect(AppLogFilter.keep(subsystem: "com.apple.network", level: .error, bundleID: id))
+        #expect(AppLogFilter.keep(subsystem: "", level: .fault, bundleID: id))
+        #expect(!AppLogFilter.keep(subsystem: "x", level: .info, bundleID: ""))
+        #expect(AppLogFilter.cat(subsystem: "a", category: "b") == "a/b")
+        #expect(AppLogFilter.cat(subsystem: "a", category: "") == "a")
+    }
+
+    @Test func messageCutAt2000() {
+        let l = AppLogLine(at: t0, level: .info, cat: "c", msg: String(repeating: "x", count: 2500))
+        #expect(l.msg.count == 2000)
+        #expect(AppLogLine(at: t0, level: .info, cat: "c", msg: "short").msg == "short")
+    }
+
+    @Test func capDropsOldest() {
+        var q = AppLogQueue()
+        q.add((0..<AppLogQueue.cap).map { line($0) }, newest: t0)
+        q.add([line(99_999)], newest: t0.addingTimeInterval(5))
+        #expect(q.lines.count == 20_000)
+        #expect(q.lines.first?.msg == "m1")
+        #expect(q.lines.last?.msg == "m99999")
+        #expect(q.cursor == t0.addingTimeInterval(5))
+    }
+
+    @Test func cursorOnlyMovesForward() {
+        var q = AppLogQueue()
+        q.add([line(1)], newest: t0.addingTimeInterval(10))
+        q.add([line(2)], newest: t0.addingTimeInterval(3))
+        #expect(q.cursor == t0.addingTimeInterval(10))
+    }
+
+    @Test func batchesOf2000() {
+        var q = AppLogQueue()
+        q.add((0..<4500).map { line($0) }, newest: t0)
+        var sizes: [Int] = []
+        while let b = q.nextBatch() { sizes.append(b.count); q.sent(b) }
+        #expect(sizes == [2000, 2000, 500])
+        #expect(q.nextBatch() == nil)
+    }
+
+    @Test func schedule() {
+        var q = AppLogQueue()
+        #expect(!q.uploadDue(now: t0, trigger: .background))
+        q.add([line(1)], newest: t0)
+        #expect(q.uploadDue(now: t0, trigger: .foreground))
+        q.uploadSucceeded(at: t0)
+        #expect(!q.uploadDue(now: t0.addingTimeInterval(119), trigger: .foreground))
+        #expect(q.uploadDue(now: t0.addingTimeInterval(120), trigger: .foreground))
+        #expect(q.uploadDue(now: t0.addingTimeInterval(1), trigger: .background))
+        #expect(q.uploadDue(now: t0.addingTimeInterval(1), trigger: .callEnd))
+    }
+
+    @Test func failureBacksOffForOneMinute() {
+        var q = AppLogQueue()
+        q.add([line(1)], newest: t0)
+        q.uploadFailed(at: t0)
+        #expect(!q.uploadDue(now: t0.addingTimeInterval(59), trigger: .background))
+        #expect(!q.uploadDue(now: t0.addingTimeInterval(59), trigger: .foreground))
+        #expect(q.uploadDue(now: t0.addingTimeInterval(60), trigger: .background))
+        q.uploadSucceeded(at: t0.addingTimeInterval(60))
+        #expect(q.lastFailure == nil)
+    }
+
+    @Test func queueRoundTrips() throws {
+        var q = AppLogQueue()
+        q.add([line(1, .error)], newest: t0)
+        #expect(AppLogQueue.decode(try q.encoded()) == q)
+        #expect(AppLogQueue.decode(Data("junk".utf8)) == nil)
+    }
+
+    @Test func bodyShape() throws {
+        let info = AppLogsInfo(platform: "iphone", appVersion: "0.5.0", appBuild: "12")
+        let l = AppLogLine(at: Date(timeIntervalSince1970: 1_800_000_000.123), level: .error, cat: "s/c", msg: "hi")
+        let data = try AppLogsBody.encode([l], info: info)
+        let o = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(o["platform"] as? String == "iphone")
+        #expect(o["appVersion"] as? String == "0.5.0")
+        #expect(o["appBuild"] as? String == "12")
+        let lines = try #require(o["lines"] as? [[String: String]])
+        #expect(lines.count == 1)
+        #expect(lines[0]["at"] == "2027-01-15T08:00:00.123Z")
+        #expect(lines[0]["level"] == "error")
+        #expect(lines[0]["cat"] == "s/c")
+        #expect(lines[0]["msg"] == "hi")
+    }
+}
