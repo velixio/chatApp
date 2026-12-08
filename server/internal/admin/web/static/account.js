@@ -151,6 +151,15 @@ function render(acc) {
     devPanel.appendChild(table("Devices", ["Name", "Type", "Added", "Last seen", "App", "System", "Action"], body));
   }
   root.appendChild(devPanel);
+  root.appendChild(
+    el(
+      "section",
+      { className: "panel" },
+      el("h2", {}, "Logs"),
+      el("p", { className: "muted" }, "The app's own technical log from this account's devices, kept 30 days."),
+      el("div", { className: "actions start" }, el("a", { href: "logs.html?id=" + encodeURIComponent(acc.id) }, "View logs")),
+    ),
+  );
   if (!acc.suspended) {
     const sus = el("button", { type: "button", className: "secondary" }, "Suspend account");
     sus.addEventListener("click", () => suspendAccount(acc, sus));

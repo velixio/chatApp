@@ -32,19 +32,22 @@ const (
 
 // Module is the diagnostics module.
 type Module struct {
-	d     core.Deps
-	limit *ratelimit.Limiter // uploads: 30/hour per device
-	mkLim *ratelimit.Limiter // uploads with metrickit entries: 4/day per device
+	d        core.Deps
+	limit    *ratelimit.Limiter // uploads: 30/hour per device
+	mkLim    *ratelimit.Limiter // uploads with metrickit entries: 4/day per device
+	logLimit *ratelimit.Limiter // log uploads: 120/hour per device
 }
 
 // New returns the diagnostics module.
 func New(d core.Deps) *Module {
-	return &Module{d: d, limit: ratelimit.New(30, time.Hour, d.Now), mkLim: ratelimit.New(4, 24*time.Hour, d.Now)}
+	return &Module{d: d, limit: ratelimit.New(30, time.Hour, d.Now), mkLim: ratelimit.New(4, 24*time.Hour, d.Now),
+		logLimit: ratelimit.New(maxLogsHour, time.Hour, d.Now)}
 }
 
 // Routes registers the diagnostics endpoint.
 func (m *Module) Routes(r *httpx.Router) {
 	r.Authed("POST /v1/diagnostics/device", m.upload)
+	r.Authed("POST /v1/diagnostics/logs", m.uploadLogs)
 }
 
 // Run deletes rows older than 30 days once a day until ctx is cancelled.
@@ -63,9 +66,13 @@ func (m *Module) Run(ctx context.Context) {
 	}
 }
 
-// PurgeOnce deletes metrics whose time is older than 30 days.
+// PurgeOnce deletes metrics and log lines whose time is older than 30 days.
 func (m *Module) PurgeOnce(ctx context.Context) error {
-	_, err := m.d.DB.Exec(ctx, `delete from device_metrics where at < $1`, m.d.Now().Add(-retention))
+	cutoff := m.d.Now().Add(-retention)
+	if _, err := m.d.DB.Exec(ctx, `delete from device_metrics where at < $1`, cutoff); err != nil {
+		return err
+	}
+	_, err := m.d.DB.Exec(ctx, `delete from device_logs where at < $1`, cutoff)
 	return err
 }
 
