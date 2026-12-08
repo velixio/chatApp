@@ -15,8 +15,6 @@ public struct PlannedNotification: Equatable, Sendable {
     public var bodyNeedsTranslation: Bool
     /// The notification may offer Reply: only the full form of a chat that is not a request.
     public var allowsReply: Bool = false
-    /// An attachment thumbnail may be shown: only when the message text is shown too.
-    public var allowsThumbnail: Bool = false
 }
 
 /// How much a message notification shows (Settings, Notifications, "Show in notifications"). Per device, kept in the
@@ -93,7 +91,7 @@ public enum NotificationPlan {
         return PlannedNotification(
             title: sender, body: missedCall ? missedCallText : MessageFormat.plain(text), threadIdentifier: chatID,
             category: isRequest ? lockedCategory : messageCategory, silent: silent, hidesContent: false,
-            bodyNeedsTranslation: missedCall, allowsReply: !isRequest, allowsThumbnail: true)
+            bodyNeedsTranslation: missedCall, allowsReply: !isRequest)
     }
 
     /// How long to keep the app alive after a reply was queued so it can leave: at most 5 seconds, and never more
@@ -116,9 +114,12 @@ public enum NotificationPlan {
         content(chatID: chatID, sender: "", text: "", muted: true, appLockOn: true)
     }
 
-    /// The title of a call notification: empty (the caller shows the app name) with app lock on.
-    public static func callTitle(callerName: String, appLockOn: Bool) -> String {
-        appLockOn ? "" : callerName
+    /// The title of a call notification: empty (the caller shows the app name) with app lock on. A missed call also
+    /// hides the caller under "Nothing"; a ringing call is not changed by the setting.
+    public static func callTitle(
+        callerName: String, appLockOn: Bool, missedCall: Bool = false, preview: NotificationPreview = .full
+    ) -> String {
+        appLockOn || (missedCall && preview == .none) ? "" : callerName
     }
 
     /// `textLength` is the length in characters of the trimmed reply.

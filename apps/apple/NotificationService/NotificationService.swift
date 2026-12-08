@@ -117,7 +117,8 @@ private final class Delivery: @unchecked Sendable {
                 let content = content ?? UNMutableNotificationContent()
                 let ringedAt = lock.withLock { startedAt }
                 NotificationService.applyCall(
-                    payload, from: contact, to: content, ringedAt: ringedAt, appLockOn: NSESettings.read().appLockOn)
+                    payload, from: contact, to: content, ringedAt: ringedAt, appLockOn: NSESettings.read().appLockOn,
+                    preview: NSESettings.preview())
                 handler(content)
             }
         }

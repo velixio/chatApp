@@ -70,6 +70,18 @@ import Testing
         #expect(NotificationPlan.callTitle(callerName: "Ana", appLockOn: true) == "")
     }
 
+    @Test func callTitleFollowsThePreviewOnlyForMissedCalls() {
+        for lock in [false, true] {
+            for preview in [NotificationPreview.full, .nameOnly, .none] {
+                let missed = NotificationPlan.callTitle(callerName: "Ana", appLockOn: lock, missedCall: true, preview: preview)
+                #expect(missed == (lock || preview == .none ? "" : "Ana"))
+                // A ringing call names the caller unless app lock is on, whatever the setting.
+                let ringing = NotificationPlan.callTitle(callerName: "Ana", appLockOn: lock, missedCall: false, preview: preview)
+                #expect(ringing == (lock ? "" : "Ana"))
+            }
+        }
+    }
+
     @Test func replyIsSentOnlyForAKnownOrdinaryChatWithinTheLimit() {
         func d(known: Bool = true, request: Bool = false, blocked: Bool = false, length: Int = 5, locked: Bool = false) -> ReplyDecision {
             NotificationPlan.replyDecision(chatKnown: known, isRequest: request, isBlocked: blocked, textLength: length, appLockOn: locked)

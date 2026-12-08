@@ -24,14 +24,14 @@ import Testing
         let p = plan(.full)
         #expect(p.title == "Ana" && p.body == "lunch?" && !p.hidesContent && !p.bodyNeedsTranslation)
         #expect(p.category == NotificationPlan.messageCategory)
-        #expect(p.allowsReply && p.allowsThumbnail)
+        #expect(p.allowsReply)
     }
 
     @Test func nameOnlyShowsNameAndGenericBody() {
         let p = plan(.nameOnly)
         #expect(p.title == "Ana" && p.body == "New message" && p.bodyNeedsTranslation && !p.hidesContent)
         #expect(p.category == NotificationPlan.lockedCategory)
-        #expect(!p.allowsReply && !p.allowsThumbnail)
+        #expect(!p.allowsReply)
         #expect(p.threadIdentifier == "c1")
     }
 
@@ -39,14 +39,14 @@ import Testing
         let p = plan(.none)
         #expect(p.title == "" && p.body == "New message" && p.bodyNeedsTranslation && p.hidesContent)
         #expect(p.category == NotificationPlan.lockedCategory)
-        #expect(!p.allowsReply && !p.allowsThumbnail)
+        #expect(!p.allowsReply)
     }
 
     @Test func settingCanOnlyHideMore() {
         // App lock beats every choice.
         for preview in [NotificationPreview.full, .nameOnly, .none] {
             let p = plan(preview, lock: true)
-            #expect(p.title == "" && p.hidesContent && !p.allowsReply && !p.allowsThumbnail)
+            #expect(p.title == "" && p.hidesContent && !p.allowsReply)
         }
         // A request shows content but has no Reply under full; the other choices still hide more.
         let r = plan(.full, request: true)
