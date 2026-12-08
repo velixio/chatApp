@@ -18,9 +18,11 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         DeviceOsHeader.install(android.os.Build.VERSION.RELEASE, android.os.Build.MODEL)
+        org.example.app.live.CrashCapture.install(this)
         CrashReporter.install(this, getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE))
         PushWiring.install(this) { graph }
         val logs = AppLogsWiring.install(this, getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)) { graph }
+        logs.reportEarlierCrashes()
         DeviceMetricsWiring.install(this, onCallEnd = logs::onCallEnd) { graph }
     }
 }
