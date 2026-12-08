@@ -1,10 +1,14 @@
 package identity_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -281,18 +285,130 @@ func TestDeleteAccount(t *testing.T) {
 	}
 }
 
-type deviceSpy struct{ got []string }
+type deviceSpy struct {
+	mu  sync.Mutex
+	got []string
+}
 
 func (s *deviceSpy) DeviceCreated(_ context.Context, accountID, deviceID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.got = append(s.got, accountID+" "+deviceID)
 }
 
+func (s *deviceSpy) has(accountID, deviceID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.got, accountID+" "+deviceID)
+}
+
+// Every way of getting a device tells the observer, once the commit is done.
 func TestNewDeviceTellsDeviceObserver(t *testing.T) {
 	spy := &deviceSpy{}
 	e := newSignupEnv(t, func(d *core.Deps) { d.Devices = spy })
 	first, _ := e.signUp(t, "ana")
+	e.m.WaitBackground()
+	if !spy.has(first.AccountID, first.DeviceID) {
+		t.Fatalf("sign-up: %v", spy.got)
+	}
 	s := e.emailSignIn(t, "ana@example.org")
-	if len(spy.got) != 2 || spy.got[0] != first.AccountID+" "+first.DeviceID || spy.got[1] != s.AccountID+" "+s.DeviceID {
-		t.Fatalf("observer calls: %v", spy.got)
+	e.m.WaitBackground()
+	if !spy.has(s.AccountID, s.DeviceID) {
+		t.Fatalf("email sign-in: %v", spy.got)
+	}
+	// Device link.
+	l := e.linkStart(t)
+	if r := e.approve(first.SessionToken, l, l.Secret, "aGk"); r.Status != 204 {
+		t.Fatalf("approve: %s", r)
+	}
+	var out session
+	e.claim(l).Decode(t, &out)
+	e.m.WaitBackground()
+	if out.DeviceID == "" || !spy.has(first.AccountID, out.DeviceID) {
+		t.Fatalf("link: %v", spy.got)
+	}
+	// Lab session.
+	d, m, cmd := labCmdWith(t, spy)
+	var buf bytes.Buffer
+	if err := cmd(context.Background(), []string{"--username", "lab", "--device", "x", "--platform", "mac"}, &buf); err != nil {
+		t.Fatal(err)
+	}
+	m.WaitBackground()
+	f := strings.Fields(buf.String())
+	if !spy.has(f[0], f[1]) {
+		t.Fatalf("lab: %v", spy.got)
+	}
+	_ = d
+}
+
+func TestPasskeySignInTellsDeviceObserver(t *testing.T) {
+	spy := &deviceSpy{}
+	e := newSignupEnv(t, func(d *core.Deps) { d.Devices = spy })
+	_, a := e.signUp(t, "ana")
+	s, status, code := e.signin(t, a, nil)
+	if status != 200 {
+		t.Fatalf("signin: %d %s", status, code)
+	}
+	e.m.WaitBackground()
+	if !spy.has(s.AccountID, s.DeviceID) {
+		t.Fatalf("passkey sign-in: %v", spy.got)
+	}
+}
+
+func (e *signupEnv) deviceCount(t *testing.T, acct string) int {
+	t.Helper()
+	var n int
+	if err := e.d.DB.QueryRow(context.Background(), `select count(*) from devices where account_id = $1`, acct).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// An account holds at most 10 devices. The 11th sign-in first drops the stale
+// device that was seen longest ago; with none stale it is refused.
+func TestDeviceCap(t *testing.T) {
+	e := newSignupEnv(t)
+	first, _ := e.signUp(t, "ana")
+	for i := 1; i < 10; i++ {
+		testkit.Device(t, e.d, first.AccountID, "mac")
+	}
+	if n := e.deviceCount(t, first.AccountID); n != 10 {
+		t.Fatalf("setup: %d", n)
+	}
+	if r := e.emailStart(t, "ana@example.org"); r.Status != 202 {
+		t.Fatal(r)
+	}
+	code := regexp.MustCompile(`is (\d{6})\.`).FindStringSubmatch(e.f.Mail.Last().Body)[1]
+	_, r := e.emailFinish(t, "ana@example.org", code)
+	if r.Status != 409 || r.Code() != "too_many_devices" {
+		t.Fatalf("11th device: %s", r)
+	}
+	if n := e.deviceCount(t, first.AccountID); n != 10 {
+		t.Fatalf("refused sign-in changed devices: %d", n)
+	}
+	// Make two stale; the older one goes.
+	rows, err := e.d.DB.Query(context.Background(), `select id::text from devices where account_id = $1 and id <> $2 order by id limit 2`, first.AccountID, first.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	rows.Close()
+	e.d.DB.Exec(context.Background(), `update devices set last_seen_at = $2 where id = $1`, ids[0], e.f.Clock.Now().Add(-40*24*time.Hour))
+	e.d.DB.Exec(context.Background(), `update devices set last_seen_at = $2 where id = $1`, ids[1], e.f.Clock.Now().Add(-35*24*time.Hour))
+	s := e.emailSignIn(t, "ana@example.org")
+	if n := e.deviceCount(t, first.AccountID); n != 10 {
+		t.Fatalf("after: %d", n)
+	}
+	var gone0, gone1, newDev int
+	e.d.DB.QueryRow(context.Background(), `select count(*) from devices where id = $1`, ids[0]).Scan(&gone0)
+	e.d.DB.QueryRow(context.Background(), `select count(*) from devices where id = $1`, ids[1]).Scan(&gone1)
+	e.d.DB.QueryRow(context.Background(), `select count(*) from devices where id = $1`, s.DeviceID).Scan(&newDev)
+	if gone0 != 0 || gone1 != 1 || newDev != 1 {
+		t.Fatalf("oldest stale kept=%d, other stale kept=%d, new=%d", gone0, gone1, newDev)
 	}
 }

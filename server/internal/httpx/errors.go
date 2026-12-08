@@ -27,6 +27,7 @@ var statuses = map[string]int{
 	"owner_must_transfer": http.StatusConflict,
 	"group_full":          http.StatusConflict,
 	"no_peer_device":      http.StatusConflict,
+	"too_many_devices":    http.StatusConflict,
 	"expired":             http.StatusGone,
 	"too_large":           http.StatusRequestEntityTooLarge,
 	"rate_limited":        http.StatusTooManyRequests,

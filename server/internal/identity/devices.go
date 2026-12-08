@@ -94,11 +94,18 @@ func (m *Module) revokeDevice(ctx context.Context, accountID, id string) error {
 }
 
 // deviceCreated tells the devices that share conversations with the account
-// that it has a new device. It runs after the commit that created the device
-// and never fails the request: a lost notice is repaired when the apps
-// reconcile on start.
+// that it has a new device. It runs after the commit that created the device,
+// off the request with a bounded time, and never fails the request: a lost
+// notice is repaired when the apps reconcile on start.
 func (m *Module) deviceCreated(ctx context.Context, accountID, deviceID string) {
-	if m.d.Devices != nil {
-		m.d.Devices.DeviceCreated(context.WithoutCancel(ctx), accountID, deviceID)
+	if m.d.Devices == nil {
+		return
 	}
+	m.bg.Add(1)
+	go func() {
+		defer m.bg.Done()
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		m.d.Devices.DeviceCreated(ctx, accountID, deviceID)
+	}()
 }

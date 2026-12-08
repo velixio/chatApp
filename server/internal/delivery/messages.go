@@ -89,7 +89,7 @@ func (m *Module) postMessage(w http.ResponseWriter, r *http.Request) error {
 
 		// Devices to add (or remove) are reported with the answer; they never
 		// block delivery.
-		if missing, _, err = m.missingStale(ctx, tx, id); err != nil {
+		if missing, _, err = m.missingStale(ctx, tx, id, kind, p.AccountID); err != nil {
 			return err
 		}
 		// A repeated clientMsgID gets the first answer back, for 7 days.
@@ -219,5 +219,6 @@ func (m *Module) PruneOnce(ctx context.Context) error {
 	del(`delete from escrow where expires_at <= $1`, now)
 	del(`delete from client_messages where created_at < $1`, now.Add(-clientMsgTTL))
 	del(`delete from contact_links where expires_at <= $1`, now)
+	del(`delete from conversation_device_tombstones where removed_at < $1`, now.Add(-90*day))
 	return errors.Join(errs...)
 }

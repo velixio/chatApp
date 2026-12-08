@@ -183,7 +183,7 @@ func (m *Module) getConversation(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rows.Close()
-	if out.MissingDevices, out.StaleDevices, err = m.missingStale(ctx, tx, id); err != nil {
+	if out.MissingDevices, out.StaleDevices, err = m.missingStale(ctx, tx, id, out.Kind, p.AccountID); err != nil {
 		return err
 	}
 	httpx.JSON(w, http.StatusOK, out)
@@ -289,6 +289,14 @@ func (m *Module) postCommit(w http.ResponseWriter, r *http.Request) error {
 				remove, p.AccountID, id, m.d.Now().Add(-activeWindow)).Scan(&ok); err != nil {
 				return err
 			}
+			// A revoked or deleted device that is still a leaf of the tree.
+			var dead int
+			if err := tx.QueryRow(ctx,
+				`select count(*) from conversation_device_tombstones where conversation_id = $1 and device_id::text = any($2)`,
+				id, remove).Scan(&dead); err != nil {
+				return err
+			}
+			ok += dead
 			if ok != len(remove) {
 				return httpx.Err("forbidden", "a device may not be removed by this commit")
 			}
@@ -355,6 +363,10 @@ func (m *Module) postCommit(w http.ResponseWriter, r *http.Request) error {
 		if len(remove) > 0 {
 			if _, err := tx.Exec(ctx,
 				`delete from conversation_devices where conversation_id = $1 and device_id::text = any($2)`, id, remove); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx,
+				`delete from conversation_device_tombstones where conversation_id = $1 and device_id::text = any($2)`, id, remove); err != nil {
 				return err
 			}
 		}
