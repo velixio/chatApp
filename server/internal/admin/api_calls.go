@@ -3,6 +3,7 @@ package admin
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/drag0n-flyer/myApp/server/internal/httpx"
@@ -11,7 +12,7 @@ import (
 const (
 	callsPageSize      = 50
 	defaultSummaryDays = 7
-	maxSummaryDays     = 90
+	maxSummaryDays     = 30
 )
 
 type callRow struct {
@@ -69,6 +70,7 @@ func (m *Module) callsList(w http.ResponseWriter, r *http.Request, s Session) er
 	if video != "" && video != "true" && video != "false" {
 		return bad("video must be true or false")
 	}
+	device = strings.ToLower(device)
 	if device != "" && !uuidRE.MatchString(device) {
 		return bad("device is not an id")
 	}
@@ -88,7 +90,7 @@ func (m *Module) callsList(w http.ResponseWriter, r *http.Request, s Session) er
 		 where ($1 = '' or platform = $1) and ($2 = '' or app_version = $2) and ($3 = '' or outcome = $3)
 		   and ($4 = '' or ($4 = 'relay' and (path_local = 'relay' or path_remote = 'relay'))
 		        or ($4 = 'direct' and path_local is distinct from 'relay' and path_remote is distinct from 'relay'))
-		   and ($5 = '' or video = ($5 = 'true')) and ($6 = '' or device_id::text = $6)
+		   and ($5 = '' or video = ($5 = 'true')) and ($6 = '' or device_id = nullif($6, '')::uuid)
 		 order by started_at desc, id desc limit $7 offset $8`,
 		platform, version, outcome, path, video, device, callsPageSize+1, (page-1)*callsPageSize)
 	if err != nil {
