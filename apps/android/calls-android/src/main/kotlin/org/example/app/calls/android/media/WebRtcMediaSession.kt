@@ -767,8 +767,17 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     }
 
     private suspend fun rawStats(): List<RawStat> {
-        val peer = synchronized(lock) { pc } ?: return emptyList()
-        val report: RTCStatsReport = suspendCancellableCoroutine { k -> peer.getStats { k.resume(it) } }
+        // getStats is called under the lock, after the closed check, so close() cannot dispose the connection in between.
+        val report: RTCStatsReport = suspendCancellableCoroutine<RTCStatsReport?> { k ->
+            val started = synchronized(lock) {
+                val peer = pc
+                if (closed || peer == null || !k.isActive) false else {
+                    peer.getStats { r -> if (k.isActive) runCatching { k.resume(r) } } // at most once; a late report after cancel is dropped
+                    true
+                }
+            }
+            if (!started && k.isActive) k.resume(null)
+        } ?: return emptyList()
         return report.statsMap.values.map { StatsMapper.flatten(it.id, it.type, it.members) }
     }
 
