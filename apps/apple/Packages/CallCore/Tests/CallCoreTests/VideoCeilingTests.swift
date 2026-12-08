@@ -49,8 +49,8 @@ private func good() -> MediaStats { MediaStats(availableOutgoingBitrate: 4_000_0
         let raise = videoEffects(m.handle(.setPreference(.fixed(.high))))
         #expect(raise.contains { $0.1 == .high })   // re-sent at once with the new ceiling
         var all: [CallEffect] = []
-        for _ in 0..<40 { all += m.handle(.stats(good())) }
-        #expect(videoEffects(all).contains { $0.0 == .p720 && $0.1 == .high })
+        for _ in 0..<60 { all += m.handle(.stats(good())) }
+        #expect(videoEffects(all).contains { $0.0 == .p1080 && $0.1 == .high })
     }
 
     @Test func peerCeilingArrivingLowerClampsImmediately() {

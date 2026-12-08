@@ -63,7 +63,7 @@ class QualityAdaptorTest {
     @Test fun startsAtCeilingWithHeadroom() {
         val a = QualityAdaptor(DataMode.High, true)
         val o = a.step(sample(600_000.0))
-        assertEquals(DataMode.High, o.mode); assertEquals(VideoTier.P1080, o.video)
+        assertEquals(DataMode.High, o.mode); assertEquals(VideoTier.P540, o.video)
         assertEquals(CallQuality.Good, o.quality); assertNull(o.banner)
     }
 
@@ -279,19 +279,51 @@ class QualityAdaptorTest {
         // iPhone, 1 s after answer: the first estimate is 75k. Video must stay on while the estimate ramps up.
         val a = QualityAdaptor(DataMode.High, true)
         var o = a.step(sample(75_000.0))
-        assertEquals<VideoTier?>(VideoTier.P1080, o.video); assertNull(o.banner)
+        assertEquals<VideoTier?>(VideoTier.P540, o.video); assertNull(o.banner)
         o = a.step(sample(211_000.0))
-        assertEquals<VideoTier?>(VideoTier.P1080, o.video)
+        assertEquals<VideoTier?>(VideoTier.P540, o.video)
         o = a.step(sample(347_000.0))
-        assertEquals<VideoTier?>(VideoTier.P1080, o.video); assertEquals(DataMode.High, o.mode)
+        assertEquals<VideoTier?>(VideoTier.P540, o.video); assertEquals(DataMode.High, o.mode)
         o = a.step(sample(800_000.0))
-        assertEquals<VideoTier?>(VideoTier.P1080, o.video); assertNull(o.banner)
+        assertEquals<VideoTier?>(VideoTier.P540, o.video); assertNull(o.banner)
+    }
+
+    @Test fun highStartsAtP540NotTheTopTier() {
+        assertEquals<VideoTier?>(VideoTier.P540, QualityAdaptor(DataMode.High, true).currentTier)
+        assertEquals<VideoTier?>(VideoTier.P360, QualityAdaptor(DataMode.Balanced, true).currentTier)
+        assertEquals<VideoTier?>(VideoTier.P180, QualityAdaptor(DataMode.DataSaver, true).currentTier)
+    }
+
+    @Test fun videoOnMidCallStartsAtMostP360() {
+        val a = QualityAdaptor(DataMode.High, false)
+        a.setVideoWanted(true)
+        assertEquals<VideoTier?>(VideoTier.P360, a.currentTier)
+    }
+
+    @Test fun startupEstimateStuckAt300kNeverGoesBelowTheStartTierInGrace() {
+        val a = QualityAdaptor(DataMode.High, true)
+        repeat(QualityAdaptor.STARTUP_GRACE_SAMPLES) {
+            assertEquals<VideoTier?>(VideoTier.P540, a.step(sample(300_000.0)).video)
+        }
+    }
+
+    @Test fun risingEstimateJumpsToTheTopTierWithinTheGrace() {
+        val a = QualityAdaptor(DataMode.High, true)
+        for (e in listOf(300_000.0, 700_000.0, 1_500_000.0, 2_800_000.0, 3_500_000.0)) a.step(sample(e))
+        assertEquals<VideoTier?>(VideoTier.P1080, a.currentTier)
+    }
+
+    @Test fun afterTheGraceStepUpsAreOneRungAtATime() {
+        val a = QualityAdaptor(DataMode.High, true)
+        settle(a)
+        repeat(QualityAdaptor.GOOD_SAMPLES_TO_STEP_UP) { a.step(sample(3_500_000.0)) }
+        assertEquals<VideoTier?>(VideoTier.P720, a.currentTier)
     }
 
     @Test fun lossStillStepsDownDuringStartup() {
         val a = QualityAdaptor(DataMode.High, true)
         a.step(sample(75_000.0, 0.2))
-        assertEquals<VideoTier?>(VideoTier.P720, a.step(sample(75_000.0, 0.2)).video)
+        assertEquals<VideoTier?>(VideoTier.P360, a.step(sample(75_000.0, 0.2)).video)
     }
 
     @Test fun lowEstimateStepsDownAfterStartupGrace() {
@@ -383,7 +415,7 @@ class QualityAdaptorTest {
         a.step(sample(600_000.0))
         assertEquals(DataMode.UltraLow, a.step(sample(20_000.0)).mode)
         a.setVideoWanted(true)
-        assertEquals<VideoTier?>(VideoTier.P180, a.currentTier); assertEquals(DataMode.High, a.currentMode)
+        assertEquals<VideoTier?>(VideoTier.P360, a.currentTier); assertEquals(DataMode.High, a.currentMode)
         repeat(QualityAdaptor.STARTUP_GRACE_SAMPLES - 1) { assertNotNull(a.step(sample(20_000.0)).video) }
     }
 
@@ -397,6 +429,6 @@ class QualityAdaptorTest {
         val a = QualityAdaptor(DataMode.High, false)
         a.setVideoWanted(true)
         a.step(sample(600_000.0, 0.2))
-        assertNull(a.step(sample(600_000.0, 0.2)).video)
+        assertEquals<VideoTier?>(VideoTier.P270, a.step(sample(600_000.0, 0.2)).video)
     }
 }

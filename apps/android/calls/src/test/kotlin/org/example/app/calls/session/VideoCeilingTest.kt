@@ -38,7 +38,7 @@ class VideoCeilingTest {
         val v = m.handle(CallEvent.SetPreference(ModePreference.Fixed(CoreMode.Balanced))).videoEffects()
         assertTrue(v.isNotEmpty())
         assertTrue(v.all { it.within(DataMode.Balanced, VideoTier.P360) })
-        val all = (0 until 40).flatMap { m.handle(CallEvent.Stats(good())) }
+        val all = (0 until 60).flatMap { m.handle(CallEvent.Stats(good())) }
         assertTrue(all.videoEffects().all { it.within(DataMode.Balanced, VideoTier.P360) })
     }
 
@@ -47,7 +47,7 @@ class VideoCeilingTest {
         m.handle(CallEvent.SetPreference(ModePreference.Fixed(CoreMode.Balanced)))
         val raise = m.handle(CallEvent.SetPreference(ModePreference.Fixed(CoreMode.High))).videoEffects()
         assertTrue(raise.any { it.ceiling == DataMode.High })
-        val all = (0 until 40).flatMap { m.handle(CallEvent.Stats(good())) }
+        val all = (0 until 60).flatMap { m.handle(CallEvent.Stats(good())) }
         assertTrue(all.videoEffects().any { it.tier == VideoTier.P1080 && it.ceiling == DataMode.High })
     }
 
@@ -67,7 +67,7 @@ class VideoCeilingTest {
         val m = machine()
         m.handle(CallEvent.Start(bob, true, "c1"))
         m.handle(CallEvent.Server(CallServerEvent.Answered("c1", "d1")))
-        assertEquals(listOf(CallEffect.SetVideo(VideoTier.P1080, DataMode.High)), m.handle(RemoteSignal(offer(null), "d1")).videoEffects())
+        assertEquals(listOf(CallEffect.SetVideo(VideoTier.P540, DataMode.High)), m.handle(RemoteSignal(offer(null), "d1")).videoEffects())
     }
 
     /** The callee's first answer from the caller sends the tier with the call's ceiling, peer's ceiling from the ring included. */

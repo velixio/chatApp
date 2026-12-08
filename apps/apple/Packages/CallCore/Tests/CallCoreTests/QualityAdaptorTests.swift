@@ -65,7 +65,7 @@ private struct SeededRNG: RandomNumberGenerator {
     @Test func startsAtCeilingWithHeadroom() {
         var a = QualityAdaptor(ceiling: .high, videoWanted: true)
         let o = a.ingest(sample(600_000))
-        #expect(o.mode == .high && o.video == .p1080 && o.quality == .good && o.banner == nil)
+        #expect(o.mode == .high && o.video == .p540 && o.quality == .good && o.banner == nil)
     }
 
     @Test func dropsVideoTierFirst() {
@@ -176,18 +176,18 @@ private struct SeededRNG: RandomNumberGenerator {
         for _ in 0..<3 { _ = a.ingest(capped(cap(a))) }
         #expect(a.currentTier == nil)
         a.setVideoWanted(true)
-        #expect(a.currentTier == .p180 && a.currentMode == .high)
+        #expect(a.currentTier == .p360 && a.currentMode == .high)
         // The cap is still 75k for the next sample: the grace period keeps video on.
         let o = a.ingest(MediaStats(availableOutgoingBitrate: 75_000, inboundLossFraction: 0, bweCeiling: 75_000))
-        #expect(o.video == .p180)
+        #expect(o.video == .p360)
     }
 
     @Test func enablingVideoUnderCapStepsDownOnLoss() {
         var a = QualityAdaptor(ceiling: .high, videoWanted: false)
         a.setVideoWanted(true)
-        #expect(a.currentTier == .p180)
+        #expect(a.currentTier == .p360)
         _ = a.ingest(sample(75_000, loss: 0.3))
-        #expect(a.ingest(sample(75_000, loss: 0.3)).video == nil)
+        #expect(a.ingest(sample(75_000, loss: 0.3)).video == .p270)
     }
 
     @Test func nilAvailabilityHolds() {
@@ -316,30 +316,63 @@ private struct SeededRNG: RandomNumberGenerator {
 
     @Test func videoWantedAtHighStepsUpWhenEstimateRisesPastNextTier() {
         var a = QualityAdaptor(ceiling: .high, videoWanted: true)
-        // Start low, as after a drop, then let the estimate rise well past the p360 need.
+        // The start tier p540 fits 900k and is held.
         for _ in 0..<3 { _ = a.ingest(sample(160_000)) }
         for _ in 0..<60 { _ = a.ingest(sample(900_000)) }
-        #expect(a.currentTier == .p360)
+        #expect(a.currentTier == .p540)
     }
 
     @Test func callStartCollapseIsNotAStepDown() {
         // iPhone, 1 s after answer: the first estimate is 75k. Video must stay on while the estimate ramps up.
         var a = QualityAdaptor(ceiling: .high, videoWanted: true)
         var o = a.ingest(sample(75_000))
-        #expect(o.video == .p1080 && o.banner == nil)
+        #expect(o.video == .p540 && o.banner == nil)
         o = a.ingest(sample(211_000))
-        #expect(o.video == .p1080)
+        #expect(o.video == .p540)
         o = a.ingest(sample(347_000))
-        #expect(o.video == .p1080 && o.mode == .high)
-        o = a.ingest(sample(800_000))
-        #expect(o.video == .p1080 && o.banner == nil)
+        #expect(o.video == .p540 && o.mode == .high)
+        o = a.ingest(sample(500_000))
+        #expect(o.video == .p540 && o.banner == nil)
+    }
+
+    @Test func highStartsAtP540NotTheTopTier() {
+        #expect(QualityAdaptor(ceiling: .high, videoWanted: true).currentTier == .p540)
+        #expect(QualityAdaptor(ceiling: .balanced, videoWanted: true).currentTier == .p360)
+        #expect(QualityAdaptor(ceiling: .dataSaver, videoWanted: true).currentTier == .p180)
+    }
+
+    @Test func videoOnMidCallStartsAtMostP360() {
+        var a = QualityAdaptor(ceiling: .high, videoWanted: false)
+        a.setVideoWanted(true)
+        #expect(a.currentTier == .p360)
+    }
+
+    @Test func startupEstimateStuckAt300kNeverGoesBelowTheStartTierInGrace() {
+        var a = QualityAdaptor(ceiling: .high, videoWanted: true)
+        for _ in 0..<QualityAdaptor.startupGraceSamples {
+            #expect(a.ingest(sample(300_000)).video == .p540)
+        }
+    }
+
+    @Test func risingEstimateJumpsToTheTopTierWithinTheGrace() {
+        // 300k to 3.5M over 10 s (five samples, 2 s apart): the top tier is reached by the end of the grace.
+        var a = QualityAdaptor(ceiling: .high, videoWanted: true)
+        for e in [300_000.0, 700_000, 1_500_000, 2_800_000, 3_500_000] { _ = a.ingest(sample(e)) }
+        #expect(a.currentTier == .p1080)
+    }
+
+    @Test func afterTheGraceStepUpsAreOneRungAtATime() {
+        var a = QualityAdaptor(ceiling: .high, videoWanted: true)
+        settle(&a)
+        for _ in 0..<QualityAdaptor.goodSamplesToStepUp { _ = a.ingest(sample(3_500_000)) }
+        #expect(a.currentTier == .p720)
     }
 
     @Test func lossStillStepsDownDuringStartup() {
         var a = QualityAdaptor(ceiling: .high, videoWanted: true)
         _ = a.ingest(sample(75_000, loss: 0.2))
         let o = a.ingest(sample(75_000, loss: 0.2))
-        #expect(o.video == .p720)
+        #expect(o.video == .p360)
     }
 
     @Test func lowEstimateStepsDownAfterStartupGrace() {
@@ -414,7 +447,7 @@ private struct SeededRNG: RandomNumberGenerator {
         _ = a.ingest(sample(600_000))
         #expect(a.ingest(sample(20_000)).mode == .ultraLow)
         a.setVideoWanted(true)
-        #expect(a.currentTier == .p180 && a.currentMode == .high)
+        #expect(a.currentTier == .p360 && a.currentMode == .high)
         for _ in 0..<QualityAdaptor.startupGraceSamples - 1 {
             #expect(a.ingest(sample(20_000)).video != nil)
         }
@@ -430,6 +463,6 @@ private struct SeededRNG: RandomNumberGenerator {
         var a = QualityAdaptor(ceiling: .high, videoWanted: false)
         a.setVideoWanted(true)
         _ = a.ingest(sample(600_000, loss: 0.2))
-        #expect(a.ingest(sample(600_000, loss: 0.2)).video == nil)
+        #expect(a.ingest(sample(600_000, loss: 0.2)).video == .p270)
     }
 }

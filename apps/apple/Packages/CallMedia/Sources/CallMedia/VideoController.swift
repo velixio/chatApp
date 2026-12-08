@@ -53,7 +53,7 @@ final class VideoController: @unchecked Sendable {
     static func format(for tier: VideoTier, available: [AVCaptureDevice.Format]) -> AVCaptureDevice.Format? {
         let sizes = available.map { f -> VideoSize in
             let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
-            let fps = f.videoSupportedFrameRateRanges.map { Int($0.maxFrameRate) }.max() ?? Int.max
+            let fps = f.videoSupportedFrameRateRanges.map { Int($0.maxFrameRate.rounded()) }.max() ?? Int.max
             return VideoSize(width: Int(d.width), height: Int(d.height), maxFps: fps)
         }
         return VideoFormatPicker.index(in: sizes, for: tier).map { available[$0] }
@@ -128,7 +128,7 @@ final class VideoController: @unchecked Sendable {
         // The camera may not offer the tier's size or rate (a Mac camera that stops at 720p, or 24 fps at 1080p): the best
         // format is used at the rate it supports, and logged.
         let d = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-        let maxFps = format.videoSupportedFrameRateRanges.map { Int($0.maxFrameRate) }.max() ?? 0
+        let maxFps = format.videoSupportedFrameRateRanges.map { Int($0.maxFrameRate.rounded()) }.max() ?? 0
         let fps = maxFps > 0 ? min(fps, maxFps) : fps
         do {
             try await capturer.startCapture(with: device, format: format, fps: fps)

@@ -25,10 +25,36 @@ import AppCore
     @Test func aLastingChangeAppliesAfterTheSettleTime() {
         var s = NetworkSettler()
         _ = s.observe(.wifi, meaningful: false, at: t0)
-        #expect(s.observe(.mobile, meaningful: true, at: t0 + 1) == nil)
+        #expect(s.observe(.mobile, meaningful: false, at: t0 + 1) == nil)
         #expect(s.observe(.mobile, meaningful: false, at: t0 + 2) == nil)
         #expect(s.poll(at: t0 + 3) == nil)
-        #expect(s.poll(at: t0 + 4.5) == NetworkSettler.Report(network: .mobile, meaningful: true))
+        #expect(s.poll(at: t0 + 4.5) == NetworkSettler.Report(network: .mobile, meaningful: false))
+    }
+
+    @Test func aRealHandoverIsReportedAtOnceWithTheSettledType() {
+        var s = NetworkSettler()
+        _ = s.observe(.wifi, meaningful: false, at: t0)
+        #expect(s.observe(.mobile, meaningful: true, at: t0 + 1) == NetworkSettler.Report(network: .wifi, meaningful: true))
+        #expect(s.poll(at: t0 + 5) == NetworkSettler.Report(network: .mobile, meaningful: false))
+    }
+
+    @Test func aHandoverIsNotLostWhenTheTypeFlipsBack() {
+        var s = NetworkSettler()
+        _ = s.observe(.wifi, meaningful: false, at: t0)
+        let r = s.observe(.mobile, meaningful: true, at: t0 + 1)
+        #expect(r?.meaningful == true)
+        #expect(s.observe(.wifi, meaningful: false, at: t0 + 2) == nil)
+        #expect(s.poll(at: t0 + 10) == nil)
+    }
+
+    @Test func aPollAfterTheSettleTimeAppliesEvenWhileUpdatesKeepComing() {
+        var s = NetworkSettler()
+        _ = s.observe(.wifi, meaningful: false, at: t0)
+        _ = s.observe(.mobile, meaningful: false, at: t0 + 1)
+        // A steady stream of updates for the same type does not restart the clock.
+        _ = s.observe(.mobile, meaningful: false, at: t0 + 2)
+        _ = s.observe(.mobile, meaningful: false, at: t0 + 3.5)
+        #expect(s.poll(at: t0 + 4.2)?.network == .mobile)
     }
 
     @Test func offlineAppliesAtOnceBothWays() {

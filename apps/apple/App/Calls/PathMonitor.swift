@@ -39,6 +39,8 @@ final class PathMonitor {
         last = snapshot
         // `isExpensive` can flip on a Wi-Fi path for a moment, which moved the call's data ceiling back and forth.
         // A wifi/mobile change is reported only once it has lasted; offline and the first report go out at once.
+        // Frequent path updates restart the timer below, so a settled change is also applied here.
+        if let settled = settler.poll(at: Date()) { onChange?(settled.network, settled.meaningful) }
         if let report = settler.observe(network, meaningful: meaningful, at: Date()) {
             onChange?(report.network, report.meaningful)
         }

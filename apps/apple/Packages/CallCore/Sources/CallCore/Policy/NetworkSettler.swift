@@ -27,7 +27,6 @@ public struct NetworkSettler: Sendable, Equatable {
 
     /// A raw path report. Returns what to apply now, if anything.
     public mutating func observe(_ type: NetworkType, meaningful: Bool, at now: Date) -> Report? {
-        let carried = (pending?.meaningful ?? false) || meaningful
         guard let current = settled else {
             settled = type
             return Report(network: type, meaningful: meaningful)
@@ -40,14 +39,16 @@ public struct NetworkSettler: Sendable, Equatable {
         if type == .offline || current == .offline {
             pending = nil
             settled = type
-            return Report(network: type, meaningful: carried)
+            return Report(network: type, meaningful: meaningful)
         }
         if let p = pending, p.type == type {
-            pending = (type, p.since, carried)
+            pending = (type, p.since, false)
         } else {
-            pending = (type, now, carried)
+            pending = (type, now, false)
         }
-        return nil
+        // Only the network type waits. A real handover (ICE restart) is reported at once, with the settled type, and
+        // is never carried over to a later report.
+        return meaningful ? Report(network: current, meaningful: true) : nil
     }
 
     /// Applies a pending change that has lasted long enough.

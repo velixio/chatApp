@@ -40,17 +40,27 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
 
         /** Samples with an estimate (10 s) after the call or its video starts in which a low estimate alone does not step down. */
         const val STARTUP_GRACE_SAMPLES = 5
+
+        /**
+         * The most a call starts video at, and the most a mid-call video-on starts at: WebRTC's first estimates are low,
+         * so the start is modest and the estimate climbs (a jump up is allowed during the startup grace).
+         */
+        val CALL_START_TIER = VideoTier.P540
+        val VIDEO_ON_START_TIER = VideoTier.P360
+
+        internal fun startTier(ceiling: DataMode, cap: VideoTier): VideoTier = minOf(VideoLadder.allowed(ceiling), cap)
     }
 
     private data class Level(val mode: DataMode, val tier: VideoTier?)
 
-    private var current = Level(ceiling, if (videoWanted) VideoLadder.allowed(ceiling) else null)
+    private var current = Level(ceiling, if (videoWanted) startTier(ceiling, CALL_START_TIER) else null)
     private var badLossRun = 0
     private var goodRun = 0
     private var lastAvail: Double? = null
     private var samplesSinceStepUp: Int? = null // set from a step-up until its grace period ends
     private var failedStepUps = 0
     private var holdOff = 0
+    private var peakTier: VideoTier? = null // the highest tier this call has shown; the banner compares against it
     private var startupSamples: Int? = if (current.tier != null) 0 else null // counts samples with an estimate from the call or video start
 
     val currentMode: DataMode get() = current.mode
@@ -72,7 +82,7 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
         val turnedOn = on && !videoWanted
         videoWanted = on
         clamp()
-        if (turnedOn) startupSamples = 0
+        if (turnedOn) { startupSamples = 0; peakTier = null }
         // Jump straight to the best level the last known bandwidth supports instead of waiting for good samples.
         val avail = lastAvail
         if (turnedOn && avail != null) {
@@ -87,7 +97,7 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
         // Start at the lowest tier at the ceiling mode, which raises the cap; the startup grace gives the estimate time
         // to climb, and loss or a still-low estimate after it steps down again.
         if (turnedOn && current.tier == null) {
-            current = Level(ceiling, VideoTier.P180)
+            current = Level(ceiling, startTier(ceiling, VIDEO_ON_START_TIER))
             samplesSinceStepUp = 0
         }
         goodRun = 0
@@ -119,11 +129,12 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
             samplesSinceStepUp = n + 1
             graceEnded = n + 1 >= STEP_UP_GRACE_SAMPLES
         }
+        // Samples 1..STARTUP_GRACE_SAMPLES are in the startup grace.
+        val inStartup = startupSamples != null
         var startupEnded = true
         startupSamples?.let { n ->
-            startupSamples = n + 1
-            startupEnded = n + 1 >= STARTUP_GRACE_SAMPLES
-            if (startupEnded) startupSamples = null
+            startupEnded = false
+            startupSamples = if (n + 1 >= STARTUP_GRACE_SAMPLES) null else n + 1
         }
         val inGrace = (samplesSinceStepUp != null && !graceEnded) || !startupEnded
         val lowEstimate = avail < need(ladder[idx]) * STEP_DOWN_MARGIN ||
@@ -155,7 +166,18 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
                     saturated ||
                         (avail >= need(next) * STEP_UP_MARGIN && (next.tier == null || avail >= AUDIO_ONLY_BELOW))
                     )
-            if (holdOff > 0) {
+            val jump = if (inStartup && holdOff == 0 && !lossTrigger) {
+                ladder.subList(0, idx).firstOrNull { l ->
+                    avail >= need(l) * STEP_UP_MARGIN && (l.tier == null || avail >= AUDIO_ONLY_BELOW)
+                }
+            } else {
+                null
+            }
+            if (jump != null) {
+                // During the startup grace the estimate is ramping: go straight to the best tier it already supports.
+                current = jump
+                goodRun = 0
+            } else if (holdOff > 0) {
                 holdOff--
                 goodRun = 0
             } else {
@@ -220,7 +242,11 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
             val spec = VideoLadder.spec(tier)
             val budget = avail - AudioProfile.forMode(current.mode).wireBudget
             bitrate = budget.coerceIn(spec.minBps.toDouble(), spec.maxBps.toDouble()).toInt()
-            if (tier < VideoLadder.allowed(ceiling)) banner = CallBanner.VideoLowered
+            // "Video lowered" is relative to what this call has reached (its start tier at first), not to the ceiling:
+            // starting modestly is not a weak network.
+            val peak = maxOf(peakTier ?: tier, tier)
+            peakTier = peak
+            if (tier < minOf(peak, VideoLadder.allowed(ceiling))) banner = CallBanner.VideoLowered
         } else if (videoWanted) {
             banner = CallBanner.AudioOnly
         }

@@ -93,7 +93,7 @@ private func peerOffer(_ f: String, sdpFP: String? = nil) -> CallSignalPayload {
         var (m, _) = callerActive()
         _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 75_000, bweCeiling: 75_000)))
         let fx = m.handle(.setVideo(true))
-        #expect(fx.contains(.setVideo(.p180, ceiling: .high)))
+        #expect(fx.contains(.setVideo(.p360, ceiling: .high)))
         #expect(m.state?.isVideoOn == true)
     }
 
