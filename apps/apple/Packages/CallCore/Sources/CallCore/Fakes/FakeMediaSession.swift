@@ -19,7 +19,20 @@ public final class FakeMediaSession: MediaSession, @unchecked Sendable {
     private func recOffer(_ receive: AudioProfile, _ iceRestart: Bool) { lock.lock(); _offers.append((receive, iceRestart)); lock.unlock() }
     private func rec(_ s: String) { lock.lock(); _calls.append(s); lock.unlock() }
 
+    /// The role the last `configure(... caller:)` was given; nil when the plain overload was used.
+    public var configuredAsCaller: Bool? { lock.lock(); defer { lock.unlock() }; return _caller }
+    private var _caller: Bool?
+    /// When set, `configure` throws it.
+    public var configureError: Error?
+    /// The servers the last `configure` got.
+    public var configuredServers: [IceServer]? { lock.withLock { _servers } }
+    private var _servers: [IceServer]?
     public func configure(iceServers: [IceServer], policy: IceTransportPolicy, video: Bool) async throws { rec("configure") }
+    public func configure(iceServers: [IceServer], policy: IceTransportPolicy, video: Bool, caller: Bool) async throws {
+        lock.withLock { _caller = caller; _servers = iceServers }
+        rec("configure")
+        if let configureError { throw configureError }
+    }
     public func makeOffer(receive: AudioProfile, iceRestart: Bool) async throws -> String { rec("makeOffer"); recOffer(receive, iceRestart); return offerSDP }
     public func acceptOffer(_ sdp: String, send: AudioProfile, receive: AudioProfile) async throws -> String { rec("acceptOffer"); return answerSDP }
     public func acceptAnswer(_ sdp: String, send: AudioProfile) async throws { rec("acceptAnswer") }

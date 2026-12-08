@@ -44,6 +44,7 @@ public struct GatedCallSignaling: CallSignaling {
     public func status(callID: String) async throws -> CallStatus { try await ready(); return try await base.status(callID: callID) }
     /// TURN credentials are an HTTP request, not a socket request.
     public func iceServers() async throws -> [IceServer] { try await base.iceServers() }
+    public func cachedIceServers() async -> [IceServer]? { await base.cachedIceServers() }
 }
 
 /// Remembers that the system call UI (CallKit) ended the current call, so the engine does not report the end back.

@@ -13,7 +13,8 @@ final class VideoController: @unchecked Sendable {
     private static let log = Logger(subsystem: "app.messenger", category: "calls")
     private let source: RTCVideoSource
     private let track: RTCVideoTrack
-    private let sender: RTCRtpSender
+    /// Nil until the peer connection exists: the camera and the local picture start first (self-view at the tap).
+    private var senderStore: RTCRtpSender?   // behind `lock`
     /// Nil for an early-video preview connection: it shares the call's camera and never starts or stops capture.
     private let capturer: RTCCameraVideoCapturer?
     /// The controller that owns the camera this one shares (preview connections only). Its capture size decides how far
@@ -23,11 +24,14 @@ final class VideoController: @unchecked Sendable {
     private var position: AVCaptureDevice.Position = .front   // behind `lock`
     private var running: Int?                                  // fps of the running capture; nil when stopped (behind `lock`)
 
-    init(source: RTCVideoSource, track: RTCVideoTrack, sender: RTCRtpSender, capturer: RTCCameraVideoCapturer?,
+    init(source: RTCVideoSource, track: RTCVideoTrack, sender: RTCRtpSender?, capturer: RTCCameraVideoCapturer?,
          following: VideoController? = nil) {
-        self.source = source; self.track = track; self.sender = sender; self.capturer = capturer
+        self.source = source; self.track = track; self.senderStore = sender; self.capturer = capturer
         self.following = following
     }
+
+    /// The peer connection's video sender, once it exists. The next `setVideo` applies the tier's limits to it.
+    func attach(sender: RTCRtpSender) { lock.withLock { senderStore = sender } }
 
     /// A preview connection that becomes the call's media keeps the camera state of the controller it replaces.
     func inherit(from other: VideoController?) {
@@ -61,11 +65,12 @@ final class VideoController: @unchecked Sendable {
 
     /// `ceiling` is the data mode in effect for the call; the tier is clamped to what it allows.
     func setVideo(_ requested: VideoTier?, ceiling: DataMode) async {
+        let sender = lock.withLock { senderStore }
         Self.log.info("setVideo requested=\(String(describing: requested), privacy: .public) ceiling=\(String(describing: ceiling), privacy: .public) hasCapturer=\(self.capturer != nil, privacy: .public)")
         guard let tier = MediaLogic.effectiveTier(requested, ceiling: ceiling) else {
             Self.log.info("setVideo: no effective tier, video stopped")
             track.isEnabled = false
-            sender.track = nil   // no frames, so the peer sees the video stop
+            sender?.track = nil   // no frames, so the peer sees the video stop
             if let capturer {
                 await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in capturer.stopCapture { k.resume() } }
             }
@@ -73,25 +78,29 @@ final class VideoController: @unchecked Sendable {
             return
         }
         let p = MediaLogic.videoParameters(tier)
-        let params = sender.parameters
         // A preview connection cannot resize the shared source (that would change the call's own picture), so its
         // encoder scales down from whatever the camera captures.
         let scale = capturer == nil ? max(1.0, Double(following?.capturedHeight ?? p.height) / Double(p.height)) : 1.0
-        for e in params.encodings {
-            e.maxBitrateBps = NSNumber(value: p.maxBitrate)
-            e.maxFramerate = NSNumber(value: p.fps)
-            e.scaleResolutionDownBy = NSNumber(value: scale)
+        if let sender {
+            let params = sender.parameters
+            for e in params.encodings {
+                e.maxBitrateBps = NSNumber(value: p.maxBitrate)
+                e.maxFramerate = NSNumber(value: p.fps)
+                e.scaleResolutionDownBy = NSNumber(value: scale)
+            }
+            sender.parameters = params
         }
-        sender.parameters = params
         if capturer != nil { source.adaptOutputFormat(toWidth: Int32(p.width), height: Int32(p.height), fps: Int32(p.fps)) }
         track.isEnabled = true
-        sender.track = track
-        for (i, e) in sender.parameters.encodings.enumerated() {
+        sender?.track = track
+        for (i, e) in (sender?.parameters.encodings ?? []).enumerated() {
             CallDiagnostics.log(CallDiagnostics.encodingLine(
                 active: e.isActive, maxBitrateBps: e.maxBitrateBps?.intValue, maxFramerate: e.maxFramerate?.intValue,
                 scaleResolutionDownBy: e.scaleResolutionDownBy?.doubleValue, index: i))
         }
         guard capturer != nil else { return }
+        // The camera already runs at this tier (started before the peer connection existed): only the sender was missing.
+        if lock.withLock({ running != nil && lastTierStore == tier }) { return }
         await startCapture(tier: tier, fps: p.fps, position: lock.withLock { position })
     }
 

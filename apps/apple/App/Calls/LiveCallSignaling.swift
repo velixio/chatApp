@@ -57,6 +57,8 @@ final class LiveCallSignaling: CallSignaling {
         }
     }
 
+    func cachedIceServers() async -> [CallCore.IceServer]? { await turn.lastKnown() }
+
     func iceServers() async throws -> [CallCore.IceServer] {
         // One request per call: the check before the call (`CallStartCheck`) and the call's own setup share it.
         let client = client

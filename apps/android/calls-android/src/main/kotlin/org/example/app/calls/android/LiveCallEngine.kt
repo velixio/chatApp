@@ -4,6 +4,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +17,9 @@ import org.example.app.calls.session.CallEffect
 import org.example.app.calls.session.CallEvent
 import org.example.app.calls.session.CallFrame
 import org.example.app.calls.session.CallMachine
+import org.example.app.calls.session.CallPhaseTimer
+import org.example.app.calls.session.MediaEvent
+import org.example.app.calls.policy.IceState
 import org.example.app.calls.session.CallServerEvent
 import org.example.app.calls.session.CallSignaling
 import org.example.app.calls.session.CallStatus
@@ -67,11 +71,13 @@ class LiveCallEngine(
     private val unlockedAndOn: () -> Boolean = { false },
     /** Before an outgoing call goes out: the callee's new devices are added to the chat so they can open the ring. Started as a job beside the ICE check and waited for at most [RECONCILE_WAIT_MS]; it keeps running after. Failures are ignored. */
     private val beforePlace: suspend (contactId: String) -> Unit = {},
+    /** Phase-timing lines (`call.phase <name> call=<id> role=<role> t=<ms>`); the app routes them to its log, which is uploaded. */
+    private val log: (String) -> Unit = {},
 ) : CallEngine, IncomingCallSink {
     companion object {
         const val TICK_MS = 1_000L
         /** The server check before an outgoing call (calls switched off, account suspended) is waited for this long at most. */
-        const val PREFLIGHT_MS = 3_000L
+        const val PREFLIGHT_MS = 1_000L
         /** The contact-device reconcile before a call is waited for this long at most; it keeps running after. */
         const val RECONCILE_WAIT_MS = 1_500L
         /** The quality adaptor takes a stats sample every 2 s. */
@@ -130,14 +136,19 @@ class LiveCallEngine(
         signaling.events.collect { e ->
             when (e) {
                 is CallServerEvent.Ring -> socketRing(e)
-                else -> enqueue { run(machine.ingest(e)) }
+                else -> enqueue { run(ingest(e)) }
             }
         }
     }
 
     // CallEngine
 
-    override fun start(contactId: String, video: Boolean) = enqueue {
+    override fun start(contactId: String, video: Boolean) {
+        pendingTapMs = clock.nowMs()   // the button press: the phase-timing lines measure from here
+        startQueued(contactId, video)
+    }
+
+    private fun startQueued(contactId: String, video: Boolean) = enqueue {
         if (live) return@enqueue
         if (org.example.app.core.groups.ChatID.isGroup(contactId)) return@enqueue // a group chat ID is no one to call
         val peer = peers.peer(contactId)
@@ -152,8 +163,11 @@ class LiveCallEngine(
         _state.value = CallState(contactId, CallPhase.Connecting, video, false, DataMode.entries.first(), net0)
         // A server with calls off says so on the ICE-server fetch: stop before anything is placed or written. A server that
         // does not answer within three seconds is not waited for: the call goes on as it did before this check existed.
+        // The ring is sealed with the conversation's keys, so the invite (not the call) waits for the device reconcile, at most
+        // RECONCILE_WAIT_MS; the call, its camera and its picture start as soon as the server check has answered.
+        pendingBeforeInvite = { withTimeoutOrNull(RECONCILE_WAIT_MS) { reconcile.join() }; Unit }
         try {
-            preflightIce = kotlinx.coroutines.withTimeoutOrNull(PREFLIGHT_MS) { signaling.iceServers() }?.let { id to it }
+            preflightIce = withTimeoutOrNull(PREFLIGHT_MS) { signaling.iceServers() }?.let { lastIceServers = it; id to it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: org.example.app.contracts.ServerException) {
@@ -168,11 +182,6 @@ class LiveCallEngine(
             }
         } catch (_: Exception) {
         }
-        try {
-            kotlinx.coroutines.withTimeoutOrNull(RECONCILE_WAIT_MS) { reconcile.join() }
-        } catch (e: CancellationException) {
-            throw e
-        }
         begin(id, peer?.contact ?: Contact(contactId, "", ""), isOutgoing = true, contact = peer?.isContact == true)
         // The call service starts before anything goes out: a phone that refuses it fails the call before it rings anyone.
         try {
@@ -184,7 +193,9 @@ class LiveCallEngine(
             return@enqueue
         }
         startAudio(id, video)
-        run(machine.handle(CallEvent.Start(contact, video, id)))
+        beforeInvite = pendingBeforeInvite
+        pendingBeforeInvite = null
+        run(handle(CallEvent.Start(contact, video, id)))
     }
 
     override fun answer(video: Boolean) = submit(CallEvent.Answer(video))
@@ -195,7 +206,7 @@ class LiveCallEngine(
     /** The router moves the sound and reports back what it did (see [startAudio]); with no router running the machine just records the choice. */
     override fun setSpeaker(on: Boolean) = enqueue {
         val router = audio
-        if (router != null) router.setSpeaker(on) else run(machine.handle(CallEvent.SetSpeaker(on)))
+        if (router != null) router.setSpeaker(on) else run(handle(CallEvent.SetSpeaker(on)))
     }
     override fun setVideo(on: Boolean) = submit(CallEvent.SetVideo(on))
 
@@ -213,11 +224,11 @@ class LiveCallEngine(
         // The new network may change the data-mode ceiling, which asks for a mode-change offer. On a path change that
         // offer must be the ICE restart itself (same new profile, sent at once), not a plain offer that makes the
         // restart wait for its answer.
-        val fx = restartOnHandover(machine.handle(CallEvent.ContextChanged(callContext(isContact))))
+        val fx = restartOnHandover(handle(CallEvent.ContextChanged(callContext(isContact))))
         val restarted = fx.any { it is CallEffect.RestartIce }
         run(fx)
         if (live) {
-            val path = machine.handle(CallEvent.PathChanged)
+            val path = handle(CallEvent.PathChanged)
             run(if (restarted) withoutRestartRequest(path) else path)
         }
     }
@@ -229,7 +240,7 @@ class LiveCallEngine(
     /** Early video: the machine learns whether this device can show the caller's video now (it sends `previewOffer` or `previewStop`). */
     override fun setPreviewVisible(visible: Boolean) = enqueue {
         previewVisible = visible
-        if (live) run(machine.handle(CallEvent.ContextChanged(callContext(isContact))))
+        if (live) run(handle(CallEvent.ContextChanged(callContext(isContact))))
     }
 
     /**
@@ -243,7 +254,7 @@ class LiveCallEngine(
         enqueue {
             if (live) {
                 val ringing = !outgoing && machine.state?.phase == CallPhase.Incoming
-                run(machine.handle(if (ringing) CallEvent.LocalFailure else CallEvent.Hangup))
+                run(handle(if (ringing) CallEvent.LocalFailure else CallEvent.Hangup))
             }
             closeMedia()
             stopAudio()
@@ -320,7 +331,7 @@ class LiveCallEngine(
     private suspend fun incoming(id: String, who: Contact, device: String, ring: CallSignalPayload) {
         if (live || id in recorded) return
         begin(id, who, isOutgoing = false, contact = true)
-        run(machine.handle(CallEvent.Incoming(id, who, device, ring)))
+        run(handle(CallEvent.Incoming(id, who, device, ring)))
     }
 
     private suspend fun begin(id: String, who: Contact, isOutgoing: Boolean, contact: Boolean) {
@@ -330,7 +341,7 @@ class LiveCallEngine(
         isContact = contact
         shownPhase = null
         network = null // each call starts from the device's current network, not the last call's
-        run(machine.handle(CallEvent.ContextChanged(callContext(contact))))
+        run(handle(CallEvent.ContextChanged(callContext(contact))))
     }
 
     private fun missed(call: CallInfo) {
@@ -341,23 +352,77 @@ class LiveCallEngine(
 
     // The queue
 
+    @Volatile private var phases: CallPhaseTimer? = null
+    @Volatile private var pendingTapMs: Long? = null
+    /** Awaited by the invite just before it is sent (the callee's device reconcile); never by the media setup. */
+    @Volatile private var pendingBeforeInvite: (suspend () -> Unit)? = null
+    @Volatile private var beforeInvite: (suspend () -> Unit)? = null
+    /** The last ICE servers fetched, kept past their expiry: a call whose fetch failed tries them before going on without any. */
+    @Volatile private var lastIceServers: List<org.example.app.calls.session.IceServer>? = null
+    /** The ICE servers of the call being set up, fetched beside the camera; `configure` and a relay-only invite read it. */
+    @Volatile private var iceDeferred: kotlinx.coroutines.Deferred<Result<List<org.example.app.calls.session.IceServer>>>? = null
+    @Volatile private var relayOnly = false
+    /** The invite goes out beside the media setup; later frames to the peer wait for it. */
+    @Volatile private var inviteJob: Job? = null
+
+    private suspend fun ingest(e: CallServerEvent): List<CallEffect> {
+        if (e is CallServerEvent.Answered) phase("answered.received")
+        return machine.ingest(e)
+    }
+
+    private fun phase(name: String, atMs: Long? = null) {
+        val line = phases?.mark(name, atMs) ?: return
+        safely { log(line) }
+    }
+
+    /** Every machine input goes through here, so the phase-timing lines see it. */
+    private fun handle(event: CallEvent): List<CallEffect> {
+        when (event) {
+            is CallEvent.Start -> {
+                phases = CallPhaseTimer(event.callID, caller = true, clock)
+                phase("call.tap", pendingTapMs)
+                pendingTapMs = null
+            }
+            is CallEvent.Incoming -> { phases = CallPhaseTimer(event.callID, caller = false, clock); phase("ring.received") }
+            is CallEvent.Answer -> phase("answer.tapped")
+            is CallEvent.LocalOffer -> phase("offer.ready")
+            is CallEvent.Media -> when (val m = event.event) {
+                is MediaEvent.IceStateChanged -> when (m.state) {
+                    IceState.Checking -> phase("ice.checking")
+                    IceState.Connected, IceState.Completed -> phase("ice.connected")
+                    else -> {}
+                }
+                is MediaEvent.RemoteVideo -> if (m.on) phase("remote.first_frame")
+                else -> {}
+            }
+            else -> {}
+        }
+        return machine.handle(event)
+    }
+
     private fun enqueue(job: suspend () -> Unit) {
         queue.trySend(job)
     }
 
-    private fun submit(event: CallEvent) = enqueue { run(machine.handle(event)) }
+    private fun submit(event: CallEvent) = enqueue { run(handle(event)) }
 
     /** Runs effects in order. An effect may produce the machine's next input; once the call ends, the rest of the batch is stale. */
     private suspend fun run(effects: List<CallEffect>) {
+        // The media session exists before the TURN servers do: the camera (the effects after the invite) starts without
+        // waiting for them, and the peer connection is built when they arrive.
+        effects.filterIsInstance<CallEffect.ConfigureMedia>().firstOrNull()?.let {
+            relayOnly = it.policy == org.example.app.calls.policy.IceTransportPolicy.Relay
+            openMediaEarly()
+        }
         for (effect in effects) {
             val next = perform(effect) ?: continue
-            run(machine.handle(next))
+            run(handle(next))
             if (!live) return
         }
     }
 
     private suspend fun perform(effect: CallEffect): CallEvent? = when (effect) {
-        is CallEffect.SendFrame -> send(effect)
+        is CallEffect.SendFrame -> if (effect.type == CallFrame.INVITE) sendInviteBesideMedia(effect) else { inviteJob?.join(); send(effect) }
         is CallEffect.ConfigureMedia -> configure(effect)
         is CallEffect.MakeOffer -> mediaStep { CallEvent.LocalOffer(it.makeOffer(effect.receive, iceRestart = effect is CallEffect.RestartIce)) }
         is CallEffect.AcceptOffer -> mediaStep { CallEvent.LocalAnswer(it.acceptOffer(effect.sdp, effect.send, effect.receive)) }
@@ -367,7 +432,7 @@ class LiveCallEngine(
         is CallEffect.SetAudioMaxBitrate -> quietly { it.setAudioMaxBitrate(effect.bps) }
         is CallEffect.SetVideo -> quietly { it.setVideo(effect.tier, effect.ceiling) }
         is CallEffect.SetMuted -> quietly { it.setMuted(effect.on) }
-        CallEffect.OpenAudio -> quietly { it.setAudioOpen(true) }
+        CallEffect.OpenAudio -> quietly { it.setAudioOpen(true); phase("audio.activated") }
         is CallEffect.PreviewAccept -> previewAccept(effect)
         is CallEffect.PreviewAddCandidate -> quietly { it.previewAdd(effect.device, effect.candidate) }
         is CallEffect.PreviewVideo -> quietly { it.previewVideo(effect.device, effect.on) }
@@ -387,12 +452,30 @@ class LiveCallEngine(
         is CallEffect.Publish -> publish(effect.state)
     }
 
+    /** Sends the ring on its own coroutine so the media setup that follows does not wait for the network; a failure fails the call. */
+    private fun sendInviteBesideMedia(frame: CallEffect.SendFrame): CallEvent? {
+        val id = frame.payload?.callID
+        inviteJob = scope.launch {
+            beforeInvite?.invoke()
+            // Hung up (or another call began) while the device reconcile ran: the callee is not rung.
+            if (!live || callId != id) return@launch
+            if (relayOnly) {
+                // A relay-only call with no TURN server cannot connect: fail before the ring.
+                val servers = iceDeferred?.await()?.getOrNull()
+                if (servers == null || !hasTurn(servers)) { if (callId == id) submit(CallEvent.LocalFailure); return@launch }
+            }
+            val failed = send(frame)
+            if (failed == null) phase("invite.sent") else if (callId == id) submit(failed)
+        }
+        return null
+    }
+
     private suspend fun send(frame: CallEffect.SendFrame): CallEvent? {
         val id = frame.payload?.callID ?: callId ?: return null
         return try {
             when (frame.type) {
                 CallFrame.INVITE -> signaling.invite(id, contact.id, frame.payload?.video ?: false, seal(frame))
-                CallFrame.ANSWER -> signaling.answer(id, seal(frame))
+                CallFrame.ANSWER -> signaling.answer(id, seal(frame)).also { phase("answer.sent") }
                 CallFrame.SIGNAL -> signaling.signal(id, seal(frame))
                 CallFrame.DECLINE -> signaling.decline(id)
                 CallFrame.HANGUP -> signaling.hangup(id)
@@ -415,15 +498,57 @@ class LiveCallEngine(
         return kept?.takeIf { it.first == callId }?.second
     }
 
-    private suspend fun configure(effect: CallEffect.ConfigureMedia): CallEvent? {
+    private suspend fun openMediaEarly() {
         closeMedia()
-        return try {
+        iceDeferred = null
+        try {
             val s = media.create()
             synchronized(sessionLock) {
                 session = s
                 mediaJob = scope.launch { s.events.collect { submit(CallEvent.Media(it)) } }
             }
-            s.configure(takePreflight() ?: signaling.iceServers(), effect.policy, effect.video)
+            s.setFirstLocalFrameHandler { phase("camera.first_local_frame") }
+            val preflight = takePreflight()
+            iceDeferred = scope.async { runCatching { preflight ?: fetchServers() } } // a failure is rethrown in `configure`, not into the scope
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // `configure` fails the call: there is no session.
+        }
+    }
+
+    /**
+     * The ICE servers: one try, one retry on a shorter limit. A server that is down does not end the call (that would ring the
+     * callee and then hang up on them): it goes on with no relay servers and ICE decides. "Calls off" and "suspended" are answers
+     * and end the call as before.
+     */
+    private suspend fun fetchServers(): List<org.example.app.calls.session.IceServer> {
+        for (limit in longArrayOf(2_000, 1_500)) {
+            try {
+                withTimeoutOrNull(limit) { signaling.iceServers() }?.let { lastIceServers = it; return it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: org.example.app.contracts.ServerException) {
+                if (e.suspended || e.code == "calls_disabled") throw e
+            } catch (_: Exception) {
+            }
+        }
+        // Not fetched: the last servers fetched (their TURN relay may still accept the credentials), else none, which reaches only a peer on the same network.
+        return lastIceServers.orEmpty()
+    }
+
+    private fun hasTurn(servers: List<org.example.app.calls.session.IceServer>) =
+        servers.any { s -> s.urls.any { it.startsWith("turn:", ignoreCase = true) || it.startsWith("turns:", ignoreCase = true) } }
+
+    private suspend fun configure(effect: CallEffect.ConfigureMedia): CallEvent? {
+        return try {
+            val s = session ?: run { openMediaEarly(); session } ?: return CallEvent.LocalFailure
+            val servers = (iceDeferred ?: return CallEvent.LocalFailure).await().getOrThrow()
+            phase("turn.fetched")
+            // A relay-only call (IP hiding, or a stranger) cannot connect without a TURN server.
+            if (effect.policy == org.example.app.calls.policy.IceTransportPolicy.Relay && !hasTurn(servers)) return CallEvent.LocalFailure
+            s.configure(servers, effect.policy, effect.video, caller = outgoing)
+            phase("pc.configured")
             null
         } catch (e: CancellationException) {
             throw e
@@ -585,7 +710,8 @@ class LiveCallEngine(
         } catch (_: Exception) {
             return
         }
-        run(machine.handle(CallEvent.Stats(stats)))
+        if (stats.bytesReceived > 0) phase("audio.first_packet")
+        run(handle(CallEvent.Stats(stats)))
     }
 
     private fun callContext(contact: Boolean): CallContext {

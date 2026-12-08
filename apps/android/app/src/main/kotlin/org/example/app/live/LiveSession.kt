@@ -191,6 +191,7 @@ class LiveSession(
         },
         clock = org.example.app.calls.session.Clock { SystemClock.elapsedRealtime() },
         beforePlace = { contactId -> contactDevices.reconcileForCall(contactId) },
+        log = { Log.i("Calls", it) },
     ).also { it.attach() }
 
     /** Start-up: KeyPackages topped up (others can add this device), leftovers swept, the inbox read, cut-short creates finished. */

@@ -105,7 +105,7 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
     /// Shows the camera preview in `renderer`. Frames arrive while video is on.
     public func addLocalRenderer(_ renderer: any RTCVideoRenderer) {
         let track: RTCVideoTrack? = lock.withLock { localRenderers.append(renderer); return videoTrack }
-        guard let track else { return }   // `configure` attaches it when the video track exists
+        guard let track else { return }   // `ensureLocalVideo` attaches it when the video track exists
         track.add(renderer)
         lock.withLock { localAttachments += 1 }
     }
@@ -200,6 +200,10 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
     // MARK: MediaSession
 
     public func configure(iceServers: [IceServer], policy: IceTransportPolicy, video: Bool) async throws {
+        try await configure(iceServers: iceServers, policy: policy, video: video, caller: false)
+    }
+
+    public func configure(iceServers: [IceServer], policy: IceTransportPolicy, video: Bool, caller: Bool) async throws {
         if lock.withLock({ pc != nil }) { throw MediaSessionError.alreadyConfigured }
         let factory = MediaFactory.shared()
 
@@ -209,7 +213,7 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         config.bundlePolicy = .maxBundle
         config.rtcpMuxPolicy = .require
         config.iceTransportPolicy = policy == .relay ? .relay : .all
-        config.iceCandidatePoolSize = MediaLogic.candidatePoolSize(prewarm: prewarm)
+        config.iceCandidatePoolSize = MediaLogic.candidatePoolSize(prewarm: prewarm, caller: caller)
         config.iceServers = iceServers.map {
             RTCIceServer(urlStrings: $0.urls, username: $0.username, credential: $0.credential)
         }
@@ -233,29 +237,68 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         // MediaSession protocol but does not change this), so video can be turned on mid-call without a new offer.
         // Nothing is captured or sent until `setVideo(tier)`: the track starts disabled and detached from the sender,
         // the same state `VideoController.setVideo(nil, ...)` leaves it in, and the capturer is not started.
-        let vSource = sharedSource ?? factory.videoSource()
-        let vTrack = factory.videoTrack(with: vSource, trackId: "video0")
-        vTrack.isEnabled = false
+        // The camera source, track and capturer may already exist: `setVideo` and `addLocalRenderer` create them before
+        // the peer connection does, so the camera and the local picture start at the tap and not after the TURN fetch.
+        guard let (_, vTrack, controller) = ensureLocalVideo() else { throw MediaSessionError.notConfigured }
         let vSender = pc.add(vTrack, streamIds: ["call"])
         vSender?.track = nil   // the line stays sendrecv; no frames until setVideo turns the camera on
-        // A preview connection shares the call's capturer and never owns one.
-        let cap: RTCCameraVideoCapturer? = sharedSource == nil ? RTCCameraVideoCapturer(delegate: vSource) : nil
         startRemoteVideoMonitor()
-
-        // Local renderers added before the video track existed (the stage shows from ringing) attach now.
-        let waiting: [any RTCVideoRenderer] = lock.withLock {
+        lock.withLock {
             self.pc = pc
             audioSource = aSource; audioTrack = aTrack; audioSender = aSender
-            videoSource = vSource; videoTrack = vTrack; videoSender = vSender; capturer = cap
-            if let vSender {
-                videoController = VideoController(source: vSource, track: vTrack, sender: vSender, capturer: cap,
-                                                  following: following)
-            }
-            return localRenderers
+            videoSender = vSender
         }
-        for r in waiting { vTrack.add(r) }
-        lock.withLock { localAttachments += waiting.count }
+        if let vSender { controller.attach(sender: vSender) }
         applyAudioGate()
+    }
+
+    /// The call's camera pieces, made once and without a peer connection: the video source and track (disabled, detached
+    /// from any sender), the capturer (none on a preview connection, which shares the call's) and the controller.
+    /// Local renderers registered so far attach to the track here, and a probe reports the first local frame.
+    private func ensureLocalVideo() -> (RTCVideoSource, RTCVideoTrack, VideoController)? {
+        // Nil once closed: a late `setVideo` or `configure` must not make a camera that `close` already let go of.
+        enum Early { case closed, ready((RTCVideoSource, RTCVideoTrack, VideoController)), none }
+        let early: Early = lock.withLock {
+            if closed { return .closed }
+            guard let s = videoSource, let t = videoTrack, let c = videoController else { return .none }
+            return .ready((s, t, c))
+        }
+        switch early {
+        case .closed: return nil
+        case .ready(let existing): return existing
+        case .none: break
+        }
+        let factory = MediaFactory.shared()
+        let source = sharedSource ?? factory.videoSource()
+        let track = factory.videoTrack(with: source, trackId: "video0")
+        track.isEnabled = false
+        // A preview connection shares the call's capturer and never owns one.
+        let cap: RTCCameraVideoCapturer? = sharedSource == nil ? RTCCameraVideoCapturer(delegate: source) : nil
+        let controller = VideoController(source: source, track: track, sender: nil, capturer: cap, following: following)
+        let probe = FirstFrameProbe { [weak self] in self?.firstLocalFrameHandler?() }
+        let (won, waiting): ((RTCVideoSource, RTCVideoTrack, VideoController)?, [any RTCVideoRenderer]) = lock.withLock {
+            if closed { return (nil, []) }
+            if let s = videoSource, let t = videoTrack, let c = videoController { return ((s, t, c), []) }
+            videoSource = source; videoTrack = track; capturer = cap; videoController = controller
+            firstFrameProbe = probe
+            return ((source, track, controller), localRenderers)
+        }
+        guard let winner = won else { return nil }
+        if winner.1 === track {
+            track.add(probe)
+            // Local renderers added before the video track existed (the stage shows from ringing) attach now.
+            for r in waiting { track.add(r) }
+            lock.withLock { localAttachments += waiting.count }
+        }
+        return winner
+    }
+
+    private var _firstLocalFrameHandler: (@Sendable () -> Void)?   // behind `lock`
+    private var firstLocalFrameHandler: (@Sendable () -> Void)? { lock.withLock { _firstLocalFrameHandler } }
+    private var firstFrameProbe: FirstFrameProbe?                  // behind `lock`
+
+    public func setFirstLocalFrameHandler(_ handler: @escaping @Sendable () -> Void) {
+        lock.withLock { _firstLocalFrameHandler = handler }
     }
 
     // MARK: Early video
@@ -371,8 +414,8 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
     }
 
     public func setVideo(_ tier: VideoTier?, ceiling: DataMode) async {
-        let controller = lock.withLock { videoController }
-        guard let controller else { return }
+        if lock.withLock({ closed }) { return }
+        guard let controller = ensureLocalVideo()?.2 else { return }   // the camera does not wait for the peer connection
         // The estimator may probe up to the highest tier the ceiling allows, not just the current tier's budget. It is
         // raised before the camera starts: while the call was audio only it sat at the audio budget.
         let video = MediaLogic.bweVideoCeiling(tier: MediaLogic.effectiveTier(tier, ceiling: ceiling), ceiling: ceiling)
@@ -407,6 +450,7 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
             self.pc = nil; capturer = nil
             audioTrack = nil; audioSender = nil; audioSource = nil
             videoTrack = nil; videoSender = nil; videoSource = nil; videoController = nil; statsSampler = nil
+            firstFrameProbe = nil
             remoteRenderers = []; localRenderers = []; remoteTrack = nil
             return r
         }
@@ -598,5 +642,18 @@ final class RemoteRendererForwarder: NSObject, RTCVideoRenderer, @unchecked Send
     func renderFrame(_ frame: RTCVideoFrame?) {
         if frame != nil { counterLock.withLock { _frames += 1 } }
         target.renderFrame(frame)
+    }
+}
+
+/// Reports the first frame the local video track delivers (the first picture the self-view can show), once.
+private final class FirstFrameProbe: NSObject, RTCVideoRenderer, @unchecked Sendable {
+    private let lock = NSLock()
+    private var fired = false
+    private let onFirst: @Sendable () -> Void
+    init(_ onFirst: @escaping @Sendable () -> Void) { self.onFirst = onFirst }
+    func setSize(_ size: CGSize) {}
+    func renderFrame(_ frame: RTCVideoFrame?) {
+        guard frame != nil, lock.withLock({ defer { fired = true }; return !fired }) else { return }
+        onFirst()
     }
 }

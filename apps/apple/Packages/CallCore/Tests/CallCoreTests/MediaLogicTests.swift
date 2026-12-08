@@ -44,6 +44,7 @@ final class MediaLogicTests: XCTestCase {
     func testPoolAndTurn() {
         XCTAssertEqual(MediaLogic.candidatePoolSize(prewarm: true), 1)
         XCTAssertEqual(MediaLogic.candidatePoolSize(prewarm: false), 0)
+        XCTAssertEqual(MediaLogic.candidatePoolSize(prewarm: false, caller: true), 2)
         XCTAssertFalse(MediaLogic.hasTurn([IceServer(urls: ["stun:a:3478"])]))
         XCTAssertTrue(MediaLogic.hasTurn([IceServer(urls: ["TURNS:a:443"])]))
     }

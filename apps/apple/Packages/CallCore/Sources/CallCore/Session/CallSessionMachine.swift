@@ -29,6 +29,7 @@ public struct CallSessionMachine: Sendable {
 
     private var callID = ""
     private var outgoing = true
+    public var isOutgoing: Bool { outgoing }
     private var adaptor = QualityAdaptor(ceiling: .ultraLow, videoWanted: false)
     private var reconnect = ReconnectPolicy(isCaller: true)
     private var peerCeiling: DataMode?
@@ -147,16 +148,21 @@ public struct CallSessionMachine: Sendable {
         let policy = RelayDecision.policy(context.settings.ipHiding, isContact: context.isContact)
         // Early video: only a video call that really starts with video, to a saved contact, with the setting on.
         ringOfferedPreview = video && videoOn && context.isSavedContact && context.settings.showVideoBeforeAnswering
-        var fx: [CallEffect] = [.configureMedia(policy: policy, video: video)]
-        // The camera starts while the call rings, so the caller sees their own picture. Nothing is sent: no
-        // offer exists yet (the callee makes it), and `closeMedia` stops the capture if the call ends unanswered.
+        // Ring first: the invite goes out as soon as the call id exists. The runner sends it alongside the media setup
+        // (TURN fetch, peer connection, camera) and not behind it; ICE candidates still wait for the peer connection.
+        var fx: [CallEffect] = [
+            .sendInvite(CallSignalPayload(kind: .ring, callID: id, video: video, ceiling: ceiling,
+                                          preview: ringOfferedPreview ? true : nil)),
+        ]
+        // The camera starts at once, before the peer connection exists (the runner opens the media session first and
+        // fetches the TURN servers in the background), so the caller sees their own picture at the tap. Nothing is
+        // sent: no offer exists yet (the callee makes it), and `closeMedia` stops the capture if the call ends unanswered.
         if let tier = adaptor.currentTier {
             fx.append(.setVideo(tier, ceiling: effectiveCeiling))   // lastSentCeiling stays nil: the first sync re-sends
         }
         fx += [
+            .configureMedia(policy: policy, video: video),
             .setNoiseSuppression(context.settings.noiseSuppression),
-            .sendInvite(CallSignalPayload(kind: .ring, callID: id, video: video, ceiling: ceiling,
-                                          preview: ringOfferedPreview ? true : nil)),
             .publish(state),
         ]
         return fx

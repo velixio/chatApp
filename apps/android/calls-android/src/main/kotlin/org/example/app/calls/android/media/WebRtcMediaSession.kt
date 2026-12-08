@@ -120,6 +120,10 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     private var videoSource: VideoSource? = null
     private var videoTrack: VideoTrack? = null
     private var videoSender: RtpSender? = null
+    private var videoTrackTaken = false // `addTrack` took the local video track: the peer connection disposes it
+    private var firstFrameHandler: (() -> Unit)? = null
+    private var firstFrameProbe: VideoSink? = null
+    private var lastVideoRequest: Pair<VideoTier?, DataMode>? = null // so the sender gets the tier's limits once it exists
     private var remoteTrack: VideoTrack? = null
     private var remoteAudio: MediaStreamTrack? = null // the other person's audio, disabled until [setAudioOpen]
     private var mainObserver: Observer? = null
@@ -163,11 +167,11 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         override fun cameraPermissionGranted() = retryCapture()
     }
 
+    /** A renderer may attach before its track exists (the picture is published from the tap): it is kept and attached when the track arrives. */
     private fun feed(sinks: SinkSet<VideoSink>, track: () -> VideoTrack?) = object : VideoFeed {
         override fun attach(sink: VideoSink): Boolean = synchronized(lock) {
-            val t = track()
-            if (closed || t == null || !sinks.add(sink)) return false
-            t.addSink(sink)
+            if (closed || !sinks.add(sink)) return false
+            track()?.addSink(sink)
             true
         }
 
@@ -193,7 +197,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     /** Test hook: the flattened stats report (the `outbound-rtp` payload counters are not in [MediaStats]). */
     internal suspend fun rawStatsForTesting(): List<RawStat> = rawStats()
 
-    override suspend fun configure(iceServers: List<IceServer>, policy: IceTransportPolicy, video: Boolean) {
+    override suspend fun configure(iceServers: List<IceServer>, policy: IceTransportPolicy, video: Boolean, caller: Boolean) {
         synchronized(lock) {
             if (closed) throw MediaSessionException("closed")
             if (pc != null) throw MediaSessionException("already configured")
@@ -204,11 +208,25 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             icePolicy = policy
         }
         val observer = Observer(null)
-        val peer = f.createPeerConnection(rtcConfig(iceServers, policy), observer) ?: throw MediaSessionException("no peer connection")
+        val peer = f.createPeerConnection(rtcConfig(iceServers, policy, caller), observer) ?: throw MediaSessionException("no peer connection")
         try {
             attach(f, peer, video)
         } catch (e: Exception) {
             peer.dispose()
+            synchronized(lock) {
+                // The peer connection disposed the local video track if it had taken it; otherwise stop the camera and dispose it here.
+                // Either way `close` must not dispose it again; the source is still `close`'s.
+                val t = videoTrack
+                if (!videoTrackTaken && t != null) {
+                    stopCapture()
+                    firstFrameProbe?.let { t.removeSink(it) }
+                    localSinks.forEach { t.removeSink(it) }
+                    t.dispose()
+                }
+                firstFrameProbe = null
+                videoTrack = null
+                videoTrackTaken = false
+            }
             throw e
         }
         synchronized(lock) { mainObserver = observer }
@@ -218,9 +236,36 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         startRemoteVideoMonitor()
         // Under the lock, with the closed check: a close that ran in between must not leave its surface published.
         synchronized(lock) { if (!closed) CallVideo.publish(surface) }
+        // The camera may already run (it starts before the peer connection): the sender now gets the tier's limits.
+        synchronized(lock) { lastVideoRequest }?.let { (tier, ceiling) -> if (tier != null) setVideo(tier, ceiling) }
     }
 
-    private fun rtcConfig(iceServers: List<IceServer>, policy: IceTransportPolicy) = PeerConnection.RTCConfiguration(
+    override fun setFirstLocalFrameHandler(handler: () -> Unit) {
+        synchronized(lock) { firstFrameHandler = handler }
+    }
+
+    /**
+     * The camera's video source and track, made once and without a peer connection: the local picture is published and the
+     * camera can start at the tap, and the peer connection's video sender takes this same track when it is built.
+     * A probe reports the first local frame. Null once closed.
+     */
+    private fun ensureLocalVideo(): VideoTrack? = synchronized(lock) {
+        if (closed) return null
+        videoTrack?.let { return it }
+        val f = WebRtcFactory.shared(appContext)
+        val source = f.createVideoSource(false)
+        val track = f.createVideoTrack("video0", source).apply { setEnabled(false) } // off until setVideo(tier)
+        val fired = java.util.concurrent.atomic.AtomicBoolean(false)
+        val probe = VideoSink { if (fired.compareAndSet(false, true)) synchronized(lock) { firstFrameHandler }?.invoke() }
+        track.addSink(probe)
+        videoSource = source
+        videoTrack = track
+        firstFrameProbe = probe
+        CallVideo.publish(surface)
+        track
+    }
+
+    private fun rtcConfig(iceServers: List<IceServer>, policy: IceTransportPolicy, caller: Boolean = false) = PeerConnection.RTCConfiguration(
         iceServers.map {
             PeerConnection.IceServer.builder(it.urls).setUsername(it.username).setPassword(it.credential).createIceServer()
         },
@@ -229,6 +274,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
         rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+        iceCandidatePoolSize = org.example.app.calls.session.CallPhaseTimer.candidatePoolSize(caller)
         iceTransportsType = when (policy) {
             IceTransportPolicy.Relay -> PeerConnection.IceTransportsType.RELAY
             IceTransportPolicy.All -> PeerConnection.IceTransportsType.ALL
@@ -252,7 +298,6 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         val aSource = f.createAudioSource(audioConstraints(noise)).also { audioSourceForTesting = it }
         var aTrack: AudioTrack? = null
         var aSender: RtpSender? = null
-        var vSource: VideoSource? = null
         var vTrack: VideoTrack? = null
         var vSender: RtpSender? = null
         var vRemote: VideoTrack? = null
@@ -261,9 +306,9 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             beforeAudioTransceiverForTesting?.invoke()
             aSender = peer.addTrack(aTrack, STREAM_IDS)
             closeAudio(peer, aSender) // nothing is captured or heard until setAudioOpen(true)
-            vSource = f.createVideoSource(false)
-            vTrack = f.createVideoTrack("video0", vSource).apply { setEnabled(false) } // off until setVideo(tier)
+            vTrack = ensureLocalVideo() ?: throw MediaSessionException("closed while configuring")
             val sender = peer.addTrack(vTrack, STREAM_IDS)
+            synchronized(lock) { videoTrackTaken = true }
             vSender = sender
             // The transceiver `addTrack` made for the video sender: its receiver is where the other person's video arrives.
             val transceiver = peer.transceivers.first { it.sender.id() == sender.id() }
@@ -277,17 +322,15 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
                 audioSource = aSource
                 audioTrack = aTrack
                 audioSender = aSender
-                videoSource = vSource
-                videoTrack = vTrack
                 videoSender = vSender
                 remoteTrack = vRemote
+                // Renderers that attached before the other person's track existed.
+                vRemote?.let { t -> remoteSinks.forEach { t.addSink(it) } }
             }
         } catch (e: Exception) {
             // A track a transceiver took is disposed with the peer connection (the caller disposes it); the rest here.
             if (aSender == null) aTrack?.dispose()
-            if (vSender == null) vTrack?.dispose()
-            vSource?.dispose()
-            aSource.dispose()
+            aSource.dispose() // the video source and track are the session's own (`ensureLocalVideo`); `close` disposes them
             throw e
         }
     }
@@ -362,9 +405,11 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         // Video turned on in a call that started as audio: the call's service must carry the camera type before the camera
         // opens (Android 14). Only when the camera is about to start, not on each quality change. Does nothing when no call service runs.
         if (effective != null && synchronized(lock) { capturing == null }) CallService.cameraGranted(appContext)
+        val localTrack = ensureLocalVideo() ?: return // the camera does not wait for the peer connection
         synchronized(lock) {
-            val track = videoTrack ?: return
-            val sender = videoSender ?: return
+            lastVideoRequest = tier to ceiling
+            val track = localTrack
+            val sender = videoSender
             if (effective == null) {
                 track.setEnabled(false)
                 pendingTier = null
@@ -374,12 +419,14 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
                 return@synchronized
             }
             val spec = VideoLadder.spec(effective)
-            val params = sender.parameters
-            params.encodings.forEach {
-                it.maxBitrateBps = spec.maxBps
-                it.maxFramerate = spec.fps
+            if (sender != null) {
+                val params = sender.parameters
+                params.encodings.forEach {
+                    it.maxBitrateBps = spec.maxBps
+                    it.maxFramerate = spec.fps
+                }
+                sender.setParameters(params)
             }
-            sender.setParameters(params)
             if (capturing != effective) startCapture(effective)
             track.setEnabled(true)
             bweVideoBitrate = MediaLogic.bweVideoCeiling(effective, ceiling)
@@ -543,6 +590,8 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             // Renderers come off the tracks before the peer connection disposes them.
             remoteSinks.closeAll { remoteTrack?.removeSink(it) }
             localSinks.closeAll { videoTrack?.removeSink(it) }
+            firstFrameProbe?.let { videoTrack?.removeSink(it) }
+            firstFrameProbe = null
             remoteTrack = null
             stopCapture()
             peer = pc
@@ -556,6 +605,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         toClose.forEach { it.pc.dispose() }
         peer?.dispose() // closes the connection and disposes its transceivers and tracks
         synchronized(lock) {
+            if (peer == null) videoTrack?.dispose() // no peer connection took it: dispose it here
             videoSource?.dispose()
             audioSource?.dispose()
             textureHelper?.dispose()

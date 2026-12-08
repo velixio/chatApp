@@ -9,7 +9,7 @@ public enum CallStartCheck: Equatable, Sendable {
 
     /// Asks for the ICE servers. The answer is kept by `IceServerCache`, so the call's own setup does not ask again.
     /// A check that takes longer than `limit` gives way: the call proceeds as it did before the check existed.
-    public static func run(_ signaling: CallSignaling, limit: Duration = .seconds(3)) async -> CallStartCheck {
+    public static func run(_ signaling: CallSignaling, limit: Duration = .seconds(1)) async -> CallStartCheck {
         await withTaskGroup(of: CallStartCheck.self) { group in
             group.addTask {
                 do {
@@ -51,6 +51,7 @@ public enum CallStartCheck: Equatable, Sendable {
 public actor IceServerCache {
     private let now: @Sendable () -> Date
     private var servers: [IceServer]?
+    private var lastGood: [IceServer]?   // the last fetch, kept past its expiry
     private var refreshAt = Date.distantPast
     private var inFlight: Task<[IceServer], Error>?
 
@@ -78,7 +79,11 @@ public actor IceServerCache {
     private static let keepFor: TimeInterval = 60
     private static let margin: TimeInterval = 30
 
+    /// The last servers fetched, valid or not: credentials near or past expiry may still be accepted by the relay.
+    public func lastKnown() -> [IceServer]? { lastGood }
+
     private func store(_ s: [IceServer], ttl: Int) {
+        lastGood = s
         // Never past the credentials' life: the shorter of a minute and the lifetime minus a safety margin; with
         // too little left, nothing is kept.
         let keep = min(Self.keepFor, TimeInterval(ttl) - Self.margin)
