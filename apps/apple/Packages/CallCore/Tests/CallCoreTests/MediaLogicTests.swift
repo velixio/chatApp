@@ -170,4 +170,17 @@ final class MediaLogicTests: XCTestCase {
         // Same capture tier for dataSaver and ultraLow: no restart between them.
         XCTAssertFalse(MediaLogic.capturePlan(running: true, capturedTier: .p180, tier: .p180, ceiling: .ultraLow).restart)
     }
+
+    func testFollowerScaleDividesByTheOwnersOutputHeight() {
+        XCTAssertEqual(MediaLogic.followerScale(ownerOutputHeight: 360, tierHeight: 180), 2)
+        XCTAssertEqual(MediaLogic.followerScale(ownerOutputHeight: 1080, tierHeight: 180), 6)
+        XCTAssertEqual(MediaLogic.followerScale(ownerOutputHeight: 180, tierHeight: 360), 1)
+        XCTAssertEqual(MediaLogic.followerScale(ownerOutputHeight: nil, tierHeight: 360), 1)
+    }
+
+    func testOutputHeightIsLimitedByTheRealCameraFormat() {
+        XCTAssertEqual(MediaLogic.outputHeight(planHeight: 1080, formatHeight: 720), 720)
+        XCTAssertEqual(MediaLogic.outputHeight(planHeight: 360, formatHeight: 720), 360)
+        XCTAssertEqual(MediaLogic.outputHeight(planHeight: 360, formatHeight: nil), 360)
+    }
 }

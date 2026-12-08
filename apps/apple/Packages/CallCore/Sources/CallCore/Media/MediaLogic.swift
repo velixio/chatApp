@@ -87,6 +87,18 @@ public enum MediaLogic {
         return CapturePlan(restart: !running || capturedTier != cap, captureTier: cap, width: p.width, height: p.height, fps: p.fps)
     }
 
+    /// Height the shared source actually outputs: the adapted size, but never above what the camera format delivers.
+    public static func outputHeight(planHeight: Int, formatHeight: Int?) -> Int {
+        formatHeight.map { min(planHeight, $0) } ?? planHeight
+    }
+
+    /// Encoder downscale for a preview connection that shares the owner's source: the owner's output height over this
+    /// connection's tier height, never below 1. `nil` owner height (unknown) means no scaling.
+    public static func followerScale(ownerOutputHeight: Int?, tierHeight: Int) -> Double {
+        guard let h = ownerOutputHeight, tierHeight > 0 else { return 1 }
+        return max(1, Double(h) / Double(tierHeight))
+    }
+
     /// Video tier -> size, max bitrate and fps, from the `VideoLadder` table (the plan's single source).
     public static func videoParameters(_ tier: VideoTier) -> (width: Int, height: Int, maxBitrate: Int, fps: Int) {
         let l = VideoLadder.spec(tier)

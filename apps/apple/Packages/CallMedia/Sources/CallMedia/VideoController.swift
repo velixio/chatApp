@@ -36,12 +36,18 @@ final class VideoController: @unchecked Sendable {
     /// A preview connection that becomes the call's media keeps the camera state of the controller it replaces.
     func inherit(from other: VideoController?) {
         guard let other else { return }
-        let (p, r, t) = other.lock.withLock { (other.position, other.running, other.lastTierStore) }
-        lock.withLock { position = p; running = r; lastTierStore = t }
+        let (p, r, t, o, f) = other.lock.withLock { (other.position, other.running, other.lastTierStore, other.adaptedHeightStore, other.formatHeightStore) }
+        lock.withLock { position = p; running = r; lastTierStore = t; adaptedHeightStore = o; formatHeightStore = f }
     }
 
-    /// The height the camera is capturing at, from the last tier started.
-    var capturedHeight: Int? { lastTier.map { MediaLogic.videoParameters($0).height } }
+    private var adaptedHeightStore: Int?   // height the source is adapted to by the last setVideo (behind `lock`)
+    private var formatHeightStore: Int?    // height of the camera format actually running (behind `lock`)
+
+    /// The height the shared source outputs now: the adapted size, at most the camera format's height.
+    /// A preview connection scales its encoder from this, not from the capture size.
+    var outputHeight: Int? {
+        lock.withLock { adaptedHeightStore.map { MediaLogic.outputHeight(planHeight: $0, formatHeight: formatHeightStore) } }
+    }
 
     /// True when the device has a front and a back camera (iPhone). Always false on a Mac.
     static var canSwitchCamera: Bool {
@@ -80,7 +86,7 @@ final class VideoController: @unchecked Sendable {
         let p = MediaLogic.videoParameters(tier)
         // A preview connection cannot resize the shared source (that would change the call's own picture), so its
         // encoder scales down from whatever the camera captures.
-        let scale = capturer == nil ? max(1.0, Double(following?.capturedHeight ?? p.height) / Double(p.height)) : 1.0
+        let scale = capturer == nil ? MediaLogic.followerScale(ownerOutputHeight: following?.outputHeight, tierHeight: p.height) : 1.0
         if let sender {
             let params = sender.parameters
             for e in params.encodings {
@@ -102,6 +108,7 @@ final class VideoController: @unchecked Sendable {
         // It restarts only when video turns on, the ceiling needs another format, or the camera is switched.
         let (isRunning, captured) = lock.withLock { (running != nil, lastTierStore) }
         let plan = MediaLogic.capturePlan(running: isRunning, capturedTier: captured, tier: tier, ceiling: ceiling)
+        lock.withLock { adaptedHeightStore = plan.height }
         source.adaptOutputFormat(toWidth: Int32(plan.width), height: Int32(plan.height), fps: Int32(plan.fps))
         if !plan.restart {
             Self.log.info("adaptOutput tier=\(String(describing: tier), privacy: .public) size=\(plan.width, privacy: .public)x\(plan.height, privacy: .public) fps=\(plan.fps, privacy: .public) (capture \(self.capturedSizeText, privacy: .public) kept)")
@@ -154,7 +161,7 @@ final class VideoController: @unchecked Sendable {
         do {
             try await capturer.startCapture(with: device, format: format, fps: fps)
             Self.log.info("startCapture: running tier=\(String(describing: tier), privacy: .public) fps=\(fps, privacy: .public) format=\(d.width, privacy: .public)x\(d.height, privacy: .public) formatMaxFps=\(maxFps, privacy: .public)")
-            lock.withLock { position = device.position; running = fps; lastTierStore = tier }
+            lock.withLock { position = device.position; running = fps; lastTierStore = tier; formatHeightStore = Int(d.height) }
         } catch {
             Self.log.error("startCapture failed: \(String(describing: error), privacy: .public)")
             lock.withLock { running = nil }

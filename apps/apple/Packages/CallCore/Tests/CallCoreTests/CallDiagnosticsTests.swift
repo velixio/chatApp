@@ -67,6 +67,28 @@ import Testing
         #expect(line?.contains("192") != true)
     }
 
+    @Test func icePathRelayAddsClientLeg() {
+        var stats = pathStats(local: "relay", remote: "host")
+        stats[2].strings["relayProtocol"] = "tls"
+        #expect(CallDiagnostics.icePathLine(stats) == "icePath local=relay remote=host proto=udp relayProto=tls rtt=43")
+        stats[2].strings["relayProtocol"] = "10.0.0.1"
+        #expect(CallDiagnostics.icePathLine(stats) == "icePath local=relay remote=host proto=udp relayProto=unknown rtt=43")
+        stats[2].strings["relayProtocol"] = nil
+        #expect(CallDiagnostics.icePathLine(stats) == "icePath local=relay remote=host proto=udp relayProto=unknown rtt=43")
+        // Not logged for non-relay local candidates.
+        var host = pathStats(local: "host", remote: "relay")
+        host[2].strings["relayProtocol"] = "udp"
+        #expect(CallDiagnostics.icePathLine(host) == "icePath local=host remote=relay proto=udp rtt=43")
+    }
+
+    @Test func icePathTrackerSeesRelayLegChange() {
+        var t = IcePathTracker()
+        var a = pathStats(local: "relay", remote: "host"); a[2].strings["relayProtocol"] = "udp"
+        var b = a; b[2].strings["relayProtocol"] = "tcp"
+        #expect(t.update(a) != nil)
+        #expect(t.update(b) != nil)
+    }
+
     @Test func icePathUnknownValuesAreNotEchoed() {
         let line = CallDiagnostics.icePathLine(pathStats(local: "203.0.113.9", remote: "host", proto: "weird"))
         #expect(line == "icePath local=unknown remote=host proto=unknown rtt=43")
@@ -82,7 +104,7 @@ import Testing
         #expect(t.update(pathStats(local: "host", remote: "host")) == "icePath local=host remote=host proto=udp rtt=43")
         #expect(t.update(pathStats(local: "host", remote: "host", rtt: 0.05)) == nil)   // same path, new rtt
         #expect(t.update([]) == nil)
-        #expect(t.update(pathStats(local: "relay", remote: "host")) == "icePath local=relay remote=host proto=udp rtt=43")
+        #expect(t.update(pathStats(local: "relay", remote: "host")) == "icePath local=relay remote=host proto=udp relayProto=unknown rtt=43")
         #expect(t.update(pathStats(local: "host", remote: "host")) != nil)
     }
 

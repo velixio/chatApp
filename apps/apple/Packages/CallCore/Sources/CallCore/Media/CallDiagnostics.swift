@@ -101,10 +101,10 @@ public enum CallDiagnostics {
     /// pair. Candidate types and protocol only, each from a fixed set: never an address, port or candidate string.
     public static func icePathLine(_ stats: [RawStat]) -> String? {
         guard let p = icePath(stats) else { return nil }
-        return "icePath local=\(p.local) remote=\(p.remote) proto=\(p.proto) rtt=\(p.rtt)"
+        return "icePath local=\(p.local) remote=\(p.remote) proto=\(p.proto)\(p.relayProto.map { " relayProto=\($0)" } ?? "") rtt=\(p.rtt)"
     }
 
-    fileprivate static func icePath(_ stats: [RawStat]) -> (local: String, remote: String, proto: String, rtt: String)? {
+    fileprivate static func icePath(_ stats: [RawStat]) -> (local: String, remote: String, proto: String, relayProto: String?, rtt: String)? {
         guard let tid = stats.first(where: { $0.type == "transport" })?.strings["selectedCandidatePairId"],
               let pair = stats.first(where: { $0.id == tid }),
               let lid = pair.strings["localCandidateId"], let rid = pair.strings["remoteCandidateId"],
@@ -113,7 +113,10 @@ public enum CallDiagnostics {
         func type(_ s: RawStat) -> String { s.strings["candidateType"].flatMap { types.contains($0) ? $0 : nil } ?? "unknown" }
         let proto = ["udp", "tcp"].contains(l.strings["protocol"] ?? "") ? l.strings["protocol"]! : "unknown"
         let rtt = pair.numbers["currentRoundTripTime"].map { String(Int(($0 * 1000).rounded())) } ?? "nil"
-        return (type(l), type(r), proto, rtt)
+        // For a local relay candidate `protocol` is the relayed leg; `relayProtocol` is the client-to-TURN leg.
+        let relayProto = type(l) == "relay"
+            ? (["udp", "tcp", "tls"].contains(l.strings["relayProtocol"] ?? "") ? l.strings["relayProtocol"]! : "unknown") : nil
+        return (type(l), type(r), proto, relayProto, rtt)
     }
 
     #if canImport(os)
@@ -133,7 +136,7 @@ public struct IcePathTracker: Sendable {
     public init() {}
     public mutating func update(_ stats: [RawStat]) -> String? {
         guard let p = CallDiagnostics.icePath(stats) else { return nil }
-        let key = "\(p.local)/\(p.remote)/\(p.proto)"
+        let key = "\(p.local)/\(p.remote)/\(p.proto)/\(p.relayProto ?? "")"
         guard key != last else { return nil }
         last = key
         return CallDiagnostics.icePathLine(stats)
