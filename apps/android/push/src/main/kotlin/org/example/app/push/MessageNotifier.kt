@@ -12,6 +12,7 @@ import org.example.app.core.chats.DeliveryStatus
 import org.example.app.core.chats.Message
 import org.example.app.core.chats.MessageContent
 import org.example.app.core.notify.NotificationPlan
+import org.example.app.core.notify.NotificationPreview
 
 /** A line already in a chat's notification. */
 private class Entry(val text: String, val at: Long, val mine: Boolean)
@@ -46,6 +47,8 @@ class MessageNotifier(
     private val context: Context,
     private val mutedChatIds: () -> Set<String> = { PushRuntime.mutedChatIds() },
     private val appLockOn: () -> Boolean = { PushRuntime.appLockOn() },
+    /** "Show in notifications". Read with the notifier's lock held: a non-blocking read. */
+    private val preview: () -> NotificationPreview = { PushRuntime.notificationPreview() },
 ) {
     companion object {
         const val EXTRA_CHAT_ID = "org.example.app.push.CHAT_ID"
@@ -228,7 +231,9 @@ class MessageNotifier(
         if (!manager.areNotificationsEnabled()) return
         NotificationChannels.ensure(context)
         val locked = forceLocked || appLockOn()
-        val priorLines = if (locked || replace != null) emptyList() else history(chatId)
+        val setting = preview()
+        // Under Name only and Nothing no earlier text is carried into the new notification.
+        val priorLines = if (locked || replace != null || setting != NotificationPreview.Full) emptyList() else history(chatId)
         // Was a notification showing (even one that hides its content under the app lock)? Then whatever it holds counts.
         val prior = stateOf(chatId)
         val showing = prior != null
@@ -255,33 +260,35 @@ class MessageNotifier(
             )
         }
         val plan = NotificationPlan.forChat(chatId, unread, senderName, muted = chatId in mutedChatIds(), appLocked = locked)
+        val view = NotificationPlan.shown(plan, setting)
+        val hidden = !view.keepText
         val mineKeys = entries.filter { it.mine }.map { it.at to it.text }.toSet()
 
         val me = Person.Builder().setName(context.getString(R.string.push_you)).setKey(SELF_KEY).build()
-        val them = Person.Builder().setName(if (plan.hideContent) appLabel() else plan.title).setKey(chatId).build()
+        val them = Person.Builder().setName(if (view.showName) plan.title else appLabel()).setKey(chatId).build()
         val style = NotificationCompat.MessagingStyle(me)
-        val shown = if (plan.hideContent) listOf(context.getString(R.string.push_generic_body)) else plan.lines.map { it.text }
-        plan.lines.forEachIndexed { i, line ->
-            val own = !plan.hideContent && (line.sentAt.toEpochMilli() to line.text) in mineKeys
+        val shown = if (hidden) view.lines.map { context.getString(R.string.push_generic_body) } else view.lines.map { it.text }
+        view.lines.forEachIndexed { i, line ->
+            val own = !hidden && (line.sentAt.toEpochMilli() to line.text) in mineKeys
             style.addMessage(shown.getOrElse(i) { line.text }, line.sentAt.toEpochMilli(), if (own) me else them)
         }
         val builder = NotificationCompat.Builder(context, if (plan.silent) NotificationChannels.MUTED else NotificationChannels.MESSAGES)
             .setSmallIcon(R.drawable.ic_stat_message)
-            .setContentTitle(if (plan.hideContent) appLabel() else plan.title)
+            .setContentTitle(if (view.showName) plan.title else appLabel())
             .setContentText(shown.last())
             .setStyle(style)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setGroup(GROUP_KEY)
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
-            .addExtras(android.os.Bundle().apply { putBoolean(EXTRA_HIDDEN, plan.hideContent); putLong(EXTRA_EXPIRES, expiresAt ?: 0L) })
+            .addExtras(android.os.Bundle().apply { putBoolean(EXTRA_HIDDEN, hidden); putLong(EXTRA_EXPIRES, expiresAt ?: 0L) })
         if (expiresAt != null) builder.setTimeoutAfter(maxOf(1L, expiresAt - System.currentTimeMillis()))
         if (plan.silent) builder.setPriority(NotificationCompat.PRIORITY_LOW)
         if (plan.silent || !alert) builder.setSilent(true)
         if (!alert) builder.setOnlyAlertOnce(true)
         openChat(builder, CHAT_TAG + chatId, chatId)
-        if (!plan.hideContent) {
-            // Not offered with app lock on: a reply typed there would be a way around the lock.
+        if (view.allowReply) {
+            // Not offered with app lock on or when the setting hides the text: a reply typed there would be a way around the lock.
             val input = androidx.core.app.RemoteInput.Builder(NotificationActions.KEY_REPLY_TEXT).setLabel(context.getString(R.string.push_action_reply)).build()
             val reply = NotificationCompat.Action.Builder(
                 0, context.getString(R.string.push_action_reply),
@@ -297,9 +304,9 @@ class MessageNotifier(
         builder.addAction(0, context.getString(R.string.push_action_mark_read), NotificationActions.markReadIntent(context, chatId))
         @Suppress("MissingPermission") // checked above
         manager.notify(CHAT_TAG + chatId, 0, builder.build())
-        val kept = if (plan.hideContent) emptyList() else plan.lines.map { Entry(it.text, it.sentAt.toEpochMilli(), (it.sentAt.toEpochMilli() to it.text) in mineKeys) }
+        val kept = if (hidden) emptyList() else view.lines.map { Entry(it.text, it.sentAt.toEpochMilli(), (it.sentAt.toEpochMilli() to it.text) in mineKeys) }
         NotifierState.recent[CHAT_TAG + chatId] = Snapshot(
-            if (plan.hideContent) null else plan.title, plan.hideContent, plan.silent, kept, System.currentTimeMillis(), expiresAt = expiresAt,
+            if (hidden) null else plan.title, hidden, plan.silent, kept, System.currentTimeMillis(), expiresAt = expiresAt,
         )
         refreshSummary(posted = CHAT_TAG + chatId to plan.silent)
     }

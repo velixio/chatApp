@@ -21,7 +21,7 @@ class NotificationsScreenTest {
 
     private fun launch(canFullScreen: Boolean, transport: PushTransport = PushTransport.Fcm) = rule.setContent {
         AppTheme {
-            NotificationsScreen(transport = transport, canUseFullScreenIntent = canFullScreen, onOpenFullScreenSettings = { opened++ }, onBack = {})
+            NotificationsScreen(SettingsStore(), transport = transport, canUseFullScreenIntent = canFullScreen, onOpenFullScreenSettings = { opened++ }, onBack = {})
         }
     }
 
@@ -33,6 +33,19 @@ class NotificationsScreenTest {
         rule.onNodeWithText("UnifiedPush").assertIsDisplayed()
         rule.onNodeWithText("Google").assertDoesNotExist()
         rule.onNodeWithText("UnifiedPush").performClick() // a read-only row: nothing to select, nothing happens
+    }
+
+    @Test
+    fun theShowInNotificationsPickerChangesTheSetting() {
+        val store = SettingsStore()
+        rule.setContent { AppTheme { NotificationsScreen(store, PushTransport.Fcm, canUseFullScreenIntent = true, onOpenFullScreenSettings = {}, onBack = {}) } }
+        rule.onNodeWithText("Show in notifications").assertIsDisplayed()
+        rule.onNodeWithText("This is what appears on the lock screen and in banners.").assertIsDisplayed()
+        rule.onNodeWithText("Name and message").assertIsDisplayed()
+        rule.onNodeWithText("Name only").performClick()
+        assertEquals(org.example.app.core.notify.NotificationPreview.NameOnly, store.notificationPreview.value)
+        rule.onNodeWithText("Nothing").performClick()
+        assertEquals(org.example.app.core.notify.NotificationPreview.None, store.notificationPreview.value)
     }
 
     @Test

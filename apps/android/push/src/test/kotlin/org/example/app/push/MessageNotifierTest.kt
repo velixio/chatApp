@@ -25,6 +25,7 @@ class MessageNotifierTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private var muted: Set<String> = emptySet()
     private var locked = false
+    private var preview = org.example.app.core.notify.NotificationPreview.Full
     private val nm get() = context.getSystemService(NotificationManager::class.java)
 
     @BeforeTest
@@ -33,7 +34,7 @@ class MessageNotifierTest {
         shadowOf(context as Application).grantPermissions("android.permission.POST_NOTIFICATIONS")
     }
 
-    private fun notifier() = MessageNotifier(context, mutedChatIds = { muted }, appLockOn = { locked })
+    private fun notifier() = MessageNotifier(context, mutedChatIds = { muted }, appLockOn = { locked }, preview = { preview })
 
     private fun chatNotifications(): List<StatusBarNotification> = nm.activeNotifications.filter { it.tag?.startsWith("chat:") == true }
 
@@ -106,6 +107,50 @@ class MessageNotifierTest {
         assertEquals("New message", n.extras.getString("android.text"))
         val shown = n.extras.keySet().mapNotNull { n.extras.get(it)?.toString() }.joinToString("|")
         assertTrue(!shown.contains("Ana") && !shown.contains("secret") && !shown.contains("before the lock"), shown)
+    }
+
+    private fun everything(n: Notification): String = n.extras.keySet().mapNotNull { n.extras.get(it)?.toString() }.joinToString("|") +
+        "|" + (NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)?.messages?.joinToString("|") { it.text.toString() } ?: "") + "|" + n.actions?.joinToString("|") { it.title.toString() }
+
+    @Test
+    fun nameOnlyKeepsTheNameButNoTextNoReplyAndNoHistory() {
+        say("c1", "Ana", "before the setting")
+        preview = org.example.app.core.notify.NotificationPreview.NameOnly
+        say("c1", "Ana", "secret")
+        val n = chatNotifications().single().notification
+        assertEquals("Ana", n.extras.getString("android.title"))
+        assertEquals(listOf("New message"), lines(n))
+        assertEquals("New message", n.extras.getString("android.text"))
+        val all = everything(n)
+        assertTrue(!all.contains("secret") && !all.contains("before the setting") && !all.contains("Reply"), all)
+        assertEquals(listOf("Mark as read"), n.actions.map { it.title.toString() })
+        say("c1", "Ana", "again")
+        assertEquals(listOf("New message"), lines(chatNotifications().single().notification))
+    }
+
+    @Test
+    fun nothingShowsTheAppNameAndNoText() {
+        preview = org.example.app.core.notify.NotificationPreview.None
+        say("c1", "Ana", "secret")
+        say("c2", "Quinn", "also secret")
+        val chats = chatNotifications().map { it.notification }
+        assertEquals(2, chats.size)
+        for (n in chats) {
+            val all = everything(n)
+            assertTrue(!all.contains("secret") && !all.contains("Ana") && !all.contains("Quinn") && !all.contains("Reply"), all)
+            assertEquals(listOf("New message"), lines(n))
+        }
+        val all = everything(summary()!!.notification)
+        assertTrue(!all.contains("secret") && !all.contains("Ana"), all)
+    }
+
+    @Test
+    fun fullStillOffersReplyAndHistory() {
+        say("c1", "Ana", "one")
+        say("c1", "Ana", "two")
+        val n = chatNotifications().single().notification
+        assertEquals(listOf("one", "two"), lines(n))
+        assertTrue(n.actions.any { it.title.toString() == "Reply" })
     }
 
     @Test

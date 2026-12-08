@@ -56,4 +56,7 @@ object PushRuntime {
 
     /** True while app lock is on: notifications then show no sender or text and offer no Reply. Called with the notifier's lock held: it must be a non-blocking read. */
     @Volatile var appLockOn: () -> Boolean = { false }
+
+    /** "Show in notifications" on this device. The app wires this in `PushWiring`; a missing value means Full. Called with the notifier's lock held: a non-blocking read. */
+    @Volatile var notificationPreview: () -> org.example.app.core.notify.NotificationPreview = { org.example.app.core.notify.NotificationPreview.Full }
 }

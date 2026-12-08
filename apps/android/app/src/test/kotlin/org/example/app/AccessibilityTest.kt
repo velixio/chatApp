@@ -227,9 +227,9 @@ class AccessibilityTest {
 
     @Test fun serverPage() = screen { ServerScreen("home.example.org", onBack = {}) }
 
-    @Test fun notifications() = screen { NotificationsScreen(PushTransport.Fcm, canUseFullScreenIntent = true, onOpenFullScreenSettings = {}, onBack = {}) }
+    @Test fun notifications() = screen { NotificationsScreen(SettingsStore(), PushTransport.Fcm, canUseFullScreenIntent = true, onOpenFullScreenSettings = {}, onBack = {}) }
 
-    @Test fun notificationsWithTheLockScreenRow() = screen { NotificationsScreen(PushTransport.UnifiedPush, canUseFullScreenIntent = false, onOpenFullScreenSettings = {}, onBack = {}) }
+    @Test fun notificationsWithTheLockScreenRow() = screen { NotificationsScreen(SettingsStore(), PushTransport.UnifiedPush, canUseFullScreenIntent = false, onOpenFullScreenSettings = {}, onBack = {}) }
 
     @Test fun incomingCall() { val vm = callVm(incoming = true); screen(withLifecycle { org.example.app.ui.call.IncomingCallScreen(vm) }) }
 

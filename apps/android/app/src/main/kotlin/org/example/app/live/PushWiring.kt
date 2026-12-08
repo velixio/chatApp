@@ -81,6 +81,8 @@ object PushWiring {
         // App lock is ON until loaded. The mute list is the current session's, already loaded because every entry point opens the session first.
         wireSwitches { graph().chatStore }
         PushRuntime.appLockOn = { lock.on }
+        // The prefs file is already loaded by now (the lock read above); the value is read from its in-memory copy.
+        PushRuntime.notificationPreview = { SettingsStore.storedNotificationPreview(app.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)) }
         PushRuntime.notificationActions = LiveNotificationActions(
             store = { graph().openSession()?.chatStore?.let(::SessionNotificationStore) },
         )

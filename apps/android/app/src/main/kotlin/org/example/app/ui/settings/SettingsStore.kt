@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.example.app.core.calls.DataMode
 import org.example.app.core.calls.ModePreference
 import org.example.app.core.lock.AppLockPolicy
+import org.example.app.core.notify.NotificationPreview
 import org.example.app.core.settings.AutoDownloadSettings
 import org.example.app.core.settings.CallSettings
 import org.example.app.core.settings.DownloadScope
@@ -56,6 +57,17 @@ class SettingsStore(
         prefs?.edit()?.putBoolean(CRASH_REPORTS_KEY, on)?.apply()
     }
 
+    private val previewState = MutableStateFlow(prefs?.let { storedNotificationPreview(it) } ?: NotificationPreview.Full)
+
+    /** "Show in notifications". Per device and not synced, so it is kept when the account is reset. */
+    val notificationPreview: StateFlow<NotificationPreview> = previewState.asStateFlow()
+
+    @Synchronized
+    fun setNotificationPreview(choice: NotificationPreview) {
+        previewState.value = choice
+        prefs?.edit()?.putString(NOTIFICATION_PREVIEW_KEY, choice.key)?.apply()
+    }
+
     private var epoch = 0L
 
     /** Counts [reset]s. Work that outlives a reset (a save in flight) carries the value it started under. */
@@ -87,6 +99,11 @@ class SettingsStore(
         private const val KEY = "settings"
         private const val APPEARANCE_KEY = "appearance"
         private const val CRASH_REPORTS_KEY = "crashReports"
+        const val NOTIFICATION_PREVIEW_KEY = "notificationPreview"
+
+        /** The stored "Show in notifications" choice; Full when nothing (or nothing known) is stored. */
+        fun storedNotificationPreview(prefs: SharedPreferences): NotificationPreview =
+            NotificationPreview.fromKey(try { prefs.getString(NOTIFICATION_PREVIEW_KEY, null) } catch (_: Exception) { null })
 
         /** The stored "Send crash reports" switch without making a store (the crash handler reads it); false when nothing is stored. */
         fun storedCrashReports(prefs: SharedPreferences): Boolean = try { prefs.getBoolean(CRASH_REPORTS_KEY, false) } catch (_: Exception) { false }
