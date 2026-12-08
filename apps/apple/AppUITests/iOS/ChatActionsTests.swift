@@ -32,7 +32,7 @@ final class ChatActionsTests: XCTestCase {
         XCTAssertTrue(app.buttons["Delete for Me"].waitToExist())
         XCTAssertFalse(app.buttons["Delete for Everyone"].exists, "Delete for Everyone is only for your own messages")
         app.dismissDialog(cancelIdentifier: "chat.delete.cancel")
-        XCTAssertTrue(app.buttons["Delete for Me"].waitForNonExistence(timeout: 5), "The dialog closes without deleting")
+        XCTAssertTrue(app.buttons["Delete for Me"].waitForNonExistence(timeout: 5), "The dialog closes without deleting. Hierarchy:\n\(app.hierarchy(around: "Delete for Me"))")
         XCTAssertTrue(bubble.exists, "Dismissing the dialog keeps the message")
     }
 
@@ -45,7 +45,7 @@ final class ChatActionsTests: XCTestCase {
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.buttons["Delete for Me"].waitToExist())
         app.dismissDialog(cancelIdentifier: "chat.delete.cancel")
-        XCTAssertTrue(app.buttons["Delete for Me"].waitForNonExistence(timeout: 5), "The dialog closes without deleting")
+        XCTAssertTrue(app.buttons["Delete for Me"].waitForNonExistence(timeout: 5), "The dialog closes without deleting. Hierarchy:\n\(app.hierarchy(around: "Delete for Me"))")
         XCTAssertTrue(own.exists, "Dismissing the dialog keeps the message")
     }
 
