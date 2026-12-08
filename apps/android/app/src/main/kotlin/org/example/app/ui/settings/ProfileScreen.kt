@@ -198,7 +198,7 @@ fun ProfileScreen(
 }
 
 /** At most [limit] bytes of [input], or null when there are more (nothing larger is ever held in memory). */
-private fun readAtMost(input: java.io.InputStream, limit: Int): ByteArray? {
+internal fun readAtMost(input: java.io.InputStream, limit: Int): ByteArray? {
     val out = java.io.ByteArrayOutputStream()
     val buffer = ByteArray(8192)
     var total = 0
@@ -212,6 +212,6 @@ private fun readAtMost(input: java.io.InputStream, limit: Int): ByteArray? {
     return out.toByteArray()
 }
 
-private const val MAX_PICKED_BYTES = 32 * 1024 * 1024
+internal const val MAX_PICKED_BYTES = 32 * 1024 * 1024
 private const val SIGN_OUT = "signOut"
 private const val DELETE = "delete"

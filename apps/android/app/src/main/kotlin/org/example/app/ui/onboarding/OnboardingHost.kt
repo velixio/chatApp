@@ -126,7 +126,7 @@ private fun StepContent(state: OnboardingUiState, vm: OnboardingViewModel, showC
             OnboardingStep.Welcome -> WelcomeScreen(state.canCreateAccount, state.busy, state.error, vm::getStarted, vm::alreadyHaveAccount, vm::otherServer, showChat = showChatInWelcome)
             OnboardingStep.Invite -> InviteScreen(state.inviteServer, false, state.error, state.notInviteLink, state.busy, vm::submitInvite, vm::clearError, vm::clearInviteServer)
             OnboardingStep.OtherServer -> InviteScreen(state.inviteServer, true, state.error, state.notInviteLink, state.busy, vm::submitOtherServer, vm::clearError, vm::clearInviteServer)
-            OnboardingStep.Name -> NameScreen(state.draft, state.usernameCheck, state.error, vm::nameChanged, vm::usernameChanged, vm::submitName)
+            OnboardingStep.Name -> NameScreen(state.draft, state.usernameCheck, state.error, vm::nameChanged, vm::usernameChanged, vm::submitName, state.photoRejected, vm::photoPicked, vm::removePhoto)
             OnboardingStep.Email -> EmailScreen(state.draft.email, state.error, state.busy, vm::emailChanged, vm::submitEmail)
             OnboardingStep.VerifyEmail -> VerifyEmailScreen(state.draft.email.trim(), state.error, state.busy, vm::startAgain, vm::back, state.failures, vm::verifyEmail)
             OnboardingStep.CreatePasskey -> PasskeyScreen(state.supportsPasskeys, state.error, state.busy, vm::createPasskey, vm::useEmailCodeInstead, vm::startAgain)

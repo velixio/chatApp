@@ -7,12 +7,25 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.example.app.profile.ProfilePhoto
+import org.example.app.ui.settings.MAX_PICKED_BYTES
+import org.example.app.ui.settings.readAtMost
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,7 +50,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -65,7 +77,21 @@ fun NameScreen(
     onName: (String) -> Unit,
     onUsername: (String) -> Unit,
     onContinue: () -> Unit,
+    photoRejected: Boolean = false,
+    onPhoto: (ByteArray) -> Unit = {},
+    onRemovePhoto: () -> Unit = {},
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                try { context.contentResolver.openInputStream(uri)?.use { readAtMost(it, MAX_PICKED_BYTES) } } catch (e: Exception) { null }
+            }
+            if (bytes != null && bytes.isNotEmpty()) onPhoto(bytes)
+        }
+    }
+
     val nameFocus = remember { FocusRequester() }
     val usernameFocus = remember { FocusRequester() }
     var editing by rememberSaveable { mutableStateOf(error.isUsernameFieldError() || draft.usernameEdited) }
@@ -78,7 +104,15 @@ fun NameScreen(
     StepPage(
         footer = { PrimaryButton(stringResource(R.string.ob_continue), onContinue, enabled = ready) },
     ) {
-        Avatar(draft.name, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 20.dp))
+        Avatar(
+            draft.name, draft.photo?.small,
+            onClick = { picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            Modifier.align(Alignment.CenterHorizontally).padding(bottom = if (draft.photo != null || photoRejected) 4.dp else 20.dp),
+        )
+        if (draft.photo != null) {
+            TextButton(onClick = onRemovePhoto, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp)) { Text(stringResource(R.string.profile_remove_photo)) }
+        }
+        if (photoRejected) ErrorLine(stringResource(R.string.profile_photo_error), Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp))
         StepTitle(stringResource(R.string.ob_name_title), Modifier.padding(bottom = 20.dp), centered = true)
         StepField(
             value = draft.name, onValueChange = onName, label = stringResource(R.string.ob_name), focusRequester = nameFocus,
@@ -124,16 +158,33 @@ fun NameScreen(
     }
 }
 
-/** The 76 dp circle: the first letter of the name as it is typed, a person outline while empty. Decorative. */
+/**
+ * The 76 dp circle: the chosen photo, else the first letter of the name as it is typed, a person outline while empty.
+ * Tap to choose a photo; a small camera badge sits at its bottom trailing corner.
+ */
 @Composable
-private fun Avatar(name: String, modifier: Modifier = Modifier) {
+private fun Avatar(name: String, photo: ByteArray?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val letter = name.trim().firstOrNull()?.uppercaseChar()?.toString()
-    Box(
-        modifier.size(76.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
-    ) {
-        if (letter != null) Text(letter, fontSize = 32.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        else Icon(painterResource(R.drawable.ic_person), contentDescription = null, Modifier.size(38.dp), tint = MaterialTheme.colorScheme.primary)
+    val image by produceState<ImageBitmap?>(null, photo) {
+        value = if (photo == null) null else withContext(Dispatchers.Default) { ProfilePhoto.bitmap(photo)?.asImageBitmap() }
+    }
+    val label = stringResource(R.string.profile_photo_choose)
+    Box(modifier.size(76.dp).clickable(onClickLabel = label, role = Role.Button, onClick = onClick).semantics { contentDescription = label }) {
+        Box(
+            Modifier.fillMaxSize().clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            val shown = image
+            if (shown != null) Image(shown, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else if (letter != null) Text(letter, fontSize = 32.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            else Icon(painterResource(R.drawable.ic_person), contentDescription = null, Modifier.size(38.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+        Box(
+            Modifier.align(Alignment.BottomEnd).size(26.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.ic_camera), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
+        }
     }
 }
 

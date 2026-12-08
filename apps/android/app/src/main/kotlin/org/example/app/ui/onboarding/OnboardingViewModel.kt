@@ -63,7 +63,12 @@ data class OnboardingUiState(
     val notInviteLink: Boolean = false,
     /** Counts failed server calls; the code screens clear and shake on each one, even two of the same kind in a row. */
     val failures: Int = 0,
+    /** The picture chosen on Name could not be used: the screen says so. */
+    val photoRejected: Boolean = false,
 )
+
+/** The optional profile photo chosen on Name: the small JPEG shown and uploaded to the server, and the full-size copy (null when none could be made). */
+class SignUpPhoto(val small: ByteArray, val full: ByteArray?)
 
 /**
  * What was typed on Name and Email. [usernameEdited] is true once the person typed in the username field themselves:
@@ -74,6 +79,7 @@ data class SignUpDraft(
     val username: String = "",
     val email: String = "",
     val usernameEdited: Boolean = false,
+    val photo: SignUpPhoto? = null,
 )
 
 /**
@@ -88,6 +94,8 @@ class OnboardingViewModel(
     private val latinizer: Latinizer = Latinizer.None,
     /** How long typing pauses before the username is looked at; tests use 0. */
     private val debounceMs: Long = 300,
+    /** Makes the chosen picture into the profile photo copies; the Settings photo rules by default. Runs off the main thread. */
+    private val photoPreparer: (ByteArray) -> SignUpPhoto? = ::prepareSignUpPhoto,
 ) : ViewModel() {
     private val flow = OnboardingFlow(platform)
     private val _state = MutableStateFlow(snapshot().copy(linkCode = restoreLinkCode()))
@@ -321,6 +329,26 @@ class OnboardingViewModel(
                 _state.update { it.copy(draft = it.draft.copy(username = candidate), usernameCheck = null) }
             }
         }
+    }
+
+    /** A picture was chosen on Name: it is made into the profile photo off the main thread; one that cannot be used shows an error. */
+    fun photoPicked(source: ByteArray) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val photo = photoPreparer(source)
+            _state.update { it.copy(draft = if (photo != null) it.draft.copy(photo = photo) else it.draft, photoRejected = photo == null) }
+        }
+    }
+
+    fun removePhoto() = _state.update { it.copy(draft = it.draft.copy(photo = null), photoRejected = false) }
+
+    /**
+     * Saves the chosen photo once the signed-in services are open, through [sink] (the Settings photo flow: small copy to
+     * the server, full copy kept). Runs once; a failure is dropped, the photo can be set again in Settings.
+     */
+    suspend fun savePhoto(sink: suspend (small: ByteArray, full: ByteArray?) -> Unit) {
+        val photo = _state.value.draft.photo ?: return
+        _state.update { it.copy(draft = it.draft.copy(photo = null)) }
+        try { sink(photo.small, photo.full) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
     }
 
     private fun usernameTyped() = _state.value.draft.usernameEdited
@@ -578,3 +606,6 @@ class LinkApprovalViewModel(
         const val REPEAT_IGNORE_MS = 2_000L
     }
 }
+
+private fun prepareSignUpPhoto(source: ByteArray): SignUpPhoto? =
+    org.example.app.profile.ProfilePhoto.prepare(source)?.let { SignUpPhoto(it, org.example.app.profile.ProfilePhoto.prepareFull(source)) }
