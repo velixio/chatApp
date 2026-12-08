@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import org.example.app.contracts.ReceivedRef
 import org.example.app.contracts.ServerException
+import org.example.app.contracts.devicesChangedEvent
 import org.example.app.net.models.*
 import java.time.Instant
 import kotlin.test.Test
@@ -97,6 +98,24 @@ class DeliveryApiTest : ApiTestBase() {
     }
 
     @Test
+    fun deviceListsOfAConversationAndASendAnswer() = runBlocking {
+        reply(body = """{"conversationID":"c1","mode":"e2ee","epoch":3,"missingDevices":["d1","d2"],"staleDevices":["d9"]}""")
+        reply(body = """{"conversationID":"c1","mode":"e2ee","epoch":3}""")
+        reply(body = """{"seq":5,"missingDevices":["d1"]}""")
+        reply(body = """{"seq":6}""")
+        val c = api.conversation("c1")
+        assertEquals(listOf("d1", "d2"), c.missingDevices)
+        assertEquals(listOf("d9"), c.staleDevices)
+        val old = api.conversation("c1") // an older server leaves both out
+        assertEquals(emptyList(), old.missingDevices)
+        assertEquals(emptyList(), old.staleDevices)
+        val posted = api.postMessageReport("c1", 3, byteArrayOf(1), null, "m-1", null)
+        assertEquals(5L, posted.seq)
+        assertEquals(listOf("d1"), posted.missingDevices)
+        assertEquals(emptyList(), api.postMessageReport("c1", 3, byteArrayOf(1), null, "m-2", null).missingDevices)
+    }
+
+    @Test
     fun inboxItemDecodes() = runBlocking {
         reply(body = """{"items":[
             {"cursor":99,"kind":"message","conversationID":"c1","seq":1,"epoch":2,"senderAccountID":"a2","senderDeviceID":"d2","payload":"AQL_","sentAt":"2026-10-28T10:00:00.123456789Z"},
@@ -116,6 +135,16 @@ class DeliveryApiTest : ApiTestBase() {
         val c = p.items[1]
         assertNull(c.seq)
         assertEquals(0, c.payload.size)
+    }
+
+    @Test
+    fun devicesChangedInboxItemDecodes() = runBlocking {
+        reply(body = """{"items":[
+            {"cursor":5,"kind":"devices.changed","conversationID":"c1","epoch":0,"senderAccountID":"a2","senderDeviceID":"d7","payload":"","sentAt":"2026-12-08T10:00:00Z","accountID":"a2","conversations":["c1","c2"]}],
+            "more":false}""")
+        val e = api.inbox(null).items.single().devicesChangedEvent()!!
+        assertEquals("a2", e.accountId)
+        assertEquals(listOf("c1", "c2"), e.conversations)
     }
 
     @Test

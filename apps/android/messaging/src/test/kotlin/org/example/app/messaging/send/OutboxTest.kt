@@ -240,6 +240,8 @@ class OutboxTest {
         val (rig, record) = joined("server_readable")
         var posts = 0
         val refusing = object : DeliveryApi by rig.ana1.api {
+            override suspend fun postMessageReport(id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String, expiresAtMs: Long?): org.example.app.contracts.PostedMessage =
+                org.example.app.contracts.PostedMessage(postMessage(id, epoch, ciphertext, escrow, clientMsgId), emptyList())
             override suspend fun postMessage(id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String): Long {
                 posts += 1
                 throw ServerException(400, "escrow_required", null, null)
@@ -259,6 +261,8 @@ class OutboxTest {
         val old = rig.ana1.manager.create("acc-bob")
         var refused = 0
         val api = object : DeliveryApi by rig.ana1.api {
+            override suspend fun postMessageReport(id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String, expiresAtMs: Long?): org.example.app.contracts.PostedMessage =
+                org.example.app.contracts.PostedMessage(postMessage(id, epoch, ciphertext, escrow, clientMsgId), emptyList())
             override suspend fun postMessage(id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String): Long {
                 if (id == old.serverId) { refused += 1; throw ServerException(409, "no_peer_device", null, null) }
                 return rig.ana1.api.postMessage(id, epoch, ciphertext, escrow, clientMsgId)
@@ -279,6 +283,8 @@ class OutboxTest {
         val old = rig.ana1.manager.create("acc-bob")
         var posts = 0
         val api = object : DeliveryApi by rig.ana1.api {
+            override suspend fun postMessageReport(id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String, expiresAtMs: Long?): org.example.app.contracts.PostedMessage =
+                org.example.app.contracts.PostedMessage(postMessage(id, epoch, ciphertext, escrow, clientMsgId), emptyList())
             override suspend fun postMessage(id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String): Long {
                 posts += 1
                 throw ServerException(409, "no_peer_device", null, null)

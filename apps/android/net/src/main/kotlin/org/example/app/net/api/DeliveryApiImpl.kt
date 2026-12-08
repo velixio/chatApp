@@ -12,6 +12,7 @@ import org.example.app.contracts.MembersChange
 import org.example.app.contracts.ServerException
 import org.example.app.contracts.InboxItem
 import org.example.app.contracts.InboxPage
+import org.example.app.contracts.PostedMessage
 import org.example.app.contracts.ReceivedRef
 import org.example.app.net.Auth
 import org.example.app.net.ServerClient
@@ -76,12 +77,18 @@ class DeliveryApiImpl(
     /** [expiresAtMs] goes out as an RFC 3339 `expiresAt`; the server needs it after now and at most 366 days ahead. */
     override suspend fun postMessage(
         id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String, expiresAtMs: Long?,
-    ): Long =
-        client.request(
+    ): Long = postMessageReport(id, epoch, ciphertext, escrow, clientMsgId, expiresAtMs).seq
+
+    override suspend fun postMessageReport(
+        id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String, expiresAtMs: Long?,
+    ): PostedMessage {
+        val w = client.request(
             "POST", "/v1/conversations/${seg(id)}/messages",
             encodeBody(MessageBody(epoch, ciphertext, escrow, clientMsgId, expiresAtMs?.let { java.time.Instant.ofEpochMilli(it).toString() })),
             Auth.Session, SeqWire.serializer(),
-        ).seq
+        )
+        return PostedMessage(w.seq, w.missingDevices.orEmpty())
+    }
 
     override suspend fun inbox(after: Long?, limit: Int): InboxPage {
         val query = buildString {
@@ -91,7 +98,7 @@ class DeliveryApiImpl(
         val w = client.request("GET", "/v1/inbox?$query", null, Auth.Session, InboxWire.serializer())
         return InboxPage(
             w.items.map {
-                InboxItem(it.cursor, it.kind, it.conversationID, it.seq, it.epoch, it.senderAccountID, it.senderDeviceID, it.payload, it.sentAt, it.membersVersion)
+                InboxItem(it.cursor, it.kind, it.conversationID, it.seq, it.epoch, it.senderAccountID, it.senderDeviceID, it.payload, it.sentAt, it.membersVersion, it.accountID, it.conversations.orEmpty())
             },
             w.more,
         )
@@ -135,7 +142,7 @@ class DeliveryApiImpl(
             throw badResponse()
         }
         val roles = members.map { GroupMemberInfo(it.account, if (it.role in KNOWN_ROLES) it.role else GroupRoleWire.MEMBER) }
-        return ConversationInfo(conversationID, mode, epoch, kind, roles, membersVersion)
+        return ConversationInfo(conversationID, mode, epoch, kind, roles, membersVersion, missingDevices.orEmpty(), staleDevices.orEmpty())
     }
 
     private fun MembersChangeWire.toChange(): MembersChange {

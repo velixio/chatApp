@@ -30,6 +30,8 @@ class OwnDeviceWatcher(
     private val scope: CoroutineScope,
     private val syncInbox: suspend () -> Unit,
     private val reconcile: suspend () -> Unit,
+    /** Contact devices (`ContactDeviceSync.reconcileAll`: once an hour at most, so every connect may call it). Its failures are its own. */
+    private val reconcileContacts: suspend () -> Unit = {},
     private val handleRevoked: suspend (String) -> Unit,
     private val refreshDevices: suspend () -> Unit,
     private val wipe: suspend () -> Unit,
@@ -67,6 +69,16 @@ class OwnDeviceWatcher(
     private suspend fun onConnected() {
         serially("inbox sync") { syncInbox() }
         reconcileUntilDone()
+        // Outside the watcher's lock: it waits and commits, and must not hold up a revoked event or a wipe.
+        scope.launch {
+            try {
+                reconcileContacts()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("contact devices failed: ${e.javaClass.simpleName}")
+            }
+        }
         delay(RECHECK_MS)
         reconcileUntilDone()
     }

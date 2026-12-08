@@ -54,6 +54,8 @@ internal class ConversationWire(
     @SerialName("kind") val kind: String = "direct",
     @SerialName("members") val members: List<MemberWire> = emptyList(),
     @SerialName("membersVersion") val membersVersion: Long? = null,
+    @SerialName("missingDevices") val missingDevices: List<String>? = null,
+    @SerialName("staleDevices") val staleDevices: List<String>? = null,
 )
 
 @Serializable
@@ -90,7 +92,7 @@ internal class MessageBody(
 )
 
 @Serializable
-internal class SeqWire(@SerialName("seq") val seq: Long)
+internal class SeqWire(@SerialName("seq") val seq: Long, @SerialName("missingDevices") val missingDevices: List<String>? = null)
 
 @Serializable
 internal class InboxItemWire(
@@ -104,6 +106,8 @@ internal class InboxItemWire(
     @SerialName("payload") @Serializable(with = Base64UrlSerializer::class) val payload: ByteArray,
     @SerialName("sentAt") @Serializable(with = InstantSerializer::class) val sentAt: Instant,
     @SerialName("membersVersion") val membersVersion: Long? = null,
+    @SerialName("accountID") val accountID: String? = null,
+    @SerialName("conversations") val conversations: List<String>? = null,
 )
 
 @Serializable

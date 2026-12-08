@@ -329,12 +329,14 @@ class AppGraph(
         socket: LiveSocket,
         deviceSync: DeviceSync,
         syncInbox: suspend () -> Unit,
+        reconcileContacts: suspend () -> Unit = {},
         wipe: suspend () -> Unit = deviceSync::wipeLocalData,
         scope: CoroutineScope = this.scope,
     ) = OwnDeviceWatcher(
         scope = scope,
         syncInbox = syncInbox,
         reconcile = deviceSync::reconcileOwnDevices,
+        reconcileContacts = reconcileContacts,
         handleRevoked = deviceSync::handleRevoked,
         refreshDevices = { deviceListChanged.emit(Unit) },
         wipe = wipe,
@@ -601,6 +603,7 @@ class AppGraph(
         }
         watchOwnDevices(
             socket, session.deviceSync, syncInbox = { session.chatStore.syncInbox(); session.chatStore.syncGroups() },
+            reconcileContacts = session.contactDevices::reconcileAll,
             // In the graph's scope: the wipe cancels the session's scope, which must not cancel the wipe.
             wipe = { scope.launch { quietly("wipe") { wipeAfterRevocation() } }.join() },
             scope = session.scope,

@@ -6,6 +6,7 @@ import android.util.Log
 import java.io.File
 import java.time.Instant
 import android.os.SystemClock
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.example.app.calls.android.CallController
@@ -48,6 +49,7 @@ import org.example.app.messaging.crypto.Escrow
 import org.example.app.messaging.crypto.EscrowKeySource
 import org.example.app.messaging.ports.Clock
 import org.example.app.messaging.ports.MlsLock
+import org.example.app.messaging.sync.ContactDeviceSync
 import org.example.app.messaging.sync.ConversationManager
 import org.example.app.messaging.sync.DeviceNotifier
 import org.example.app.messaging.sync.DeviceSync
@@ -129,6 +131,9 @@ class LiveSession(
         mediaDirectory = platform.mediaDir,
     )
 
+    /** Contact devices: new devices of members added to the chats, stale ones removed (spec 2026-12-08). */
+    val contactDevices = ContactDeviceSync(device, mls, api, repo, GateLock, clock, conversations, log = { Log.w(TAG, it) })
+
     val chatStore = LiveChatStore(
         device = device, mls = mls, server = api, repo = repo, lock = GateLock, clock = clock, conversations = conversations,
         inbox = inbox, membership = membership, sealer = sealer, escrow = escrow, readReceiptsEnabled = readReceiptsEnabled,
@@ -141,7 +146,13 @@ class LiveSession(
         onEscrowRejected = { escrowKeys.invalidate() },
         accountSuspended = { client.suspended.value },
         fullPhotoCache = fullPhotoCache,
+        onMissingDevices = { id -> scope.launch { contactDevices.reconcile(id) } },
     )
+
+    init {
+        // `devices.changed` arrives as an inbox item: the reconcile runs in its own coroutine, never inside the drain.
+        inbox.onDevicesChanged = { event -> scope.launch { contactDevices.reconcile(event.conversations) } }
+    }
 
     /** What a push shows (D7). */
     val notifications = NotificationProcessor(device, mls, repo, clock, handler, membership, sealer, inbox, receipts = chatStore.receipts)
@@ -179,6 +190,7 @@ class LiveSession(
                 chatStore.recordStrangerMissedCall(callId, fromAccountId)
         },
         clock = org.example.app.calls.session.Clock { SystemClock.elapsedRealtime() },
+        beforePlace = { contactId -> contactDevices.reconcileForCall(contactId) },
     ).also { it.attach() }
 
     /** Start-up: KeyPackages topped up (others can add this device), leftovers swept, the inbox read, cut-short creates finished. */
