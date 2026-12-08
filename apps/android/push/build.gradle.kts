@@ -19,6 +19,9 @@ val gateway = props("push-gateway.properties")
 // Firebase options: owner credential file, gitignored, may be absent (debug and tests).
 val firebase = props("firebase.properties")
 
+fun setting(name: String, local: Properties, key: String): String? =
+    System.getenv(name)?.takeIf { it.isNotBlank() } ?: local.getProperty(key)
+
 fun quoted(value: String?): String = "\"" + (value ?: "").replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 android {
@@ -28,12 +31,12 @@ android {
 
     defaultConfig {
         buildConfigField("String", "APP_ID", quoted(appId))
-        buildConfigField("String", "PUSH_GATEWAY_URL", quoted(gateway.getProperty("gatewayUrl")))
-        buildConfigField("String", "PUSH_GATEWAY_KEY", quoted(gateway.getProperty("gatewayKey")))
-        buildConfigField("String", "FCM_PROJECT_ID", quoted(firebase.getProperty("projectId")))
-        buildConfigField("String", "FCM_APP_ID", quoted(firebase.getProperty("appId")))
-        buildConfigField("String", "FCM_API_KEY", quoted(firebase.getProperty("apiKey")))
-        buildConfigField("String", "FCM_SENDER_ID", quoted(firebase.getProperty("senderId")))
+        buildConfigField("String", "PUSH_GATEWAY_URL", quoted(setting("PUSH_GATEWAY_URL", gateway, "gatewayUrl")))
+        buildConfigField("String", "PUSH_GATEWAY_KEY", quoted(setting("PUSH_GATEWAY_KEY", gateway, "gatewayKey")))
+        buildConfigField("String", "FCM_PROJECT_ID", quoted(setting("FCM_PROJECT_ID", firebase, "projectId")))
+        buildConfigField("String", "FCM_APP_ID", quoted(setting("FCM_APP_ID", firebase, "appId")))
+        buildConfigField("String", "FCM_API_KEY", quoted(setting("FCM_API_KEY", firebase, "apiKey")))
+        buildConfigField("String", "FCM_SENDER_ID", quoted(setting("FCM_SENDER_ID", firebase, "senderId")))
     }
 
     testOptions {

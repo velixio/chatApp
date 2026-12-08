@@ -70,6 +70,12 @@ jobs:
         working-directory: apps/android
         env:
           APP_ID: ${{ vars.APP_ID }}
+          PUSH_GATEWAY_URL: ${{ vars.PUSH_GATEWAY_URL }}
+          PUSH_GATEWAY_KEY: ${{ vars.PUSH_GATEWAY_KEY }}
+          FCM_PROJECT_ID: ${{ vars.FCM_PROJECT_ID }}
+          FCM_APP_ID: ${{ vars.FCM_APP_ID }}
+          FCM_API_KEY: ${{ vars.FCM_API_KEY }}
+          FCM_SENDER_ID: ${{ vars.FCM_SENDER_ID }}
           # Optional: where opt-in crash reports go. Empty (a fork, or the variable not set) builds an app without reporting.
           CRASH_REPORT_DSN: ${{ vars.CRASH_REPORT_DSN }}
         run: |

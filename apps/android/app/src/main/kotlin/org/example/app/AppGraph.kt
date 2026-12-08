@@ -615,7 +615,7 @@ class AppGraph(
     private suspend fun sessionStartWork(session: LiveSession, lift: Boolean = false) {
         quietly("start", ReportCode.SESSION_START_FAILED) { session.start(startup = !lift) }
         if (seedNameOnOpen) quietly("own name") { seedOwnName(session) }
-        quietly("push") { org.example.app.live.PushWiring.registerAfterSignIn(appContext, session.client) }
+        quietly("push") { org.example.app.live.PushWiring.registerAfterSignIn(appContext, session.client, hpke) }
     }
 
     private suspend fun quietly(what: String, reportCode: String? = null, block: suspend () -> Unit) {
