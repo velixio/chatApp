@@ -148,32 +148,10 @@ struct ChatView: View {
             }
         }
         .chatDropTarget(enabled: dropEnabled, batch: $dropped)
+        // On the Mac the chat's toolbar lives in MacRootView (MacChatToolbar), outside this per-chat view: rebuilding
+        // toolbar items on every chat switch with the inspector open looped AppKit's constraint updates until it crashed.
+        #if os(iOS)
         .toolbar {
-            #if os(macOS)
-            ToolbarItem(placement: .navigation) {
-                ChatHeaderView(name: chat.map { model.chatName($0) } ?? "", colorKey: contact?.id ?? (ChatID.isGroup(chatID) ? chatID : nil), status: headerSubtitle) {
-                    model.chatInspectorOpen = true
-                }
-            }
-            if chat?.isRequest == false {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    if let contactID = chat?.contactID {
-                        Button { model.startCall(contactID: contactID, video: true) } label: { Image(systemName: "video") }
-                            .accessibilityLabel("Video call")
-                            .accessibilityIdentifier("chat.call.video")
-                        Button { model.startCall(contactID: contactID, video: false) } label: { Image(systemName: "phone") }
-                            .accessibilityLabel("Audio call")
-                            .accessibilityIdentifier("chat.call.audio")
-                    }
-                    Button { startSearch() } label: { Image(systemName: "magnifyingglass") }
-                        .accessibilityLabel("Search")
-                        .accessibilityIdentifier("chat.search")
-                    Button { model.chatInspectorOpen.toggle() } label: { Image(systemName: "sidebar.trailing") }
-                        .accessibilityLabel("Info")
-                        .accessibilityIdentifier("chat.menu.info")
-                }
-            }
-            #else
             ToolbarItem(placement: .principal) {
                 ChatHeaderView(name: chat.map { model.chatName($0) } ?? "", colorKey: contact?.id ?? (ChatID.isGroup(chatID) ? chatID : nil), status: headerSubtitle) {
                     open(.info(chatID: chatID))
@@ -199,9 +177,7 @@ struct ChatView: View {
                         .accessibilityIdentifier("chat.menu")
                 }
             }
-            #endif
         }
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbarBackground(.bar, for: .navigationBar)

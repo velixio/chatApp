@@ -83,6 +83,9 @@ struct MacRootView: View {
                     }
             }
             .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+            // The chat toolbar is declared here, not in the per-chat ChatView (rebuilt by .id on selection): its items
+            // keep their identity across chat switches, so an open inspector never re-lays out a torn-down toolbar.
+            .toolbar { MacChatToolbar(model: model, chatID: section == .chats ? selectedChatID : nil) }
             // One inspector for the window, not one per chat: each chat view is rebuilt (.id) on selection, and an open
             // inspector torn down with it sent AppKit into a constraint-update loop that crashed the app.
             .inspector(isPresented: inspectorShown) {
@@ -515,3 +518,48 @@ extension AppModel: MacRingHandling {
     func macRingFinished(callID: String, kind: CallKitEndKind) { liveCalls?.ringFinished(callID: callID, kind: kind) }
 }
 #endif
+
+/// The chat window toolbar (Mac): header, calls, search and the info toggle. One stable set of items, driven by the
+/// selected chat, so switching chats updates their contents instead of rebuilding them.
+private struct MacChatToolbar: ToolbarContent {
+    let model: AppModel
+    let chatID: String?
+
+    private var chat: Chat? { chatID.flatMap { model.chat(id: $0) } }
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            if let chatID {
+                let contact = chat.flatMap { model.contact(id: $0.contactID) }
+                ChatHeaderView(name: chat.map { model.chatName($0) } ?? "",
+                               colorKey: contact?.id ?? (ChatID.isGroup(chatID) ? chatID : nil),
+                               status: subtitle(chatID)) { model.chatInspectorOpen = true }
+            }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            if let chatID, chat?.isRequest == false {
+                if let contactID = chat?.contactID {
+                    Button { model.startCall(contactID: contactID, video: true) } label: { Image(systemName: "video") }
+                        .accessibilityLabel("Video call")
+                        .accessibilityIdentifier("chat.call.video")
+                    Button { model.startCall(contactID: contactID, video: false) } label: { Image(systemName: "phone") }
+                        .accessibilityLabel("Audio call")
+                        .accessibilityIdentifier("chat.call.audio")
+                }
+                Button { model.chatSearchRequest = chatID } label: { Image(systemName: "magnifyingglass") }
+                    .accessibilityLabel("Search")
+                    .accessibilityIdentifier("chat.search")
+                Button { model.chatInspectorOpen.toggle() } label: { Image(systemName: "sidebar.trailing") }
+                    .accessibilityLabel("Info")
+                    .accessibilityIdentifier("chat.menu.info")
+            }
+        }
+    }
+
+    /// Typing, online or last seen; a group shows its member count when nobody is typing.
+    private func subtitle(_ chatID: String) -> String? {
+        if let status = model.headerStatus(chatID: chatID) { return status }
+        guard ChatID.isGroup(chatID), let info = model.groupInfo(chatID: chatID) else { return nil }
+        return String(localized: "\(info.members.count) members")
+    }
+}
