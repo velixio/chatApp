@@ -33,7 +33,7 @@ async function showOccurrences(g) {
     for (const o of res.occurrences) {
       detailBody.appendChild(
         el("article", { className: "occurrence" },
-          el("p", {}, formatTime(o.at, false, true) + " · version " + o.appVersion + " · ",
+          el("p", {}, formatTime(o.at, false, true) + " · version " + o.appVersion + (o.osVersion || o.deviceModel ? " · " + [o.deviceModel, o.osVersion].filter(Boolean).join(", ") : "") + " · ",
             el("a", { href: "account.html?id=" + encodeURIComponent(o.accountID) }, "account"),
             " · ", el("a", { href: o.logsLink }, "logs around this time")),
           el("pre", { className: "logs-table" }, o.msg)),

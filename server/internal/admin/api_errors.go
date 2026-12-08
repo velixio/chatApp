@@ -17,12 +17,18 @@ const (
 	occurrenceLimit  = 50
 )
 
+// ownCat matches the categories that are ours: Apple "app.*", Android tags
+// "Yapp.*" and the older Android tags still in the field. System noise such
+// as com.apple.* and other vendors' tags is left out. Android stores the Log
+// tag as cat. Callers keep the level condition so the partial index on
+// (level, at) stays usable.
+const ownCat = `(cat like 'app.%' or cat like 'Yapp.%' or cat in ('LiveSession', 'AppGraph'))`
+
 // errorWhere picks the lines the errors page shows: every crash line, and
-// error or fault lines from the app's own categories ("app."). System noise
-// such as com.apple.* is left out. $1 is the platform (” for all), $2 the
+// error or fault lines from our own categories (ownCat). $1 is the platform (” for all), $2 the
 // app version (” for all) and $3 the start of the period.
 const errorWhere = `at >= $3
-	and (level = 'crash' or (level in ('error', 'fault') and cat like 'app.%'))
+	and (level = 'crash' or (level in ('error', 'fault') and ` + ownCat + `))
 	and ($1 = '' or platform = $1)
 	and ($2 = '' or app_version = $2)`
 
@@ -56,6 +62,9 @@ type errorOccurrence struct {
 	Version   string    `json:"appVersion"`
 	Cat       string    `json:"cat"`
 	Msg       string    `json:"msg"`
+	// OSVersion and DeviceModel come from the device row; empty when unknown.
+	OSVersion   string `json:"osVersion"`
+	DeviceModel string `json:"deviceModel"`
 	// LogsLink opens the account's log view from five minutes before the line.
 	LogsLink string `json:"logsLink"`
 }
@@ -146,12 +155,13 @@ func (m *Module) errorOccurrences(w http.ResponseWriter, r *http.Request, s Sess
 		return httpx.Err("bad_request", "key is not a group key")
 	}
 	rows, err := m.d.DB.Query(r.Context(),
-		`select id, at, device_id::text, account_id::text, app_version, cat, msg
-		 from device_logs
-		 where level = $1 and platform = $2 and `+sigExpr+` = $3
-		   and ($4 = '' or app_version = $4) and at >= $5
-		   and (level = 'crash' or cat like 'app.%')
-		 order by at desc, id desc limit $6`, parts[0], parts[1], parts[2], version, since, occurrenceLimit)
+		`select l.id, l.at, l.device_id::text, l.account_id::text, l.app_version, l.cat, l.msg,
+		        coalesce(d.os_version, ''), coalesce(d.device_model, '')
+		 from device_logs l left join devices d on d.id = l.device_id
+		 where l.level = $1 and l.platform = $2 and `+strings.ReplaceAll(sigExpr, "msg", "l.msg")+` = $3
+		   and ($4 = '' or l.app_version = $4) and l.at >= $5
+		   and (l.level = 'crash' or `+strings.ReplaceAll(ownCat, "cat", "l.cat")+`)
+		 order by l.at desc, l.id desc limit $6`, parts[0], parts[1], parts[2], version, since, occurrenceLimit)
 	if err != nil {
 		return err
 	}
@@ -159,7 +169,7 @@ func (m *Module) errorOccurrences(w http.ResponseWriter, r *http.Request, s Sess
 	out := []errorOccurrence{}
 	for rows.Next() {
 		var o errorOccurrence
-		if err := rows.Scan(&o.ID, &o.At, &o.DeviceID, &o.AccountID, &o.Version, &o.Cat, &o.Msg); err != nil {
+		if err := rows.Scan(&o.ID, &o.At, &o.DeviceID, &o.AccountID, &o.Version, &o.Cat, &o.Msg, &o.OSVersion, &o.DeviceModel); err != nil {
 			return err
 		}
 		o.LogsLink = "logs.html?id=" + url.QueryEscape(o.AccountID) +

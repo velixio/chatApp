@@ -109,6 +109,68 @@ func TestErrorGroupsAndOccurrences(t *testing.T) {
 	}
 }
 
+func TestErrorsCoverAndroidAndOccurrenceDevice(t *testing.T) {
+	m, d, _ := newAccountEnv(t)
+	ana := testkit.Account(t, d, "ana")
+	now := m.d.Now()
+	ins := func(level, cat, msg, plat string) {
+		mustExec(t, d, `insert into device_logs (device_id, account_id, at, level, cat, msg, platform, app_version, received_at)
+			values ($1,$2,$3,$4,$5,$6,$7,'0.5.0',now())`, ana.DeviceID, ana.AccountID, now.Add(-time.Hour), level, cat, msg, plat)
+	}
+	ins("error", "LiveSession", "android live error", "android")
+	ins("error", "AppGraph", "android graph error", "android")
+	ins("error", "Yapp.socket", "socket error", "android")
+	ins("error", "com.apple.network", "apple noise", "iphone")
+	ins("error", "OkHttp", "vendor noise", "android")
+	ins("crash", "AndroidRuntime", "android crash", "android")
+
+	rec := call(t, m, "GET", "/admin/api/errors", nil)
+	if rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	var o errGroupsOut
+	decodeBody(t, rec, &o)
+	got := map[string]bool{}
+	for _, g := range o.Groups {
+		got[g.Signature] = true
+	}
+	for _, want := range []string{"android live error", "android graph error", "socket error", "android crash"} {
+		if !got[want] {
+			t.Errorf("missing %q: %+v", want, o.Groups)
+		}
+	}
+	for _, no := range []string{"apple noise", "vendor noise"} {
+		if got[no] {
+			t.Errorf("must not be listed: %q", no)
+		}
+	}
+
+	occ := func(key string) []map[string]any {
+		t.Helper()
+		rec := call(t, m, "GET", "/admin/api/errors/occurrences?key="+url.QueryEscape(key), nil)
+		if rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+		var out struct{ Occurrences []map[string]any }
+		decodeBody(t, rec, &out)
+		return out.Occurrences
+	}
+	// Missing values render as empty strings, not null.
+	mustExec(t, d, `update devices set os_version = null, device_model = null where id = $1`, ana.DeviceID)
+	oc := occ("error|android|socket error")
+	if len(oc) != 1 || oc[0]["osVersion"] != "" || oc[0]["deviceModel"] != "" {
+		t.Fatalf("empty: %+v", oc)
+	}
+	mustExec(t, d, `update devices set os_version = 'Android 15', device_model = 'Pixel 9' where id = $1`, ana.DeviceID)
+	oc = occ("crash|android|android crash")
+	if len(oc) != 1 || oc[0]["osVersion"] != "Android 15" || oc[0]["deviceModel"] != "Pixel 9" {
+		t.Fatalf("device: %+v", oc)
+	}
+	if len(occ("error|android|vendor noise")) != 0 || len(occ("error|iphone|apple noise")) != 0 {
+		t.Fatal("noise occurrences listed")
+	}
+}
+
 func TestErrorsNeedSession(t *testing.T) {
 	m, _ := newTestModule(t)
 	for _, p := range []string{"/admin/api/errors", "/admin/api/errors/occurrences?key=a|b|c"} {
