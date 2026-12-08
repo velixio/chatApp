@@ -33,6 +33,12 @@ import Testing
         #expect(s == "socket.connect fail err=NSURLErrorDomain.-1009")
     }
 
+    private struct Coded: LogCodedError { let logCode = "invite_invalid"; let message = "bob@example.com" }
+
+    @Test func codedErrorUsesItsCode() {
+        #expect(AppEventFormat.line(.signin, "verify", .fail, [.err(Coded())]) == "signin.verify fail err=Coded.invite_invalid")
+    }
+
     @Test func idCutToEightCharacters() {
         let s = AppEventFormat.line(.media, "download", .fail, [.id("0123456789abcdef")])
         #expect(s == "media.download fail id=01234567")

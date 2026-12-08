@@ -15,10 +15,17 @@ public enum LogOutcome: String, Sendable {
     case ok, fail, retry
 }
 
+/// An error type whose own fixed code (never message text) is safe to log, such as a server error code.
+public protocol LogCodedError: Error { var logCode: String { get } }
+
 /// The error's type name, or domain and code. Never its message text.
 public struct LogErrorKind: Sendable, Equatable {
     public let text: String
     public init(_ error: Error) {
+        if let coded = error as? LogCodedError {
+            text = "\(Swift.type(of: error)).\(coded.logCode)"
+            return
+        }
         let ns = error as NSError
         let type = String(describing: Swift.type(of: error))
         // Enums and structs: the type name plus the case name (no payload). NSError-style: domain and code.

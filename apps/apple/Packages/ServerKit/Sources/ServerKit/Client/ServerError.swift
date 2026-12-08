@@ -1,6 +1,8 @@
+import AppCore
 import Foundation
 
-public struct ServerError: Error, Equatable, Sendable {
+public struct ServerError: Error, Equatable, Sendable, LogCodedError {
+    public var logCode: String { code }
     public let status: Int
     public let code: String
     public let retryAfter: Int?

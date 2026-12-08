@@ -118,20 +118,26 @@ public final class LiveAccountService: AccountService {
     }
 
     public func startSignUp(displayName: String, username: String, email: String) async throws(AccountError) {
+        let started = Date()
         do throws(ServerError) {
             signupID = try await ready().signupStart(inviteCode: inviteCode, username: username, email: email)
             let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
             pendingDisplayName = name.isEmpty ? nil : name
+            AppEvent.log(.signin, "request_code", .ok, .ms(since: started))
         } catch {
+            AppEvent.log(.signin, "request_code", .fail, .ms(since: started), .code(error.status), .err(error))
             throw Self.map(error)
         }
     }
 
     public func verifyEmail(code: String) async throws(AccountError) {
         guard let signupID else { throw .server }
+        let started = Date()
         do throws(ServerError) {
             try await ready().signupVerify(signupID: signupID, code: code)
+            AppEvent.log(.signin, "verify", .ok, .ms(since: started))
         } catch {
+            AppEvent.log(.signin, "verify", .fail, .ms(since: started), .code(error.status), .err(error))
             throw Self.map(error)
         }
     }
@@ -154,16 +160,20 @@ public final class LiveAccountService: AccountService {
                 let options = try await c.signupPasskeyOptions(signupID: signupID)
                 credential = try await register(options)
             } catch {
+                AppEvent.log(.signin, "register_device", .fail, .code(error.status), .reason("passkey"), .err(error))
                 throw Self.map(error, signup: true)
             }
         }
+        let registerStarted = Date()
         do throws(ServerError) {
             let s = try await c.signupFinish(signupID: signupID, credential: credential, deviceName: deviceName,
                                              platform: Self.wire(platform))
             try store(s)
             self.signupID = nil
             self.inviteCode = nil
+            AppEvent.log(.signin, "register_device", .ok, .ms(since: registerStarted))
         } catch {
+            AppEvent.log(.signin, "register_device", .fail, .ms(since: registerStarted), .code(error.status), .err(error))
             throw Self.map(error, signup: true)
         }
         // The server's signup/start takes no display name yet: set it now that the session exists.
@@ -179,27 +189,48 @@ public final class LiveAccountService: AccountService {
     public func signInWithPasskey() async throws(AccountError) {
         guard supportsPasskeys else { throw .passkeyUnavailable }
         let c = await ready()
-        let (challengeID, options) = try await call { () async throws(ServerError) in try await c.signinPasskeyOptions() }
-        let assertion = try await passkeys.assert(options)
-        let s = try await call { () async throws(ServerError) in
-            try await c.signinPasskeyFinish(challengeID: challengeID, credential: assertion, deviceName: self.deviceName,
-                                            platform: Self.wire(self.platform))
+        let started = Date()
+        do {
+            let (challengeID, options) = try await call { () async throws(ServerError) in try await c.signinPasskeyOptions() }
+            let assertion = try await passkeys.assert(options)
+            let s = try await call { () async throws(ServerError) in
+                try await c.signinPasskeyFinish(challengeID: challengeID, credential: assertion, deviceName: self.deviceName,
+                                                platform: Self.wire(self.platform))
+            }
+            try save(s)
+            AppEvent.log(.signin, "verify", .ok, .ms(since: started), .reason("passkey"))
+        } catch {
+            AppEvent.log(.signin, "verify", .fail, .ms(since: started), .reason("passkey"), .err(error))
+            throw error
         }
-        try save(s)
     }
 
     public func sendRecoveryCode(to email: String) async throws(AccountError) {
         let c = await ready()
-        try await call { () async throws(ServerError) in try await c.signinEmailStart(email: email) }
+        let started = Date()
+        do {
+            try await call { () async throws(ServerError) in try await c.signinEmailStart(email: email) }
+            AppEvent.log(.signin, "request_code", .ok, .ms(since: started))
+        } catch {
+            AppEvent.log(.signin, "request_code", .fail, .ms(since: started), .reason("recovery"), .err(error))
+            throw error
+        }
     }
 
     public func recover(email: String, code: String) async throws(AccountError) {
         let c = await ready()
-        let s = try await call { () async throws(ServerError) in
-            try await c.signinEmailFinish(email: email, code: code, deviceName: self.deviceName,
-                                          platform: Self.wire(self.platform))
+        let started = Date()
+        do {
+            let s = try await call { () async throws(ServerError) in
+                try await c.signinEmailFinish(email: email, code: code, deviceName: self.deviceName,
+                                              platform: Self.wire(self.platform))
+            }
+            try save(s)
+            AppEvent.log(.signin, "verify", .ok, .ms(since: started), .reason("recovery"))
+        } catch {
+            AppEvent.log(.signin, "verify", .fail, .ms(since: started), .reason("recovery"), .err(error))
+            throw error
         }
-        try save(s)
     }
 
     public func addPasskey() async throws(AccountError) {
@@ -356,6 +387,7 @@ public final class LiveAccountService: AccountService {
 
     public func signOutLocally() {
         isSignedIn = false
+        AppEvent.log(.signin, "sign_out", .ok)
         // If the Keychain delete fails the stored session remains; the next launch restores it.
         try? sessions.clear()
     }
