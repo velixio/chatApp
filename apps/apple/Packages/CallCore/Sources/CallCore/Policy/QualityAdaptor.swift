@@ -70,6 +70,13 @@ public struct QualityAdaptor: Sendable {
                 current = target
             }
         }
+        // From audio only the estimate is capped at the audio budget, so it can never show room for video. Start at the
+        // lowest tier the ceiling allows, which raises the cap; the grace period gives the estimate time to climb, and
+        // loss or a still-low estimate afterwards steps down again.
+        if turnedOn, current.tier == nil, let allowed = VideoLadder.allowed(ceiling: ceiling) {
+            current = Level(mode: ceiling, tier: min(.p180, allowed))
+            samplesSinceStepUp = 0
+        }
         goodRun = 0
     }
 

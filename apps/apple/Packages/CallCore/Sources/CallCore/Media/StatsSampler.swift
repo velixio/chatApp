@@ -13,6 +13,7 @@ public actor StatsSampler {
 
     public func sample() async -> MediaStats {
         let raw = await source.rawStats()
+        if let line = CallDiagnostics.videoStatsLine(raw) { CallDiagnostics.log(line) }
         return aggregator.aggregate(raw)
     }
 }

@@ -85,6 +85,11 @@ final class VideoController: @unchecked Sendable {
         if capturer != nil { source.adaptOutputFormat(toWidth: Int32(p.width), height: Int32(p.height), fps: Int32(p.fps)) }
         track.isEnabled = true
         sender.track = track
+        for (i, e) in sender.parameters.encodings.enumerated() {
+            CallDiagnostics.log(CallDiagnostics.encodingLine(
+                active: e.isActive, maxBitrateBps: e.maxBitrateBps?.intValue, maxFramerate: e.maxFramerate?.intValue,
+                scaleResolutionDownBy: e.scaleResolutionDownBy?.doubleValue, index: i))
+        }
         guard capturer != nil else { return }
         await startCapture(tier: tier, fps: p.fps, position: lock.withLock { position })
     }

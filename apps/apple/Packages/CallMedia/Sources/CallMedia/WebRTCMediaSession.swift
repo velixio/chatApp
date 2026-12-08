@@ -421,10 +421,25 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         try await withCheckedThrowingContinuation { (k: CheckedContinuation<Void, Error>) in
             pc.setLocalDescription(d) { error in if let error { k.resume(throwing: error) } else { k.resume() } }
         }
+        logNegotiated(pc, "setLocalDescription \(d.type.diagnosticName)", sdp: d.sdp)
     }
     private static func setRemote(_ pc: RTCPeerConnection, _ d: RTCSessionDescription) async throws {
         try await withCheckedThrowingContinuation { (k: CheckedContinuation<Void, Error>) in
             pc.setRemoteDescription(d) { error in if let error { k.resume(throwing: error) } else { k.resume() } }
+        }
+        logNegotiated(pc, "setRemoteDescription \(d.type.diagnosticName)", sdp: d.sdp)
+    }
+
+    /// Diagnostics only: the m-line summary of the applied description and every transceiver's directions.
+    private static func logNegotiated(_ pc: RTCPeerConnection, _ label: String, sdp: String) {
+        if sdp.isEmpty { return }   // rollback
+        CallDiagnostics.log(CallDiagnostics.sdpSummary(label, sdp: sdp))
+        for t in pc.transceivers {
+            var current = RTCRtpTransceiverDirection.inactive
+            let hasCurrent = t.currentDirection(&current)
+            CallDiagnostics.log(CallDiagnostics.transceiverLine(
+                mediaType: t.mediaType.diagnosticName, mid: t.mid.isEmpty ? nil : t.mid,
+                direction: t.direction.diagnosticName, currentDirection: hasCurrent ? current.diagnosticName : nil))
         }
     }
 
@@ -448,6 +463,44 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         func peerConnection(_ pc: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {
             owner?.continuation.yield(.localCandidate(
                 IceCandidate(sdp: candidate.sdp, sdpMid: candidate.sdpMid, sdpMLineIndex: candidate.sdpMLineIndex)))
+        }
+    }
+}
+
+
+private extension RTCSdpType {
+    var diagnosticName: String {
+        switch self {
+        case .offer: "offer"
+        case .prAnswer: "pranswer"
+        case .answer: "answer"
+        case .rollback: "rollback"
+        @unknown default: "unknown"
+        }
+    }
+}
+
+private extension RTCRtpMediaType {
+    var diagnosticName: String {
+        switch self {
+        case .audio: "audio"
+        case .video: "video"
+        case .data: "data"
+        case .unsupported: "unsupported"
+        @unknown default: "unknown"
+        }
+    }
+}
+
+extension RTCRtpTransceiverDirection {
+    var diagnosticName: String {
+        switch self {
+        case .sendRecv: "sendrecv"
+        case .sendOnly: "sendonly"
+        case .recvOnly: "recvonly"
+        case .inactive: "inactive"
+        case .stopped: "stopped"
+        @unknown default: "unknown"
         }
     }
 }

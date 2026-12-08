@@ -88,6 +88,14 @@ private func peerOffer(_ f: String, sdpFP: String? = nil) -> CallSignalPayload {
         #expect(fx.contains { if case .publish(let s) = $0 { s?.banner == .audioOnly && s?.effectiveMode == .dataSaver } else { false } })
     }
 
+    @Test func videoOnDuringAudioCallStartsVideoUnderAudioCap() {
+        var (m, _) = callerActive()
+        _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 75_000, bweCeiling: 75_000)))
+        let fx = m.handle(.setVideo(true))
+        #expect(fx.contains(.setVideo(.p180, ceiling: .high)))
+        #expect(m.state?.isVideoOn == true)
+    }
+
     @Test func modeChangeRenegotiates() {
         var (m, _) = callerActive()
         // high -> balanced: same ptime, FEC and DTX, so only the bitrate steps.
