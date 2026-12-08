@@ -20,13 +20,14 @@ import (
 const (
 	maxLogBody    = 2 << 20 // after decompression
 	maxLogLines   = 2000
-	maxLogMsg     = 2000 // characters; longer messages are cut
+	maxLogMsg     = 2000  // characters; longer messages are cut
+	maxCrashMsg   = 32000 // characters, for level "crash" (signature, details, stack)
 	maxLogCat     = 200
 	maxLogsHour   = 120
 	logTimeLayout = time.RFC3339Nano
 )
 
-var logLevels = map[string]bool{"debug": true, "info": true, "notice": true, "error": true, "fault": true}
+var logLevels = map[string]bool{"debug": true, "info": true, "notice": true, "error": true, "fault": true, "crash": true}
 
 type logsBody struct {
 	Platform   string            `json:"platform"`
@@ -155,8 +156,12 @@ func parseLogLine(raw json.RawMessage, now time.Time) (logLine, error) {
 		return logLine{}, bad("a line contains a NUL character")
 	}
 	msg := *s.Msg
-	if utf8.RuneCountInString(msg) > maxLogMsg {
-		msg = string([]rune(msg)[:maxLogMsg])
+	limit := maxLogMsg
+	if *s.Level == "crash" {
+		limit = maxCrashMsg
+	}
+	if utf8.RuneCountInString(msg) > limit {
+		msg = string([]rune(msg)[:limit])
 	}
 	return logLine{at: at, level: *s.Level, cat: *s.Cat, msg: msg}, nil
 }

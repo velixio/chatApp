@@ -410,3 +410,6 @@ dialog .key code { font-size: 0.95em; letter-spacing: 0.04em; user-select: all; 
 .logs-table td { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.8125rem; vertical-align: top; }
 .logs-table td:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
 .logs-table td:not(:last-child) { white-space: nowrap; }
+.occurrence { margin-block: 1rem; }
+.occurrence pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.8125rem; padding: 0.75rem; border: 1px solid var(--border, currentColor); border-radius: 0.5rem; max-height: 24rem; overflow: auto; }
+.link-button { background: none; border: 0; padding: 0; font: inherit; color: var(--link, LinkText); text-align: start; text-decoration: underline; cursor: pointer; }

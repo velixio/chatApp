@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Errors - Server admin</title>
+<link rel="icon" href="static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="static/admin.css">
+</head>
+<body data-page="errors" data-title="Errors">
+<a class="skip-link" href="#main">Skip to content</a>
+<main id="main">
+<div id="notice"></div>
+<form id="filter-form" class="toolbar">
+<div class="field">
+<label for="platform">Platform</label>
+<select id="platform" name="platform">
+<option value="">All</option>
+<option value="iphone">iPhone</option>
+<option value="mac">Mac</option>
+<option value="android">Android</option>
+</select>
+</div>
+<div class="field">
+<label for="version">Version</label>
+<select id="version" name="version"><option value="">All versions</option></select>
+</div>
+<div class="field">
+<label for="days">Period</label>
+<select id="days" name="days">
+<option value="1">Last day</option>
+<option value="7" selected>Last 7 days</option>
+<option value="30">Last 30 days</option>
+<option value="90">Last 90 days</option>
+</select>
+</div>
+</form>
+<div id="error-list" aria-busy="true"><div class="state" role="status"><span class="spinner" aria-hidden="true"></span><p>Loading…</p></div></div>
+<p class="list-foot"><span id="count" class="muted"></span></p>
+<section id="detail" hidden aria-live="polite">
+<h2 id="detail-title">Latest occurrences</h2>
+<div id="detail-body"></div>
+</section>
+</main>
+<noscript>This page needs JavaScript.</noscript>
+<script type="module" src="static/common.js"></script>
+<script type="module" src="static/errors.js"></script>
+</body>
+</html>
