@@ -4,7 +4,6 @@ private func seg(_ s: String) -> String {
     s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? s
 }
 private struct Count: Decodable { let count: Int }
-private struct Seq: Decodable { let seq: Int64 }
 private struct EpochReply: Decodable { let epoch: UInt64 }
 private struct InboxPage: Decodable { let items: [InboxItem]; let more: Bool }
 
@@ -62,6 +61,14 @@ extension ServerClient {
     /// most 366 days ahead.
     public func postMessage(conversationID: String, epoch: UInt64, ciphertext: Data, escrow: Data?,
                             clientMsgID: String, expiresAt: Date? = nil) async throws(ServerError) -> Int64 {
+        try await postMessageResult(conversationID: conversationID, epoch: epoch, ciphertext: ciphertext, escrow: escrow,
+                                    clientMsgID: clientMsgID, expiresAt: expiresAt).seq
+    }
+
+    /// Like `postMessage`, and also returns `missingDevices` (empty when the server does not say).
+    public func postMessageResult(conversationID: String, epoch: UInt64, ciphertext: Data, escrow: Data?,
+                                  clientMsgID: String, expiresAt: Date? = nil) async throws(ServerError) -> PostedMessage {
+        struct Reply: Decodable { let seq: Int64; let missingDevices: [String]? }
         struct Body: Encodable {
             let epoch: UInt64
             let ciphertext: Base64URLData
@@ -71,8 +78,8 @@ extension ServerClient {
         }
         let body = Body(epoch: epoch, ciphertext: Base64URLData(ciphertext), escrow: escrow.map { Base64URLData($0) },
                         clientMsgID: clientMsgID, expiresAt: expiresAt)
-        let r: Seq = try await request("POST", "/v1/conversations/\(seg(conversationID))/messages", body: body, auth: .session)
-        return r.seq
+        let r: Reply = try await request("POST", "/v1/conversations/\(seg(conversationID))/messages", body: body, auth: .session)
+        return PostedMessage(seq: r.seq, missingDevices: r.missingDevices ?? [])
     }
 
     public func inbox(after: Int64?, limit: Int = 100) async throws(ServerError) -> (items: [InboxItem], more: Bool) {

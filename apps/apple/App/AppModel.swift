@@ -1086,6 +1086,8 @@ final class AppModel {
         await syncInbox()
         await messaging?.store.reconcileGroups()
         await messaging?.reconciler.connected()
+        // Not awaited: each conversation may wait up to 3 s before it commits.
+        Task { [weak self] in await self?.messaging?.contactDevices.reconcileAllIfDue() }
     }
 
     /// A `device.revoked` event (unsigned). For another device it only runs reconcile; one naming this device is
@@ -1169,6 +1171,8 @@ final class AppModel {
         checkingCallStart = true
         Task {
             defer { checkingCallStart = false }
+            // The ring is sealed with the conversation's keys: every active device of the contact must be in it.
+            await self.messaging?.contactDevices.beforeCall(with: contactID)
             await CallStartCheck.startIfAllowed(
                 signaling,
                 start: { [weak self] in self?.calls.start(with: contact, video: video) },

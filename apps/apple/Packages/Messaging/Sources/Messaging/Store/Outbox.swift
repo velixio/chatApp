@@ -46,6 +46,9 @@ public actor Outbox: ControlSender {
     /// reads it too, so one switch governs sending and showing.
     public nonisolated let readReceiptsEnabled: @Sendable () -> Bool
     private var flushing = false
+    /// Told the conversation (server ID) and the devices a send reply named as missing; the app wires it to
+    /// `ContactDeviceReconciler.sendReportedMissing`. It must not block: the send has already succeeded.
+    private let onMissingDevices: @Sendable (String, [String]) -> Void
     /// True for the error of a suspended account (`ServerError.suspended`).
     static func isSuspended(_ error: Error) -> Bool { (error as? ServerError)?.code == ServerError.suspended.code }
 
@@ -53,8 +56,10 @@ public actor Outbox: ControlSender {
     ///   cannot forget it. A read receipt found in the queue while it is off is dropped, not held.
     public init(
         deps: MessagingDeps, conversations: ConversationManaging, keys: EscrowKeyProvider? = nil,
-        readReceiptsEnabled: @escaping @Sendable () -> Bool
+        readReceiptsEnabled: @escaping @Sendable () -> Bool,
+        onMissingDevices: @escaping @Sendable (String, [String]) -> Void = { _, _ in }
     ) {
+        self.onMissingDevices = onMissingDevices
         self.deps = deps
         self.conversations = conversations
         self.keys = keys ?? EscrowKeyProvider(server: deps.server)
@@ -365,9 +370,11 @@ public actor Outbox: ControlSender {
             }
 
             do {
-                let seq = try await deps.server.postMessage(
+                let posted = try await deps.server.postMessageResult(
                     conversationID: conversation.serverID, epoch: epoch, ciphertext: ciphertext, escrow: escrowCopy,
                     clientMsgID: envelope.id, expiresAt: Self.wireExpiry(of: envelope, now: deps.now()))
+                let seq = posted.seq
+                if !posted.missingDevices.isEmpty { onMissingDevices(conversation.serverID, posted.missingDevices) }
                 // For the server's "delivered" item. A control message has no row, so nothing is stored for it.
                 try? deps.repo.setSentSeq(messageID: envelope.id, conversationID: conversation.serverID, seq: seq)
                 return

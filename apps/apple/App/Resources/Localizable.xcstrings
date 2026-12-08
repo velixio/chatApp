@@ -444,6 +444,17 @@
         }
       }
     },
+    "Answered on another device" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answered on another device"
+          }
+        }
+      }
+    },
     "Add to contacts" : {
       "extractionState" : "manual",
       "localizations" : {

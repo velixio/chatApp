@@ -14,14 +14,21 @@ public struct InboxItem: Codable, Sendable, Equatable {
     public var sentAt: Date
     /// On a `members` item: the group's member list version after the change (the payload is empty).
     public var membersVersion: Int64?
+    /// On a `devices.changed` item: the account that got a new device, and the conversations shared with it (the
+    /// payload is empty; `conversationID` is the first of them).
+    public var accountID: String?
+    public var conversations: [String]?
 
     enum CodingKeys: String, CodingKey {
         case cursor, kind, conversationID, seq, epoch, senderAccountID, senderDeviceID, payload, sentAt, membersVersion
+        case accountID, conversations
     }
 
     public init(cursor: Int64, kind: String, conversationID: String, seq: Int64?, epoch: Int64,
-                senderAccountID: String, senderDeviceID: String, payload: Data, sentAt: Date, membersVersion: Int64? = nil) {
+                senderAccountID: String, senderDeviceID: String, payload: Data, sentAt: Date, membersVersion: Int64? = nil,
+                accountID: String? = nil, conversations: [String]? = nil) {
         self.membersVersion = membersVersion
+        self.accountID = accountID; self.conversations = conversations
         self.cursor = cursor; self.kind = kind; self.conversationID = conversationID; self.seq = seq
         self.epoch = epoch; self.senderAccountID = senderAccountID; self.senderDeviceID = senderDeviceID
         self.payload = payload; self.sentAt = sentAt
@@ -39,6 +46,8 @@ public struct InboxItem: Codable, Sendable, Equatable {
         payload = try c.decode(Base64URLData.self, forKey: .payload).data
         sentAt = try c.decode(Date.self, forKey: .sentAt)
         membersVersion = try c.decodeIfPresent(Int64.self, forKey: .membersVersion)
+        accountID = try c.decodeIfPresent(String.self, forKey: .accountID)
+        conversations = try c.decodeIfPresent([String].self, forKey: .conversations)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -53,6 +62,8 @@ public struct InboxItem: Codable, Sendable, Equatable {
         try c.encode(Base64URLData(payload), forKey: .payload)
         try c.encode(sentAt, forKey: .sentAt)
         try c.encodeIfPresent(membersVersion, forKey: .membersVersion)
+        try c.encodeIfPresent(accountID, forKey: .accountID)
+        try c.encodeIfPresent(conversations, forKey: .conversations)
     }
 }
 
@@ -76,14 +87,22 @@ public struct NewConversation: Decodable, Equatable, Sendable {
     /// A group's member list (at most 100) and its version; empty and `nil` for a one-to-one conversation.
     public let members: [GroupMemberInfo]
     public let membersVersion: Int64?
+    /// Active devices of member accounts that are not in the conversation, and devices in it that are stale, revoked
+    /// or deleted. Empty when the server does not say (an older server).
+    public let missingDevices: [String]
+    public let staleDevices: [String]
 
     public init(conversationID: String, mode: String, epoch: UInt64, kind: String = "direct",
-                members: [GroupMemberInfo] = [], membersVersion: Int64? = nil) {
+                members: [GroupMemberInfo] = [], membersVersion: Int64? = nil,
+                missingDevices: [String] = [], staleDevices: [String] = []) {
         self.conversationID = conversationID; self.mode = mode; self.epoch = epoch
         self.kind = kind; self.members = members; self.membersVersion = membersVersion
+        self.missingDevices = missingDevices; self.staleDevices = staleDevices
     }
 
-    enum CodingKeys: String, CodingKey { case conversationID, mode, epoch, kind, members, membersVersion }
+    enum CodingKeys: String, CodingKey {
+        case conversationID, mode, epoch, kind, members, membersVersion, missingDevices, staleDevices
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -93,8 +112,18 @@ public struct NewConversation: Decodable, Equatable, Sendable {
         kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "direct"
         members = try c.decodeIfPresent([GroupMemberInfo].self, forKey: .members) ?? []
         membersVersion = try c.decodeIfPresent(Int64.self, forKey: .membersVersion)
+        missingDevices = try c.decodeIfPresent([String].self, forKey: .missingDevices) ?? []
+        staleDevices = try c.decodeIfPresent([String].self, forKey: .staleDevices) ?? []
         guard members.count <= 100 else {
             throw DecodingError.dataCorruptedError(forKey: .members, in: c, debugDescription: "more than 100 members")
         }
     }
+}
+
+/// The reply to a message post: the sequence number, and the devices the server could not deliver to because
+/// they are not in the conversation yet (the sender adds them).
+public struct PostedMessage: Equatable, Sendable {
+    public let seq: Int64
+    public let missingDevices: [String]
+    public init(seq: Int64, missingDevices: [String] = []) { self.seq = seq; self.missingDevices = missingDevices }
 }
