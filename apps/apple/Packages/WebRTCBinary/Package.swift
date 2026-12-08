@@ -12,7 +12,7 @@ let local = Context.environment["WEBRTC_LOCAL_XCFRAMEWORK"]
 let webrtc: Target = local.map { .binaryTarget(name: "WebRTC", path: $0) }
     ?? .binaryTarget(
         name: "WebRTC",
-        url: "https://github.com/drag0n-flyer/myApp/releases/download/webrtc-m156.1/WebRTC.xcframework.zip",
+        url: "https://github.com/velixio/chatApp/releases/download/webrtc-m156.1/WebRTC.xcframework.zip",
         checksum: "2d77a8c23295af6fb63af4c2fec36d50ad1d9d33e3bc9bf250f5ad29bb3be488")
 
 let package = Package(

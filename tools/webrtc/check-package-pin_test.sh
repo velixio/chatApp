@@ -46,7 +46,7 @@ mkdir -p "$work/release"
 printf 'not really a zip\n' >"$work/release/WebRTC.xcframework.zip"
 cp "$here/VERSION" "$work/release/VERSION"
 real_sum=$(sha256 "$work/release/WebRTC.xcframework.zip")
-url=https://github.com/drag0n-flyer/myApp/releases/download/webrtc-m156.1/WebRTC.xcframework.zip
+url=https://github.com/velixio/chatApp/releases/download/webrtc-m156.1/WebRTC.xcframework.zip
 
 package() { # package <file> <checksum>
   cat >"$1" <<EOF

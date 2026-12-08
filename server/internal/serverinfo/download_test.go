@@ -7,7 +7,7 @@ import (
 	"github.com/drag0n-flyer/myApp/server/internal/core"
 )
 
-const defaultReleases = "https://github.com/drag0n-flyer/myApp/releases"
+const defaultReleases = "https://github.com/velixio/chatApp/releases"
 
 func TestDownloadPage(t *testing.T) {
 	c := serve(t)
