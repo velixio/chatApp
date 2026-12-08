@@ -131,9 +131,8 @@ struct MacRootView: View {
             searchFocused = true
         }
         .onChange(of: model.chatInfoRequests) { _, _ in
-            guard let id = selectedChatID else { return }
-            if case .info? = detailPath.last { return }
-            detailPath.append(.info(chatID: id))
+            guard selectedChatID != nil else { return }
+            model.chatInspectorOpen = true
         }
         .onChange(of: model.closeChatRequests) { _, _ in
             selectedChatID = nil
