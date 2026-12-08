@@ -1,6 +1,11 @@
 package org.example.app.push
 
 import android.content.Context
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.messaging.FirebaseMessaging
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 
@@ -14,6 +19,11 @@ object FirebaseInit {
     }
 
     fun buildConfigOptions() = Options(BuildConfig.FCM_PROJECT_ID, BuildConfig.FCM_APP_ID, BuildConfig.FCM_API_KEY, BuildConfig.FCM_SENDER_ID)
+
+    /** Reads an existing token as well as one generated for this installation. */
+    suspend fun currentToken(): String = withContext(Dispatchers.IO) {
+        Tasks.await(FirebaseMessaging.getInstance().token, 15, TimeUnit.SECONDS)
+    }
 
     /** Returns true when Firebase is running. Safe to call more than once. */
     fun init(context: Context, options: Options = buildConfigOptions()): Boolean {

@@ -37,6 +37,9 @@ services:
       PUSHGW_APNS_KEY_ID: ${PUSHGW_APNS_KEY_ID:-}
       PUSHGW_APNS_TEAM_ID: ${PUSHGW_APNS_TEAM_ID:-}
       PUSHGW_BUNDLE_IDS: ${PUSHGW_BUNDLE_IDS:-}
+      PUSHGW_FCM_PROJECT_ID: ${PUSHGW_FCM_PROJECT_ID:-}
+      PUSHGW_FCM_KEY_FILE: ${PUSHGW_FCM_KEY_FILE:-}
+      PUSHGW_ANDROID_APP_IDS: ${PUSHGW_ANDROID_APP_IDS:-}
       PUSHGW_TRUST_PROXY: "true" # Caddy sets X-Forwarded-For
     volumes:
       - /etc/pushgw/keys:/keys:ro

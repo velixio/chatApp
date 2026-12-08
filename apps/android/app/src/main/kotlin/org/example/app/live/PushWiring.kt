@@ -6,6 +6,7 @@ import java.util.Base64
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.example.app.AppGraph
+import org.example.app.contracts.Hpke
 import org.example.app.contracts.NotificationOutcome
 import org.example.app.core.chats.ChatStore
 import org.example.app.messaging.LiveChatStore
@@ -124,25 +125,28 @@ object PushWiring {
         }
     }
 
-    /**
-     * After sign-in: starts UnifiedPush when that is the transport (its receiver then reports the endpoint). FCM reports
-     * its token through `AppFirebaseService.onNewToken` once Firebase is configured.
-     */
-    suspend fun registerAfterSignIn(context: Context, client: ServerClient) {
+    /** A token can exist before a session opens, so register it again with this session's client. */
+    suspend fun registerAfterSignIn(context: Context, client: ServerClient, hpke: Hpke) {
         val up = UnifiedPushSetup(context)
         val transport = PushTransport.choose(
             playServices = PlayServices.available(context), distributorCount = up.distributors().size,
             distributorChosen = up.distributorChosen(), fcmConfigured = FirebaseInit.init(context),
         )
-        if (transport == PushTransport.UnifiedPush) {
-            ServerInfoApi(client).serverInfo().push.vapidKey?.let { up.register(it) }
+        when (transport) {
+            PushTransport.Fcm -> registrar(client, hpke).register(transport, PushRegistration.Fcm(FirebaseInit.currentToken()))
+            PushTransport.UnifiedPush -> ServerInfoApi(client).serverInfo().push.vapidKey?.let { up.register(it) }
+            PushTransport.None -> Unit
         }
     }
 
     private suspend fun registrar(graph: AppGraph): PushRegistrar? {
         val client = graph.openSession()?.client ?: return null
+        return registrar(client, graph.hpke)
+    }
+
+    private fun registrar(client: ServerClient, hpke: Hpke): PushRegistrar {
         val key = BuildConfig.PUSH_GATEWAY_KEY.takeIf { it.isNotEmpty() }?.let { Base64.getUrlDecoder().decode(it) } ?: ByteArray(0)
-        return PushRegistrar(ServerPushApi(client), graph.hpke, key, BuildConfig.PUSH_GATEWAY_URL, BuildConfig.APP_ID)
+        return PushRegistrar(ServerPushApi(client), hpke, key, BuildConfig.PUSH_GATEWAY_URL, BuildConfig.APP_ID)
     }
 
     /** `PushApi` over `/v1/server` and `/v1/push/tokens`; binary fields are base64url without padding. */
