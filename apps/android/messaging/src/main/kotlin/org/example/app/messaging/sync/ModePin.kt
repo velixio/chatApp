@@ -35,10 +35,9 @@ object ModePin {
     }
 
     /** Pins [mode] on [conversation]. Returns false on a mismatch (logged with the ID only, line added once). */
-    fun pin(repo: Repository, conversation: ConversationRecord, mode: String, now: Long, log: (String) -> Unit): Boolean {
+    fun pin(repo: Repository, conversation: ConversationRecord, mode: String, now: Long): Boolean {
         if (repo.pinInnerMode(conversation.serverId, mode)) return true
         AppLog.retry(LogOp.SyncParked, LogField.reason(LogKind.ModeMismatch))
-        log("mode_mismatch conversation=${conversation.serverId}")
         addPausedLine(repo, conversation, now)
         return false
     }

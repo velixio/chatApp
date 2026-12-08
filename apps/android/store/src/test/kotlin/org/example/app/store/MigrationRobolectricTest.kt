@@ -23,10 +23,23 @@ class MigrationRobolectricTest : MigrationContract() {
 
     override fun openCurrent(): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(*AppDatabase.MIGRATIONS)
+            .addMigrations(*AppDatabase.loggedMigrations())
             .addCallback(AppDatabase.callback(allowNoFts = true))
             .allowMainThreadQueries()
             .build()
+
+    @org.junit.Test fun theLoggedMigrationsRunAndLogEachStep() {
+        val lines = mutableListOf<String>()
+        val old = org.example.app.core.log.AppLog.sink
+        org.example.app.core.log.AppLog.sink = org.example.app.core.log.LogSink { _, tag, line -> lines += "$tag $line" }
+        try {
+            populatedVersion1OpensAtCurrentVersionWithEveryRowIntact()
+        } finally {
+            org.example.app.core.log.AppLog.sink = old
+        }
+        org.junit.Assert.assertTrue(lines.toString(), lines.any { it.startsWith("Yapp.db db.migration ok from=1 to=2 ms=") })
+        org.junit.Assert.assertTrue(lines.toString(), lines.any { it.startsWith("Yapp.db db.migration ok from=7 to=8 ms=") })
+    }
 
     override fun deleteFile() { context.deleteDatabase(name) }
 }

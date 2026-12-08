@@ -51,7 +51,7 @@ class Uploader(private val api: DeliveryApi, private val tempDir: File) {
                 val ref = ProgressInputStream(FileInputStream(temp), temp.length(), onProgress).use { api.uploadAttachment(it, temp.length()) }
                 // The server chose the id; it becomes a file name, so it is held to the rule a received id is.
                 AttachmentIds.check(ref.id)
-                AppLog.ok(LogOp.MediaUpload, LogField.id(ref.id), LogField.bytes(temp.length()), LogField.ms(System.currentTimeMillis() - startedAt))
+                AppLog.ok(LogOp.MediaUpload, LogField.attachmentId(ref.id), LogField.bytes(temp.length()), LogField.ms(System.currentTimeMillis() - startedAt))
                 Uploaded(Att(id = ref.id, key = blob.key, dg = blob.digest, sz = blob.size, csz = blob.cipherSize), temp)
             }
         } catch (e: Throwable) {

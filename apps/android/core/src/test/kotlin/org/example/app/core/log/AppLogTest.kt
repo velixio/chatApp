@@ -39,9 +39,11 @@ class AppLogTest {
 
     @Test
     fun idIsCutToEightCharactersAndCleaned() {
-        assertEquals("01234567", LogField.id("0123456789abcdef").value)
-        assertEquals("ab-cd", LogField.id("ab-cd").value)
-        assertFalse(LogField.id("a b=c\nd").value.any { it == ' ' || it == '=' || it == '\n' })
+        assertEquals("01234567", LogField.messageId("0123456789abcdef").value)
+        assertEquals("msg", LogField.messageId("x").key)
+        assertEquals("att", LogField.attachmentId("x").key)
+        assertEquals("ab-cd", LogField.attachmentId("ab-cd").value)
+        assertFalse(LogField.messageId("a b=c\nd").value.any { it == ' ' || it == '=' || it == '\n' })
     }
 
     @Test
@@ -53,10 +55,10 @@ class AppLogTest {
     @Test
     fun noFreeFormFieldCanBeBuilt() {
         // The constructor is private and every factory takes a number, boolean, enum, Throwable or an ID that is cut to
-        // 8 characters: the only factory that accepts a String is id.
+        // 8 characters: the only factories that accept a String are the two ID ones.
         val factories = LogField.Companion::class.java.declaredMethods.filter { it.returnType == LogField::class.java }
         val stringTaking = factories.filter { m -> m.parameterTypes.any { it == String::class.java } }.map { it.name }
-        assertEquals(listOf("id"), stringTaking)
+        assertEquals(listOf("attachmentId", "messageId"), stringTaking.sorted())
         assertTrue(LogField::class.java.declaredConstructors.filter { !it.isSynthetic }.all { !java.lang.reflect.Modifier.isPublic(it.modifiers) })
     }
 

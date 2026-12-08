@@ -62,6 +62,10 @@ class InboxProcessor(
     /** Results the engine accepted whose rows are not written yet, by cursor (guarded by [drainSection]). */
     private val accepted = HashMap<Long, Incoming>()
 
+    /** Counts for the drain's one summary log line (guarded by [drainSection]). */
+    private var batchStored = 0
+    private var batchDuplicates = 0
+
     /** Receives every applied result after its transaction (D5 receipts, D7 call signals and notices). */
     var onApplied: (suspend (AppliedResult) -> Unit)? = null
 
@@ -232,6 +236,7 @@ class InboxProcessor(
     /** Processes the raw rows in cursor order. Stops at the first row that fails for a temporary reason. */
     suspend fun drain(): List<AppliedResult> {
         val results = mutableListOf<AppliedResult>()
+        val drainStartedAt = System.currentTimeMillis()
         onDrainStart?.invoke()
         drainSection.withLock {
             scan@ while (true) {
@@ -244,6 +249,12 @@ class InboxProcessor(
                     }
                 }
             }
+            // One summary line for the whole drain: successes are never logged per message (failures are).
+            if (batchStored > 0 || batchDuplicates > 0) {
+                AppLog.ok(LogOp.ReceiveBatch, LogField.n(batchStored), LogField.dup(batchDuplicates), LogField.ms(System.currentTimeMillis() - drainStartedAt))
+            }
+            batchStored = 0
+            batchDuplicates = 0
         }
         // Network calls (receipts, the device names) go after the lock and the mutexes are released.
         try {
@@ -262,7 +273,7 @@ class InboxProcessor(
         try {
             val hash = PayloadHash.of(raw.payload)
             if (repo.isProcessed(hash)) {
-                AppLog.ok(LogOp.ReceiveDuplicate, LogField.kind(kindOf(raw)))
+                batchDuplicates += 1
                 accepted.remove(raw.cursor)
                 repo.deleteRaw(raw.cursor)
                 return Step.Done(null)
@@ -339,7 +350,7 @@ class InboxProcessor(
     private suspend fun processLocked(raw: RawInboxRecord, hash: ByteArray, serverMode: String?, group: ConversationManager.GroupJoin? = null): AppliedResult? {
         // Another path (the notification processor) may have handled this payload since the check above.
         if (repo.isProcessed(hash)) {
-            AppLog.ok(LogOp.ReceiveDuplicate, LogField.kind(kindOf(raw)))
+            batchDuplicates += 1
             accepted.remove(raw.cursor)
             repo.deleteRaw(raw.cursor)
             return null
@@ -364,7 +375,6 @@ class InboxProcessor(
             }
             return null
         }
-        if (accepted[raw.cursor] == null) AppLog.ok(LogOp.ReceiveDecrypt, LogField.kind(kindOf(raw)))
         accepted[raw.cursor] = incoming
         if (raw.cursor !in listChecked) handler.unlistedGroupConversation(incoming, repo)?.let { throw ListNeeded(it) }
 
@@ -423,7 +433,7 @@ class InboxProcessor(
             }
             if (incoming is Incoming.Commit) AppLog.ok(LogOp.CryptoCommit)
         }
-        if (result != null) AppLog.ok(LogOp.ReceiveStored, LogField.kind(kindOf(raw)))
+        if (result != null) batchStored += 1
         accepted.remove(raw.cursor)
         confirm(incoming)
         return result

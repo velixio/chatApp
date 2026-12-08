@@ -18,7 +18,7 @@ class GroupSyncFixture(val w: GroupWorld) {
     private val syncs = HashMap<String, GroupSync>()
 
     fun of(d: TestDevice): GroupSync = syncs.getOrPut(d.me.identity) {
-        GroupSync(d.me, d.mls, d.api, d.repo, d.lock, d.clock, d.manager, d.outbox, syncOnce = { d.processor.sync() }, log = { d.logs += it })
+        GroupSync(d.me, d.mls, d.api, d.repo, d.lock, d.clock, d.manager, d.outbox, syncOnce = { d.processor.sync() })
             .also { s -> d.processor.onMembers = { s.note(it) } }
     }
 

@@ -337,7 +337,7 @@ class IncomingHandler(
             }
             is ContentEnvelope.CallSig -> AppliedResult.CallSignal(envelope.p, sender)
             is ContentEnvelope.Mode -> {
-                ModePin.pin(repo, conversation, envelope.m, clock.now(), log)
+                ModePin.pin(repo, conversation, envelope.m, clock.now())
                 AppliedResult.Ignored
             }
         }

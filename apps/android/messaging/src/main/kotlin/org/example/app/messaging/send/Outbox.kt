@@ -98,7 +98,6 @@ class Outbox(
     private val onEscrowRejected: () -> Unit = {},
     /** Called with the conversation's server ID after a send whose answer lists `missingDevices`. Must not block. */
     private val onMissingDevices: (String) -> Unit = {},
-    private val log: (String) -> Unit = {},
 ) : ControlSender {
     private val flushing = Mutex()
 
@@ -144,7 +143,7 @@ class Outbox(
         )
         queuedAtSync[limited.id] = syncOk()
         repo.enqueueSend(message, OutboxRecord(limited.id, chatId, data, 0, now))
-        AppLog.ok(LogOp.SendQueued, LogField.id(limited.id))
+        AppLog.ok(LogOp.SendQueued, LogField.messageId(limited.id))
     }
 
     /**
@@ -243,11 +242,11 @@ class Outbox(
         return when (attempt(envelope, item.chatId, item.messageId, stored)) {
             Outcome.Sent -> true.also {
                 repo.completeSend(item.messageId, "sent")
-                AppLog.ok(LogOp.SendSent, LogField.id(item.messageId), LogField.ms(clock.now() - queuedAt))
+                AppLog.ok(LogOp.SendSent, LogField.messageId(item.messageId), LogField.ms(clock.now() - queuedAt))
             }
             Outcome.Failed -> true.also {
                 repo.completeSend(item.messageId, "failed")
-                AppLog.fail(LogOp.SendFailed, LogField.id(item.messageId), LogField.attempt(item.attempts + 1))
+                AppLog.fail(LogOp.SendFailed, LogField.messageId(item.messageId), LogField.attempt(item.attempts + 1))
             }
             Outcome.Waiting -> { // a suspended answer
                 suspendedAtSync = syncOk()
@@ -263,7 +262,7 @@ class Outbox(
                     suspendedAtSync = synced
                 } else if (clock.now() - queuedAt > MAX_AGE_MS && synced > maxOf(queuedAtSync[item.messageId] ?: 0L, suspendedAtSync)) {
                     repo.completeSend(item.messageId, "failed")
-                    AppLog.fail(LogOp.SendGaveUp, LogField.id(item.messageId), LogField.ms(clock.now() - queuedAt))
+                    AppLog.fail(LogOp.SendGaveUp, LogField.messageId(item.messageId), LogField.ms(clock.now() - queuedAt))
                     return true
                 }
                 false
@@ -273,12 +272,12 @@ class Outbox(
                 // suspended one: a row never fails by age before a request has gone out for it in this run.
                 if (item.attempts + 1 >= MAX_ATTEMPTS || clock.now() - queuedAt > MAX_AGE_MS) {
                     repo.completeSend(item.messageId, "failed")
-                    AppLog.fail(LogOp.SendGaveUp, LogField.id(item.messageId), LogField.attempt(item.attempts + 1), LogField.ms(clock.now() - queuedAt))
+                    AppLog.fail(LogOp.SendGaveUp, LogField.messageId(item.messageId), LogField.attempt(item.attempts + 1), LogField.ms(clock.now() - queuedAt))
                     return true
                 }
                 val delaySeconds = minOf(1L shl minOf(item.attempts, 20), 300L)
                 repo.bumpOutbox(item.messageId, clock.now() + delaySeconds * 1000)
-                AppLog.retry(LogOp.SendRetry, LogField.id(item.messageId), LogField.attempt(item.attempts + 1), LogField.waitMs(delaySeconds * 1000))
+                AppLog.retry(LogOp.SendRetry, LogField.messageId(item.messageId), LogField.attempt(item.attempts + 1), LogField.waitMs(delaySeconds * 1000))
                 false
             }
         }
@@ -474,7 +473,7 @@ class Outbox(
                     else -> {
                         if (e.suspended) throw OutboxError.Suspended
                         val transient = e.status == 0 || e.status >= 500 || e.status == 429 || e.status == 408 || e.status == 401
-                        if (transient) AppLog.retry(LogOp.SendRetry, LogField.id(envelope.id), LogField.code(e.status)) else AppLog.fail(LogOp.SendFailed, LogField.id(envelope.id), LogField.code(e.status))
+                        if (transient) AppLog.retry(LogOp.SendRetry, LogField.messageId(envelope.id), LogField.code(e.status)) else AppLog.fail(LogOp.SendFailed, LogField.messageId(envelope.id), LogField.code(e.status))
                         throw if (transient) OutboxError.Retryable else OutboxError.Rejected(e.code)
                     }
                 }
@@ -493,7 +492,6 @@ class Outbox(
         if (!current.modeMismatch) {
             repo.flagModeMismatch(current.serverId)
             AppLog.retry(LogOp.SyncParked, LogField.reason(LogKind.ModeMismatch))
-            log("mode_mismatch conversation=${current.serverId}")
         }
         if (paused) ModePin.addPausedLine(repo, current, clock.now())
     }

@@ -14,7 +14,7 @@ class AppLogsPolicyTest {
     private var now = 1_700_000_000_000L
     private val base = 1_700_000_000L
 
-    private fun raw(sec: Long, ms: Int = 0, letter: Char = 'I', tag: String = "Tag", msg: String = "hello") =
+    private fun raw(sec: Long, ms: Int = 0, letter: Char = 'I', tag: String = "Yapp.socket", msg: String = "hello") =
         "$sec.${ms.toString().padStart(3, '0')}  10123 $letter/$tag( 10123: 4567): $msg"
 
     @Test
@@ -32,6 +32,23 @@ class AppLogsPolicyTest {
         assertEquals(1_700_000_000_500L, l.atMs)
         assertEquals("libwebrtc", l.cat)
         assertEquals("notice", l.level)
+    }
+
+    @Test
+    fun keepsOnlyOurOwnTagsAndCrashLines() {
+        val p = AppLogsPolicy(clock = { now })
+        val added = p.collect(
+            listOf(
+                raw(base + 1, tag = "Yapp.socket", msg = "socket.connect ok ms=5"),
+                raw(base + 2, tag = "Calls", msg = "ice"),
+                raw(base + 3, tag = "rtc_event_log", msg = "10.0.0.1"),
+                raw(base + 4, tag = "org.webrtc.Logging", msg = "10.0.0.2"),
+                raw(base + 5, tag = "FirebaseMessaging", msg = "token"),
+                raw(base + 6, letter = 'E', tag = "AndroidRuntime", msg = "FATAL EXCEPTION: main"),
+            ),
+        )
+        assertEquals(3, added)
+        assertEquals(listOf("Yapp.socket", "Calls", "AndroidRuntime"), p.pending().map { it.cat })
     }
 
     @Test
@@ -120,7 +137,7 @@ class AppLogsPolicyTest {
     @Test
     fun bodyShape() {
         val p = AppLogsPolicy(clock = { now })
-        p.collect(listOf(raw(base, 7, 'E', "Tag", "boom")))
+        p.collect(listOf(raw(base, 7, 'E', "Yapp.socket", "boom")))
         val body = p.body(DeviceInfo("m", "o", "0.4.9", "49"), p.nextBatch())
         assertEquals("android", body["platform"]!!.jsonPrimitive.content)
         assertEquals("0.4.9", body["appVersion"]!!.jsonPrimitive.content)
@@ -128,7 +145,7 @@ class AppLogsPolicyTest {
         val line = body["lines"]!!.jsonArray.single().jsonObject
         assertEquals("2023-11-14T22:13:20.007Z", line["at"]!!.jsonPrimitive.content)
         assertEquals("error", line["level"]!!.jsonPrimitive.content)
-        assertEquals("Tag", line["cat"]!!.jsonPrimitive.content)
+        assertEquals("Yapp.socket", line["cat"]!!.jsonPrimitive.content)
         assertEquals("boom", line["msg"]!!.jsonPrimitive.content)
     }
 }

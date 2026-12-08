@@ -57,6 +57,7 @@ enum class LogOp(val area: LogArea, val op: String) {
     ReceiveDecrypt(LogArea.Receive, "decrypt"),
     ReceiveDuplicate(LogArea.Receive, "duplicate"),
     ReceiveStored(LogArea.Receive, "stored"),
+    ReceiveBatch(LogArea.Receive, "batch"),
 
     CryptoGroupJoin(LogArea.Crypto, "group_join"),
     CryptoCommit(LogArea.Crypto, "commit"),
@@ -120,8 +121,15 @@ class LogField private constructor(val key: String, val value: String) {
         /** The error's type name only, never its message (which can hold user data). */
         fun err(t: Throwable) = LogField("err", typeName(t))
 
-        /** A message or attachment may be referred to by the first 8 characters of its own ID only. */
-        fun id(v: String) = LogField("id", v.filter { it.isLetterOrDigit() || it == '-' }.take(ID_CHARS))
+        fun dup(v: Int) = LogField("dup", v.toString())
+
+        /** A message may be referred to by the first 8 characters of its own ID only. Never pass a chat or account ID. */
+        fun messageId(v: String) = LogField("msg", shortId(v))
+
+        /** An attachment may be referred to by the first 8 characters of its own ID only. */
+        fun attachmentId(v: String) = LogField("att", shortId(v))
+
+        private fun shortId(v: String) = v.filter { it.isLetterOrDigit() || it == '-' }.take(ID_CHARS)
 
         const val ID_CHARS = 8
 

@@ -38,6 +38,9 @@ abstract class AppDatabase : RoomDatabase() {
         const val VERSION = 8
         val MIGRATIONS = arrayOf(Migration1To2, Migration2To3, Migration3To4, Migration4To5, Migration5To6, Migration6To7, Migration7To8)
 
+        /** [MIGRATIONS] wrapped so each logs `db.migration`; what [open] installs. */
+        internal fun loggedMigrations(): Array<androidx.room.migration.Migration> = MIGRATIONS.map(::LoggedMigration).toTypedArray()
+
         const val FILE_NAME = "messages.db"
         private const val FTS_TABLE = "messages_fts"
 
@@ -49,7 +52,7 @@ abstract class AppDatabase : RoomDatabase() {
             return Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, name)
                 .openHelperFactory(ForeignKeysOnEveryConnection(factory))
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(*MIGRATIONS.map(::LoggedMigration).toTypedArray())
+                .addMigrations(*loggedMigrations())
                 .addCallback(callback(allowNoFts = false))
                 .addCallback(object : Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {

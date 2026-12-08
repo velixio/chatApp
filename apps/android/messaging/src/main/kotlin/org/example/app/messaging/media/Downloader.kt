@@ -155,11 +155,11 @@ class Downloader(
             throw e
         } catch (e: Exception) {
             val ms = LogField.ms(System.currentTimeMillis() - startedAt)
-            if (e is ServerException) AppLog.fail(LogOp.MediaDownload, LogField.id(att.id), LogField.code(e.status), ms)
-            else AppLog.fail(LogOp.MediaDownload, LogField.id(att.id), LogField.err(e), ms)
+            if (e is ServerException) AppLog.fail(LogOp.MediaDownload, LogField.attachmentId(att.id), LogField.code(e.status), ms)
+            else AppLog.fail(LogOp.MediaDownload, LogField.attachmentId(att.id), LogField.err(e), ms)
             throw e
         }
-        AppLog.ok(LogOp.MediaDownload, LogField.id(att.id), LogField.bytes(att.csz), LogField.ms(System.currentTimeMillis() - startedAt))
+        AppLog.ok(LogOp.MediaDownload, LogField.attachmentId(att.id), LogField.bytes(att.csz), LogField.ms(System.currentTimeMillis() - startedAt))
         return blob
     }
 
