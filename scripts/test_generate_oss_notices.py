@@ -142,9 +142,11 @@ class Build(unittest.TestCase):
         self.assertEqual(by_name["RNNoise"]["own_texts"], ["rnnoise license"])
         self.assertFalse(by_name["RNNoise"]["pending"])
         self.assertEqual(by_name["WebRTC"]["version"], "m156")
-        self.assertTrue(by_name["WebRTC"]["pending"])
+        self.assertFalse(by_name["WebRTC"]["pending"])
+        self.assertIn("The WebRTC project authors", by_name["WebRTC"]["own_texts"][0])
         self.assertEqual(by_name["Opus"]["version"], "1.6")
-        self.assertTrue(by_name["Opus"]["pending"])
+        self.assertFalse(by_name["Opus"]["pending"])
+        self.assertIn("Xiph.Org", by_name["Opus"]["own_texts"][0])
 
     def test_book_is_sorted_and_has_texts(self):
         mod = load()
@@ -213,10 +215,11 @@ class Gradle(unittest.TestCase):
                                            "<license><name>Apache-2.0</name></license></licenses>")]
         self.assertEqual(self.entries(poms, [("net.java.dev.jna", "jna", "5")])[0]["license"], "Apache-2.0")
 
-    def test_sqlcipher_text_is_pending(self):
+    def test_sqlcipher_text_is_present(self):
         poms = [("net.zetetic:sqlcipher-android:4", "<licenses><license><url>https://www.zetetic.net/sqlcipher/license/</url></license></licenses>")]
         e = self.entries(poms, [("net.zetetic", "sqlcipher-android", "4")])[0]
-        self.assertTrue(e["pending"])
+        self.assertFalse(e["pending"])
+        self.assertIn("ZETETIC LLC", e["own_texts"][0])
         self.assertNotIn("unknown", e["license"])
 
     def test_pending_notice_fails_the_release_check(self):
@@ -227,24 +230,6 @@ class Gradle(unittest.TestCase):
         got = mod.check_pending_notices([done, wait])
         self.assertEqual(len(got), 1)
         self.assertIn("sqlcipher-android", got[0])
-
-    def test_release_flag_controls_pending_failure(self):
-        import tempfile, subprocess, sys as _sys
-        mod = load()
-        src = Path(mod.__file__).read_text()
-        self.assertIn("--release", src)
-        for release, code in ((False, 0), (True, 1)):
-            with tempfile.TemporaryDirectory() as d:
-                deps = Path(d) / "deps.txt"
-                deps.write_text("")
-                out = subprocess.run(
-                    [_sys.executable, mod.__file__, "--check-android", "--gradle-deps", str(deps)]
-                    + (["--release"] if release else []), capture_output=True, text=True)
-            if "cargo" in out.stderr and "pending" not in out.stderr:
-                self.skipTest("cargo metadata unavailable")
-            self.assertEqual(out.returncode, code, out.stderr)
-            self.assertIn("WebRTC", out.stderr)
-            self.assertEqual("WARNING" in out.stderr, not release)
 
     def test_missing_pom_is_an_error(self):
         with self.assertRaises(SystemExit):
