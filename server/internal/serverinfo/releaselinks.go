@@ -15,7 +15,7 @@ import (
 
 const (
 	releaseCacheTTL   = time.Hour
-	releaseAPITimeout = 5 * time.Second
+	releaseAPITimeout = 30 * time.Second // GitHub's download host sometimes takes 15 s to connect; the fetch runs in the background
 	// releaseRetryAfter is how soon a failed refresh is tried again (a release may still be uploading).
 	releaseRetryAfter = 5 * time.Minute
 	githubBase        = "https://github.com"

@@ -20,7 +20,7 @@ import (
 const (
 	checkEvery     = 12 * time.Hour
 	checkFirstWait = 30 * time.Second
-	checkTimeout   = 10 * time.Second
+	checkTimeout   = 30 * time.Second
 	maxReleaseBody = 1 << 20
 )
 
