@@ -74,7 +74,7 @@ struct MacRootView: View {
     private var shell: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar
-                .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
+                .navigationSplitViewColumnWidth(min: 240, ideal: 340, max: 420)
         } detail: {
             NavigationStack(path: $detailPath) {
                 detailRoot
@@ -82,19 +82,19 @@ struct MacRootView: View {
                         ChatDestination(route: route, model: model) { detailPath.append($0) }
                     }
             }
-            .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
             // One inspector for the window, not one per chat: each chat view is rebuilt (.id) on selection, and an open
             // inspector torn down with it sent AppKit into a constraint-update loop that crashed the app.
             .inspector(isPresented: inspectorShown) {
                 if let id = selectedChatID {
-                    // Cause of the crash: the window minimum (900) was below sidebar 280 + detail 480 + inspector 280,
-                    // so opening the inspector left AppKit unable to satisfy the layout, and every chat switch
-                    // re-ran constraint updates until it threw. AppMain's window minimum now covers all three
-                    // columns. The info page also had navigationTitle/NavigationLink with no stack of its own, so
-                    // it pushed its title into the window toolbar; it gets its own stack here.
+                    // Likely cause of the crash: the columns' minimums (sidebar 280 + chat 480 + inspector 280 = 1040)
+                    // exceeded the 900 window minimum (and a small CI screen), so with the inspector open AppKit could
+                    // not satisfy the layout and each chat switch re-ran constraint updates until it threw. Minimums
+                    // are now 240 + 380 + 260 = 880. The info page gets its own stack so its title and links stay
+                    // out of the window toolbar.
                     NavigationStack { ChatInfoView(chatID: id, model: model) }
                         .id(id)
-                        .inspectorColumnWidth(min: 280, ideal: 300, max: 320)
+                        .inspectorColumnWidth(min: 260, ideal: 300, max: 320)
                 }
             }
         }

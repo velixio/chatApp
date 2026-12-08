@@ -59,8 +59,8 @@ struct AppMain: App {
                 .onOpenURL { model.handle(url: $0) }
                 .onAppear { AppDelegate.model = model }
                 #if os(macOS)
-                // Mockup 13 said 900x600; the open info inspector needs 1040 (see MacRootView).
-                .frame(minWidth: 1040, minHeight: 600)  // sidebar 280 + chat 480 + inspector 280
+                // Mockup 13: the window is never smaller than 900x600.
+                .frame(minWidth: 900, minHeight: 600)
                 #endif
         }
         #if os(macOS)
