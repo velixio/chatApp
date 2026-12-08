@@ -64,7 +64,7 @@ struct AppMain: App {
                 #endif
         }
         #if os(macOS)
-        .defaultSize(width: 980, height: 600)
+        .defaultSize(width: 1200, height: 740)
         #endif
         .onChange(of: scenePhase) { _, phase in model.scenePhaseChanged(phase) }
         #if os(macOS)

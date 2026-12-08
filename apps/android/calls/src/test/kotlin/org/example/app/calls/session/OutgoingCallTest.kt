@@ -74,6 +74,19 @@ class OutgoingCallTest {
         assertEquals(CoreMode.valueOf(ownCeiling.name), s.m.state?.effectiveMode)
     }
 
+    @Test fun theInviteIsFirstSoTheRingDoesNotWaitForMediaSetup() {
+        val s = started()
+        assertTrue(s.fx.first() is CallEffect.SendFrame && (s.fx.first() as CallEffect.SendFrame).type == CallFrame.INVITE)
+        assertTrue(CallEffect.ConfigureMedia(IceTransportPolicy.All, video = false) in s.fx)
+    }
+
+    @Test fun theCameraStartsBeforeThePeerConnectionExists() {
+        val s = started(video = true, context = outCtx(network = NetworkType.Wifi))
+        val cam = s.fx.indexOfFirst { it is CallEffect.SetVideo && it.tier != null }
+        val cfg = s.fx.indexOfFirst { it is CallEffect.ConfigureMedia }
+        assertTrue(cam in 0 until cfg, "camera at index $cam, configure at $cfg")
+    }
+
     @Test fun strangerForcesRelay() {
         val s = started(context = outCtx(isContact = false))
         assertTrue(CallEffect.ConfigureMedia(IceTransportPolicy.Relay, video = false) in s.fx)

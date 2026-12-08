@@ -172,6 +172,8 @@ final class AppModel {
     /// A Settings page to open at once (the chat list's "Chat folders" item); the Settings tab takes it and clears it.
     var settingsPageRequest: SettingsPage?
     var chatInfoRequests = 0
+    /// Mac: the chat info inspector is shown (app-level, so it stays open as the chat changes).
+    var chatInspectorOpen = false
     var newGroupRequests = 0
     /// Delete Chat and Mark as Unread name the chat they checked; only the key window showing that chat acts.
     var deleteChatRequest: ChatCommandRequest?
@@ -1162,6 +1164,7 @@ final class AppModel {
 
     func startCall(contactID: String, video: Bool) {
         guard let contact = chatStore.contact(id: contactID) else { return }
+        liveCalls?.noteTap()
         // A server without call relays: no call screen, no call line, an alert on the screen that asked.
         guard let signaling = liveCalls?.signaling else { calls.start(with: contact, video: video); return }
         // Suspended: say so at once; the call would only fail after the socket wait.
@@ -1169,15 +1172,23 @@ final class AppModel {
         // A second tap while the check runs does not start a second call.
         guard !checkingCallStart else { return }
         checkingCallStart = true
+        // A video call asks for the camera now, at the tap, so the prompt comes before the call screen and never sits in
+        // the answer path. Already decided: nothing is asked.
+        if video, CameraAccess.status == .notDetermined { Task { _ = await CameraAccess.ensure() } }
         Task {
             defer { checkingCallStart = false }
-            // The ring is sealed with the conversation's keys: every active device of the contact must be in it.
-            await self.messaging?.contactDevices.beforeCall(with: contactID)
-            await CallStartCheck.startIfAllowed(
-                signaling,
-                start: { [weak self] in self?.calls.start(with: contact, video: video) },
-                callsOff: { [weak self] in self?.callsOffAlert = true },
-                suspended: { [weak self] in self?.callsSuspendedAlert = true })
+            // The ring is sealed with the conversation's keys: every active device of the contact must be in it. The device
+            // reconcile (capped by its own timeout) runs beside the check, and the invite waits for it just before it is
+            // sealed (`beforeInvite`), so the call itself, its camera and its self-view, starts as soon as the check
+            // (which also fetches the TURN servers into the cache the call's own setup reads) has answered.
+            let reconciled = Task { await self.messaging?.contactDevices.beforeCall(with: contactID) }
+            self.liveCalls?.setBeforeInvite { _ = await reconciled.value }
+            let verdict = await CallStartCheck.run(signaling)
+            switch verdict {
+            case .go: self.calls.start(with: contact, video: video)
+            case .callsOff: self.liveCalls?.setBeforeInvite(nil); self.callsOffAlert = true
+            case .suspended: self.liveCalls?.setBeforeInvite(nil); self.callsSuspendedAlert = true
+            }
         }
     }
 

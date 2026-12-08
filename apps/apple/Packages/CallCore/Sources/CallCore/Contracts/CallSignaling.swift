@@ -18,4 +18,11 @@ public protocol CallSignaling: Sendable {
     func hangup(callID: String) async throws
     func status(callID: String) async throws -> CallStatus
     func iceServers() async throws -> [IceServer]
+    /// The last servers fetched, even when their credentials are about to expire or have; nil when none were fetched.
+    /// A call whose fetch failed tries these before going on without any.
+    func cachedIceServers() async -> [IceServer]?
+}
+
+public extension CallSignaling {
+    func cachedIceServers() async -> [IceServer]? { nil }
 }

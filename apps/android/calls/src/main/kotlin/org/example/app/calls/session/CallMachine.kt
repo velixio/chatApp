@@ -226,12 +226,18 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
             contactId = contact.id, phase = CallPhase.Ringing, isVideoCall = video, isVideoOn = videoOn,
             effectiveMode = ceiling.core(), network = context.network, isSpeakerOn = video,
         )
-        return listOf(
-            CallEffect.ConfigureMedia(relayPolicy(), video),
-            CallEffect.SetNoiseSuppression(context.settings.noiseSuppression),
+        // Ring first: the invite goes out as soon as the call id exists. The engine sends it beside the media setup
+        // (TURN fetch, peer connection, camera), not behind it; ICE candidates still wait for the peer connection.
+        val fx = mutableListOf<CallEffect>(
             CallEffect.SendFrame(CallFrame.INVITE, CallSignalPayload(Kind.ring, id, video = video, ceiling = ceiling, preview = if (ringPreview) true else null)),
-            CallEffect.Publish(state),
         )
+        // The camera starts at once, before the peer connection exists (the engine opens the media session first and
+        // fetches the TURN servers beside it), so the caller sees their own picture at the tap. Nothing is sent before an offer.
+        adaptor.currentTier?.let { fx += CallEffect.SetVideo(it, effectiveCeiling) } // lastSentCeiling stays null: the first sync re-sends
+        fx += CallEffect.ConfigureMedia(relayPolicy(), video)
+        fx += CallEffect.SetNoiseSuppression(context.settings.noiseSuppression)
+        fx += CallEffect.Publish(state)
+        return fx
     }
 
     private fun resetCall(id: String, contact: String, isOutgoing: Boolean) {

@@ -3283,6 +3283,17 @@
         }
       }
     },
+    "React" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "React"
+          }
+        }
+      }
+    },
     "React %@" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -224,22 +224,47 @@ struct MessageBubbleView: View {
     }
 
     #if os(macOS)
-    /// The pointer is over the bubble: a small menu button shows the same actions as the context menu.
+    /// The pointer is over the bubble: React and Reply buttons, then a menu with the same actions as the context menu.
     @ViewBuilder private var hoverMenu: some View {
         if hovered, !isDeleted, !actions.isEmpty {
-            Menu { menu } label: {
-                Image(systemName: "chevron.down.circle.fill")
-                    .symbolRenderingMode(.hierarchical)
-                    .font(.body)
-                    .foregroundStyle(AppColor.textSecondary)
+            HStack(spacing: 2) {
+                if actions.contains(.react) {
+                    Menu {
+                        ForEach(MessageActions.reactionEmoji, id: \.self) { emoji in
+                            Button(emoji) { react(emoji) }
+                                .accessibilityLabel(Text("React \(emoji)"))
+                        }
+                    } label: {
+                        Image(systemName: "face.smiling").foregroundStyle(AppColor.textSecondary)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel(Text("React"))
+                    .accessibilityIdentifier("chat.hoverReact.\(message.id)")
+                }
+                if actions.contains(.reply) {
+                    Button { perform(.reply) } label: {
+                        Image(systemName: "arrowshape.turn.up.left").foregroundStyle(AppColor.textSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Reply"))
+                    .accessibilityIdentifier("chat.hoverReply.\(message.id)")
+                }
+                Menu { menu } label: {
+                    Image(systemName: "chevron.down.circle.fill")
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(AppColor.textSecondary)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel(Text("Message actions"))
+                .accessibilityIdentifier("chat.hoverMenu.\(message.id)")
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
+            .font(.body)
             .padding(3)
             .transition(.opacity)
-            .accessibilityLabel(Text("Message actions"))
-            .accessibilityIdentifier("chat.hoverMenu.\(message.id)")
         }
     }
     #endif

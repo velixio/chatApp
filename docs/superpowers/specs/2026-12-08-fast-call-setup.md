@@ -39,3 +39,14 @@ pool size. Device check: the new timing lines, before and after.
 
 ## Review
 Call protocol ordering and signaling: owner review list; independent review before merge.
+
+## Implementation notes (2026-12-08)
+- **Self-view before the peer connection.** The media session is opened at once and the camera, its source and its local picture
+  are made without a peer connection; the peer connection takes the same track when the TURN servers arrive. `camera.first_local_frame`
+  is logged at the first frame the local picture receives, `call.tap` at the button press.
+- **Device reconcile gates the invite, not the call.** The ring is sealed with the conversation's keys, so the invite waits (at most
+  the reconcile's own timeout) for the callee's new devices; the call, camera and picture do not. A hang-up during that wait sends no ring.
+- **TURN servers not fetched** (one try plus one retry): the last servers fetched are used, even near expiry. With none, the call goes on
+  with no ICE servers, which reaches only a peer on the same network; ICE decides. A relay-only call (IP hiding, or a stranger) with no
+  TURN server fails before the ring, so nobody is rung. "Calls off" and "suspended" still end the call.
+- **Callee camera permission** undecided: the answer goes out as audio at once, the permission is asked, and video starts when granted.

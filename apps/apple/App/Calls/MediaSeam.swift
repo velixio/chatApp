@@ -109,6 +109,10 @@ final class LiveMediaSession: MediaSession, @unchecked Sendable {
     func configure(iceServers: [IceServer], policy: IceTransportPolicy, video: Bool) async throws {
         try await inner.configure(iceServers: iceServers, policy: policy, video: video)
     }
+    func configure(iceServers: [IceServer], policy: IceTransportPolicy, video: Bool, caller: Bool) async throws {
+        try await inner.configure(iceServers: iceServers, policy: policy, video: video, caller: caller)
+    }
+    func setFirstLocalFrameHandler(_ handler: @escaping @Sendable () -> Void) { inner.setFirstLocalFrameHandler(handler) }
     func makeOffer(receive: AudioProfile, iceRestart: Bool) async throws -> String {
         try await inner.makeOffer(receive: receive, iceRestart: iceRestart)
     }
