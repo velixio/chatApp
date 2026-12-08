@@ -220,5 +220,7 @@ func (m *Module) PruneOnce(ctx context.Context) error {
 	del(`delete from client_messages where created_at < $1`, now.Add(-clientMsgTTL))
 	del(`delete from contact_links where expires_at <= $1`, now)
 	del(`delete from conversation_device_tombstones where removed_at < $1`, now.Add(-90*day))
+	// Tombstones of a conversation that no longer exists (no foreign key: see migration 6010).
+	del(`delete from conversation_device_tombstones t where removed_at < $1 and not exists (select 1 from conversations c where c.id = t.conversation_id)`, now)
 	return errors.Join(errs...)
 }
