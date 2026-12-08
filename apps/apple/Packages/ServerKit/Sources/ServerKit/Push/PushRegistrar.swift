@@ -1,6 +1,6 @@
 #if canImport(UserNotifications) && canImport(CryptoKit)
+import AppCore
 import Foundation
-import os
 
 /// Seals APNs tokens to the gateway key and registers them with the server. Never logs tokens.
 @MainActor
@@ -9,7 +9,6 @@ public final class PushRegistrar {
     private let gatewayKey: Data
     private let environment: String
     private let bundleID: String
-    private let log = Logger(subsystem: "org.example.app", category: "push")
 
     public init(client: ServerClient, gatewayKey: Data, environment: String, bundleID: String) {
         self.client = client
@@ -32,14 +31,15 @@ public final class PushRegistrar {
             sealed = try PushHandleSealer.seal(handle, gatewayKey: gatewayKey)
         } catch {
             // Usually a bad compiled-in gateway key.
-            log.error("push \(kind.rawValue, privacy: .public): sealing failed (\(String(describing: type(of: error)), privacy: .public))")
+            AppEvent.log(.push, "register", .fail, .kind(kind == .alert ? "alert" : "voip"), .reason("sealing"), .err(error))
             return false
         }
         do {
             try await client.putPushToken(kind: kind, sealed: sealed)
+            AppEvent.log(.push, "register", .ok, .kind(kind == .alert ? "alert" : "voip"))
             return true
         } catch {
-            log.error("push \(kind.rawValue, privacy: .public): register failed (status \(error.status), \(error.code, privacy: .public))")
+            AppEvent.log(.push, "register", .fail, .kind(kind == .alert ? "alert" : "voip"), .code(error.status), .err(error))
             return false
         }
     }
@@ -53,7 +53,7 @@ public final class PushRegistrar {
                 try await client.deletePushToken(kind: kind)
             } catch {
                 ok = false
-                log.error("push \(kind.rawValue, privacy: .public): unregister failed (status \(error.status), \(error.code, privacy: .public))")
+                AppEvent.log(.push, "unregister", .fail, .kind(kind == .alert ? "alert" : "voip"), .code(error.status), .err(error))
             }
         }
         return ok
