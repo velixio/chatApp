@@ -53,11 +53,17 @@ class TestDevice(val server: FakeDeliveryServer, account: String, device: String
         private set
     var groups: GroupCreator = makeGroups()
         private set
+    /** Contact-device reconcile with no random wait. */
+    var contactDevices: ContactDeviceSync = makeContactDevices()
+        private set
+    /** Conversations the outbox reported `missingDevices` for. */
+    val missingDeviceReports = mutableListOf<String>()
     var wipes = mutableListOf<String>()
 
     private fun makeManager() = ConversationManager(me, mls, api, repo, lock, clock, membership, escrow, syncOnce = { syncs += 1; processor.sync() }, log = { logs += it })
     private fun makeProcessor() = InboxProcessor(mls, api, repo, lock, clock, manager, handler, membership, OwnDeviceNotices(repo, api, notifier))
-    private fun makeOutbox() = Outbox(me, mls, api, repo, lock, clock, manager, escrow, syncOnce = { processor.sync() }, readReceiptsEnabled = { readReceiptsSwitch() }, syncOk = { processor.okSyncs }, accountSuspended = { server.suspended })
+    private fun makeOutbox() = Outbox(me, mls, api, repo, lock, clock, manager, escrow, syncOnce = { processor.sync() }, readReceiptsEnabled = { readReceiptsSwitch() }, syncOk = { processor.okSyncs }, accountSuspended = { server.suspended }, onMissingDevices = { missingDeviceReports += it })
+    private fun makeContactDevices() = ContactDeviceSync(me, mls, api, repo, lock, clock, manager, jitter = {}, log = { logs += it })
     private fun makeGroups() = GroupCreator(manager, repo, outbox)
     private fun makeDeviceSync() = DeviceSync(
         me, mls, api, repo, lock, clock, manager, KeyPackagePool(mls, api, repo, lock, clock),
@@ -72,6 +78,7 @@ class TestDevice(val server: FakeDeliveryServer, account: String, device: String
         receipts = Receipts(outbox) { readReceiptsSwitch() }
         deviceSync = makeDeviceSync()
         groups = makeGroups()
+        contactDevices = makeContactDevices()
     }
 
     /** Sends a content envelope in [conversation] the way the outbox does: encrypt under the lock, post outside it. */

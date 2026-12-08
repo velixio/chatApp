@@ -30,7 +30,17 @@ class InboxItem(
     val payload: ByteArray,
     val sentAt: Instant,
     val membersVersion: Long? = null,
+    /** Kind `devices.changed` only: the account that got a new device, and the conversations shared with it. */
+    val devicesAccountId: String? = null,
+    val devicesConversations: List<String> = emptyList(),
 )
+
+/** A contact (or own) account got a new device: these conversations may need it added. An unsigned hint; the server is asked. */
+class DevicesChangedEvent(val accountId: String, val conversations: List<String>)
+
+/** The `devices.changed` event of an inbox item; null for any other kind. */
+fun InboxItem.devicesChangedEvent(): DevicesChangedEvent? =
+    if (kind == "devices.changed") DevicesChangedEvent(devicesAccountId.orEmpty(), devicesConversations.ifEmpty { listOf(conversationId).filter { it.isNotEmpty() } }) else null
 
 /** A group's member list changed: fetch it. [membersVersion] is the server's version after the change. */
 class MembersEvent(val conversationId: String, val membersVersion: Long, val actor: String? = null)
@@ -104,6 +114,18 @@ interface DeliveryApi {
     suspend fun postMessage(
         id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String, expiresAtMs: Long?,
     ): Long = postMessage(id, epoch, ciphertext, escrow, clientMsgId)
+
+    /**
+     * Like the six-argument form, with the devices the server says the conversation is missing
+     * (`missingDevices` of the send response). The default has none, for implementations that predate it.
+     */
+    suspend fun postMessageReport(
+        id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String, expiresAtMs: Long?,
+    ): PostedMessage {
+        val seq = if (expiresAtMs == null) postMessage(id, epoch, ciphertext, escrow, clientMsgId)
+        else postMessage(id, epoch, ciphertext, escrow, clientMsgId, expiresAtMs)
+        return PostedMessage(seq, emptyList())
+    }
     suspend fun inbox(after: Long?, limit: Int = 100): InboxPage
     suspend fun ack(upTo: Long)
 
@@ -139,7 +161,14 @@ interface DeliveryApi {
 class ConversationInfo(
     val conversationId: String, val mode: String, val epoch: Long,
     val kind: String = "direct", val members: List<GroupMemberInfo> = emptyList(), val membersVersion: Long? = null,
+    /** Active devices of member accounts that are not in the group yet (empty from an older server). */
+    val missingDevices: List<String> = emptyList(),
+    /** Devices in the group that are stale, revoked or deleted (empty from an older server). */
+    val staleDevices: List<String> = emptyList(),
 )
+
+/** The answer of a message post: its [seq] and the [missingDevices] the server reports for the conversation. */
+class PostedMessage(val seq: Long, val missingDevices: List<String>)
 
 /** Role names on the wire. */
 object GroupRoleWire {

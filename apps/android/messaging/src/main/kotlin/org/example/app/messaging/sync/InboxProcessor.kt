@@ -11,6 +11,8 @@ import org.example.app.contracts.InboxItem
 import org.example.app.contracts.Incoming
 import org.example.app.contracts.MemberKey
 import org.example.app.contracts.MembersEvent
+import org.example.app.contracts.DevicesChangedEvent
+import org.example.app.contracts.devicesChangedEvent
 import org.example.app.contracts.membersEvent
 import org.example.app.contracts.MlsEngine
 import org.example.app.contracts.MlsException
@@ -65,6 +67,13 @@ class InboxProcessor(
      * server cannot give again: the list and its version are read from `GET /v1/conversations/{id}`.
      */
     var onMembers: (suspend (MembersEvent) -> Unit)? = null
+
+    /**
+     * Receives each `devices.changed` item (an account got a new device) when it is fetched. No payload, never stored
+     * raw. It must not block: the app starts the contact-device reconcile in its own coroutine. A failing listener loses
+     * nothing: the app start and every send ask the server again.
+     */
+    var onDevicesChanged: (suspend (DevicesChangedEvent) -> Unit)? = null
 
     /** Receives each drain's results as one batch, before [onApplied] (the delivered receipts: one per chat per batch). */
     var onBatch: (suspend (List<AppliedResult>) -> Unit)? = null
@@ -150,6 +159,14 @@ class InboxProcessor(
                     throw e
                 } catch (_: Exception) {
                     // The list is read again from the server by its version; nothing else depends on this item.
+                }
+            }
+            for (event in page.items.mapNotNull { it.devicesChangedEvent() }) {
+                try {
+                    onDevicesChanged?.invoke(event)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                 }
             }
             fetched += page.items.size

@@ -50,6 +50,8 @@ private class UploadApi(private val inner: DeliveryApi) : DeliveryApi by inner {
     val downloads = AtomicInteger()
     /** Messages and controls this device put on the wire. */
     val posts = AtomicInteger()
+    override suspend fun postMessageReport(id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String, expiresAtMs: Long?): org.example.app.contracts.PostedMessage =
+        org.example.app.contracts.PostedMessage(postMessage(id, epoch, ciphertext, escrow, clientMsgId), emptyList())
     override suspend fun postMessage(id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String): Long {
         posts.incrementAndGet()
         return inner.postMessage(id, epoch, ciphertext, escrow, clientMsgId)

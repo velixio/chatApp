@@ -173,6 +173,8 @@ class LiveChatStore(
     private val accountSuspended: () -> Boolean = { false },
     /** Where full-size profile photos are kept on the device (the app passes a folder inside the media folder). */
     private val fullPhotoCache: org.example.app.messaging.media.FullPhotoCache? = null,
+    /** A send found devices of members that are not in the group: the contact-device reconcile for that conversation. */
+    private val onMissingDevices: (String) -> Unit = {},
 ) : ChatStore, CallSignalSealer by sealer {
 
     /** Messages made one after the other keep their order, and the time never runs ahead of the device clock for long. */
@@ -181,7 +183,7 @@ class LiveChatStore(
     val outbox = Outbox(
         device, mls, server, repo, lock, storeClock, conversations, escrow, syncOnce = { inbox.sync() },
         readReceiptsEnabled = readReceiptsEnabled, syncOk = { inbox.okSyncs }, accountSuspended = accountSuspended,
-        fold = fold, onEscrowRejected = onEscrowRejected,
+        fold = fold, onEscrowRejected = onEscrowRejected, onMissingDevices = onMissingDevices,
     )
     val receipts = Receipts(outbox, readReceiptsEnabled)
     val downloader = Downloader(server, dirs.blobDir, dirs.openDir, maxAttachmentBytes)

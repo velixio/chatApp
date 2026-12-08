@@ -10,6 +10,7 @@ import org.example.app.contracts.GroupMemberInfo
 import org.example.app.contracts.InboxItem
 import org.example.app.contracts.InboxPage
 import org.example.app.contracts.MembersChange
+import org.example.app.contracts.PostedMessage
 import org.example.app.contracts.ReceivedRef
 import org.example.app.contracts.ServerException
 
@@ -89,6 +90,23 @@ class FakeDeliveryServer(var defaultMode: String = "e2ee") {
     var enforceEscrow = true
 
     private val revoked = mutableSetOf<String>()
+    private val stale = mutableSetOf<String>()
+
+    /** A device not seen for 30 days (spec: stale): it is no longer active, and a member device that is stale is listed in `staleDevices`. */
+    fun markStale(accountId: String, deviceId: String) = synchronized(lock) { stale += "$accountId/$deviceId"; Unit }
+
+    /** `(missingDevices, staleDevices)` of a conversation as the server computes them. Call with [lock] held. */
+    private fun deviceLists(c: Conversation): Pair<List<String>, List<String>> {
+        val accounts = (if (c.kind == "group") c.accounts.keys else c.members.map { it.substringBefore('/') }.toSet())
+        fun inactive(identity: String) = identity in revoked || identity in stale
+        val missing = accounts.flatMap { a -> keyPackages[a].orEmpty().keys.map { "$a/$it" } }
+            .filter { it !in c.members && !inactive(it) }.map { it.substringAfter('/') }.sorted()
+        val staleMembers = c.members.filter { inactive(it) }.map { it.substringAfter('/') }.sorted()
+        return missing to staleMembers
+    }
+
+    /** Devices the next message answer reports as missing, instead of the computed list (null: computed). */
+    var missingDevicesOverride: List<String>? = null
 
     /** Removes a device from `GET /v1/devices` (a revoked device). Its group membership is the clients' business. */
     fun revokeDevice(accountId: String, deviceId: String) = synchronized(lock) { revoked += "$accountId/$deviceId"; Unit }
@@ -202,7 +220,8 @@ class FakeDeliveryServer(var defaultMode: String = "e2ee") {
             val sender = identity.substringBefore('/')
             for (d in removeDevices) {
                 val holder = c.members.firstOrNull { it.endsWith("/$d") }?.substringBefore('/') ?: throw ServerException(403, "forbidden", null, null)
-                if (holder != sender && holder in c.accounts) throw ServerException(403, "forbidden", null, null)
+                val inactive = "$holder/$d" in revoked || "$holder/$d" in stale
+                if (holder != sender && holder in c.accounts && !inactive) throw ServerException(403, "forbidden", null, null)
             }
         }
         before.forEach { deliver(it, "commit", id, epoch, identity, commit) }
@@ -279,9 +298,10 @@ class FakeDeliveryServer(var defaultMode: String = "e2ee") {
             failConversationLookup?.let { throw it }
             return synchronized(lock) {
                 val c = conversations[id] ?: throw ServerException(404, "not_found", null, null)
-                if (c.kind != "group") return@synchronized ConversationInfo(c.id, c.mode, c.epoch)
+                val (missing, staleList) = deviceLists(c)
+                if (c.kind != "group") return@synchronized ConversationInfo(c.id, c.mode, c.epoch, missingDevices = missing, staleDevices = staleList)
                 if (account !in c.accounts) throw ServerException(404, "not_found", null, null)
-                val info = ConversationInfo(c.id, c.mode, c.epoch, "group", c.accounts.map { (a, r) -> GroupMemberInfo(a, r) }, c.membersVersion)
+                val info = ConversationInfo(c.id, c.mode, c.epoch, "group", c.accounts.map { (a, r) -> GroupMemberInfo(a, r) }, c.membersVersion, missing, staleList)
                 groupInfoOverride?.invoke(info) ?: info
             }
         }
@@ -373,7 +393,10 @@ class FakeDeliveryServer(var defaultMode: String = "e2ee") {
         override suspend fun postMessage(id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String): Long =
             postMessage(id, epoch, ciphertext, escrow, clientMsgId, null)
 
-        override suspend fun postMessage(id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String, expiresAtMs: Long?): Long {
+        override suspend fun postMessage(id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String, expiresAtMs: Long?): Long =
+            postMessageReport(id, epoch, ciphertext, escrow, clientMsgId, expiresAtMs).seq
+
+        override suspend fun postMessageReport(id: String, epoch: Long, ciphertext: ByteArray, escrow: ByteArray?, clientMsgId: String, expiresAtMs: Long?): PostedMessage {
             call("postMessage")
             if (suspended) throw ServerException(0, "network", null, null, suspended = true)
             val seq = synchronized(lock) {
@@ -397,7 +420,8 @@ class FakeDeliveryServer(var defaultMode: String = "e2ee") {
                 seq
             }
             afterMessageApplied?.invoke()
-            return seq
+            val missing = missingDevicesOverride ?: synchronized(lock) { conversations[id]?.let { deviceLists(it).first }.orEmpty() }
+            return PostedMessage(seq, missing)
         }
 
         override suspend fun inbox(after: Long?, limit: Int): InboxPage {

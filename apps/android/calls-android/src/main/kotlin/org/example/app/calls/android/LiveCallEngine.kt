@@ -65,6 +65,8 @@ class LiveCallEngine(
     private val newCallId: () -> String = { UUID.randomUUID().toString().lowercase() },
     /** Early video: the phone is unlocked and its screen is on, so a caller's video may be shown now. Never true on the lock screen. */
     private val unlockedAndOn: () -> Boolean = { false },
+    /** Before an outgoing call goes out: the callee's new devices are added to the chat so they can open the ring. Waited for at most [PREFLIGHT_MS]; failures are ignored. */
+    private val beforePlace: suspend (contactId: String) -> Unit = {},
 ) : CallEngine, IncomingCallSink {
     companion object {
         const val TICK_MS = 1_000L
@@ -158,6 +160,12 @@ class LiveCallEngine(
                 _state.value = CallState(contactId, CallPhase.Ended(ended), video, false, DataMode.entries.first(), net0)
                 return@enqueue
             }
+        } catch (_: Exception) {
+        }
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(PREFLIGHT_MS) { beforePlace(contactId) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
         }
         begin(id, peer?.contact ?: Contact(contactId, "", ""), isOutgoing = true, contact = peer?.isContact == true)

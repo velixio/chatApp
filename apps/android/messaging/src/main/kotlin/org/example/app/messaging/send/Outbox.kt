@@ -92,6 +92,8 @@ class Outbox(
     private val accountSuspended: () -> Boolean = { false },
     private val fold: (String) -> String = { it.lowercase(Locale.ROOT) },
     private val onEscrowRejected: () -> Unit = {},
+    /** Called with the conversation's server ID after a send whose answer lists `missingDevices`. Must not block. */
+    private val onMissingDevices: (String) -> Unit = {},
     private val log: (String) -> Unit = { System.err.println(it) },
 ) : ControlSender {
     private val flushing = Mutex()
@@ -392,8 +394,12 @@ class Outbox(
                 // The server refuses an expiry over 366 days ahead: a max ttl with an `at` a little ahead is held just under it.
                 val expiresAt = expiryOf(envelope)?.let { minOf(it, clock.now() + MAX_EXPIRY_AHEAD_MS) }
                 // Without an expiry the five-argument call is used, exactly as before this existed.
-                val seq = if (expiresAt == null) server.postMessage(conversation.serverId, encrypted.epoch, encrypted.ciphertext, escrowCopy, envelope.id)
-                else server.postMessage(conversation.serverId, encrypted.epoch, encrypted.ciphertext, escrowCopy, envelope.id, expiresAt)
+                val posted = server.postMessageReport(conversation.serverId, encrypted.epoch, encrypted.ciphertext, escrowCopy, envelope.id, expiresAt)
+                val seq = posted.seq
+                // The send went through; the server says some devices of members are not in the group yet: fix it now.
+                if (posted.missingDevices.isNotEmpty()) {
+                    try { onMissingDevices(conversation.serverId) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                }
                 // The server's `delivered` event names this message by conversation and seq. A failed note must not fail a sent message.
                 try {
                     SentSeqs.record(repo, conversation.serverId, seq, envelope.id)

@@ -186,6 +186,19 @@ class IncomingCallTest {
         assertFalse(fx.hasHistory())
     }
 
+    /** Two devices answer at nearly the same time: the server keeps the first, the second gets `answered_elsewhere` and stops. */
+    @Test fun secondAnswerEndsAsAnsweredElsewhere() {
+        val r = ringing()
+        r.m.handle(CallEvent.LocalOffer(sdp(MY_FP)))
+        r.m.handle(CallEvent.Answer(false))
+        assertTrue(r.m.state?.phase != CallPhase.Incoming)
+        val fx = r.m.handle(CallEvent.Server(CallServerEvent.Ended("c1", "answered_elsewhere")))
+        assertEquals(CallPhase.Ended(CallEndReason.AnsweredElsewhere), r.m.state?.phase)
+        assertTrue(CallEffect.End(CallEndReason.AnsweredElsewhere) in fx)
+        assertTrue(fx.none { it is CallEffect.SendFrame }, "the winner's call is not hung up")
+        assertFalse(fx.hasHistory())
+    }
+
     /** Brief: another device answered; this one closes its prewarmed media and sends nothing. */
     @Test fun answeredElsewhereCloses() {
         val r = ringing()
