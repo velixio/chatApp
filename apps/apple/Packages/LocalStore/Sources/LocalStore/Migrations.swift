@@ -1,3 +1,4 @@
+import AppCore
 import Foundation
 
 private struct Migration {
@@ -32,10 +33,15 @@ public func migrate(_ db: Database) throws {
     for m in migrations {
         try db.transaction { d in
             let current = try d.query("PRAGMA user_version") { Int($0.int(0)) }.first ?? 0
-            if current > latest { throw SchemaTooNew(found: current, supported: latest) }
+            if current > latest {
+                AppEvent.log(.db, "migration", .fail, .from(current), .to(latest), .reason("schema_too_new"))
+                throw SchemaTooNew(found: current, supported: latest)
+            }
             guard m.version > current else { return }
+            let started = Date()
             for s in m.statements { try d.execute(s) }
             try d.execute("PRAGMA user_version = \(m.version)")
+            AppEvent.log(.db, "migration", .ok, .from(current), .to(m.version), .ms(since: started))
         }
     }
 }

@@ -133,7 +133,10 @@ public actor AttachmentService {
                 file = scratch
                 (width, height, thumbnail) = (result.w, result.h, result.thumb)
                 prepared = true
-            } catch { throw AttachmentServiceError.cannotPrepare }
+            } catch {
+                AppEvent.log(.media, "encode", .fail, .kind("photo"), .err(error))
+                throw AttachmentServiceError.cannotPrepare
+            }
         }
         #endif
         try Task.checkCancellation()
@@ -144,13 +147,19 @@ public actor AttachmentService {
         let sealed = try deps.attachments.encrypt(file: file, to: temp)
         progress?(0.3)
         let uploaded: UploadedAttachment
+        let uploadStarted = Date()
         do {
             // The request's own byte progress fills 0.3...0.95 where the transport reports it (Apple's URLSession does).
             uploaded = try await deps.server.uploadAttachment(try Data(contentsOf: temp), progress: { sent in
                 progress?(0.3 + 0.65 * min(max(sent, 0), 1))
             })
+            AppEvent.log(.media, "upload", .ok, .bytes(Int(sealed.cipherSize)), .ms(since: uploadStarted))
         } catch let error as ServerError where error.status == 413 {
+            AppEvent.log(.media, "upload", .fail, .bytes(Int(sealed.cipherSize)), .ms(since: uploadStarted), .code(error.status))
             throw AttachmentServiceError.tooBig
+        } catch {
+            AppEvent.log(.media, "upload", .fail, .bytes(Int(sealed.cipherSize)), .ms(since: uploadStarted), .err(error))
+            throw error
         }
         guard AttachmentID.isValid(uploaded.id) else { throw AttachmentServiceError.invalidAttachmentID }
         try Task.checkCancellation()
@@ -283,6 +292,7 @@ public actor AttachmentService {
         let id = initial.id
         guard AttachmentID.isValid(id) else { throw AttachmentServiceError.invalidAttachmentID }
         let partURL = part(id)
+        let downloadStarted = Date()
         if !fm.fileExists(atPath: partURL.path) { fm.createFile(atPath: partURL.path, contents: nil) }
         var offset = (try? fm.attributesOfItem(atPath: partURL.path)[.size] as? Int64) ?? 0
         if offset > initial.cipherSize { try Data().write(to: partURL); offset = 0 }
@@ -320,6 +330,7 @@ public actor AttachmentService {
             do { try applyProtection(to: dest, .complete) } catch { try? fm.removeItem(at: dest); throw error }
             try? fm.removeItem(at: partURL)
             try deps.repo.setAttachmentState(id: id, state: "local", downloaded: initial.cipherSize, localPath: dest.path)
+            AppEvent.log(.media, "download", .ok, .bytes(Int(initial.cipherSize)), .ms(since: downloadStarted))
             onChange()
         } catch is CancellationError {
             try? deps.repo.setAttachmentState(id: id, state: "remote", downloaded: offset, localPath: nil)
@@ -339,6 +350,11 @@ public actor AttachmentService {
         } catch {
             // Gone from the server (expired) or corrupt: nothing to resume from.
             let restart = (error as? ServerError)?.status == 404 || !(error is ServerError || error is AttachmentServiceError)
+            if let server = error as? ServerError {
+                AppEvent.log(.media, "download", .fail, .bytes(Int(initial.cipherSize)), .ms(since: downloadStarted), .code(server.status), .err(error))
+            } else {
+                AppEvent.log(.media, "download", .fail, .bytes(Int(initial.cipherSize)), .ms(since: downloadStarted), .err(error))
+            }
             if restart { try? fm.removeItem(at: partURL) }
             try? deps.repo.setAttachmentState(id: id, state: "failed", downloaded: restart ? 0 : offset, localPath: nil)
             onChange()

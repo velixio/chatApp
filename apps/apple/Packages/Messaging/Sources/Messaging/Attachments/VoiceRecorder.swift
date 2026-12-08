@@ -1,4 +1,5 @@
 #if canImport(AVFoundation)
+import AppCore
 import AVFoundation
 import Foundation
 
@@ -80,6 +81,7 @@ public final class VoiceRecorder {
         let rec = try AVAudioRecorder(url: url, settings: Self.settings)
         rec.isMeteringEnabled = true
         guard rec.prepareToRecord(),rec.record(forDuration: MediaPlan.Voice.maxDuration) else {
+            AppEvent.log(.media, "voice_record", .fail, .reason("could_not_start"))
             throw VoiceRecorderError.couldNotStart
         }
         recorder = rec
@@ -98,6 +100,7 @@ public final class VoiceRecorder {
         fileURL = nil
         deactivate()
         do { return (try CAFOpusConverter.convertToOgg(caf: url), seconds) } catch {
+            AppEvent.log(.media, "voice_record", .fail, .reason("could_not_convert"), .err(error))
             try? FileManager.default.removeItem(at: url)
             throw VoiceRecorderError.couldNotConvert
         }

@@ -54,6 +54,12 @@ public struct LogShortID: Sendable, Equatable {
     public init(_ id: String) { text = String(id.prefix(8)) }
 }
 
+/// A version string (app or OS). Only digits, dots and dashes are kept, so free text cannot get through.
+public struct LogVersion: Sendable, Equatable {
+    public let text: String
+    public init(_ raw: String) { text = String(raw.filter { $0.isASCII && ($0.isNumber || $0 == "." || $0 == "-") }.prefix(24)) }
+}
+
 /// Typed keys. Add a case here (never a free-form dictionary) when an event needs a new value.
 public enum LogKey: Sendable {
     case ms(Int)
@@ -69,6 +75,8 @@ public enum LogKey: Sendable {
     case to(Int)
     /// A fixed word chosen in code (a string literal), such as `kind=message`.
     case kind(StaticString)
+    case appVersion(LogVersion)
+    case osVersion(LogVersion)
     case reason(StaticString)
     case state(StaticString)
 
@@ -100,6 +108,8 @@ public enum AppEventFormat {
         case .id(let v): return "id=\(clean(v.text))"
         case .from(let v): return "from=\(v)"
         case .to(let v): return "to=\(v)"
+        case .appVersion(let v): return "app=\(v.text)"
+        case .osVersion(let v): return "os=\(v.text)"
         case .kind(let v): return "kind=\(v)"
         case .reason(let v): return "reason=\(v)"
         case .state(let v): return "state=\(v)"

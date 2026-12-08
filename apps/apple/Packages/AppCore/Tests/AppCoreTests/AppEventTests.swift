@@ -66,6 +66,11 @@ import Testing
         #expect(s == "push.x ok ms=1 code=2 err=Sample.plain n=3 attempt=4 bytes=5 wait_ms=6 clean=true id=abcdefgh from=1 to=2 kind=message reason=timeout state=granted")
     }
 
+    @Test func versionsKeepOnlyDigitsAndDots() {
+        #expect(AppEventFormat.pair(.appVersion(LogVersion("0.4.13"))) == "app=0.4.13")
+        #expect(AppEventFormat.pair(.osVersion(LogVersion("Alice's iPhone 27.1"))) == "os=27.1")
+    }
+
     @Test func emitDoesNotCrash() {
         AppEvent.log(.app, "launch", .ok, .ms(5), .kind("cold"))
     }
