@@ -1,0 +1,119 @@
+package admin
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/drag0n-flyer/myApp/server/internal/testkit"
+)
+
+type errGroupsOut struct {
+	Groups []struct {
+		Key         string
+		Kind        string
+		Signature   string
+		Platform    string
+		AppVersions []string
+		Count       int
+		Devices     int
+		Accounts    int
+	}
+	Versions []string
+}
+
+func TestErrorGroupsAndOccurrences(t *testing.T) {
+	m, d, _ := newAccountEnv(t)
+	ana := testkit.Account(t, d, "ana")
+	bob := testkit.Account(t, d, "bob")
+	now := m.d.Now()
+	ins := func(dev, acc string, ago time.Duration, level, cat, msg, plat, ver string) {
+		mustExec(t, d, `insert into device_logs (device_id, account_id, at, level, cat, msg, platform, app_version, received_at)
+			values ($1,$2,$3,$4,$5,$6,$7,$8,now())`, dev, acc, now.Add(-ago), level, cat, msg, plat, ver)
+	}
+	ins(ana.DeviceID, ana.AccountID, time.Hour, "crash", "app.crash", "EXC_BREAKPOINT · resume · App+0x43e7e4\nframe 1\nframe 2", "iphone", "0.5.0")
+	ins(bob.DeviceID, bob.AccountID, 2*time.Hour, "crash", "app.crash", "EXC_BREAKPOINT · resume · App+0x99aa11\nother stack", "iphone", "0.5.1")
+	ins(ana.DeviceID, ana.AccountID, 3*time.Hour, "error", "app.messenger/call", "call 6f1c2d3e-0000-4000-8000-123456789abc failed", "iphone", "0.5.0")
+	ins(bob.DeviceID, bob.AccountID, 4*time.Hour, "error", "app.messenger/call", "call 11111111-2222-4333-8444-555555555555 failed", "iphone", "0.5.0")
+	ins(ana.DeviceID, ana.AccountID, 5*time.Hour, "error", "com.apple.network", "system noise", "iphone", "0.5.0")
+	ins(ana.DeviceID, ana.AccountID, 6*time.Hour, "info", "app.x", "just info", "iphone", "0.5.0")
+	ins(ana.DeviceID, ana.AccountID, 24*10*time.Hour, "crash", "app.crash", "old crash", "iphone", "0.4.0")
+	ins(ana.DeviceID, ana.AccountID, time.Hour, "fault", "app.x", "android thing", "android", "0.5.0")
+
+	get := func(q string) errGroupsOut {
+		t.Helper()
+		rec := call(t, m, "GET", "/admin/api/errors"+q, nil)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", q, rec.Code, rec.Body.String())
+		}
+		var o errGroupsOut
+		decodeBody(t, rec, &o)
+		return o
+	}
+	all := get("")
+	if len(all.Groups) != 4 {
+		t.Fatalf("%+v", all)
+	}
+	g := all.Groups[0]
+	if g.Kind != "crash" || g.Platform != "iphone" || g.Signature != "EXC_BREAKPOINT · resume · App+0x#" ||
+		g.Count != 2 || g.Devices != 2 || g.Accounts != 2 || len(g.AppVersions) != 2 {
+		t.Fatalf("crash group %+v", g)
+	}
+	var call3 int
+	for _, x := range all.Groups {
+		if x.Kind == "error" && x.Signature == "call <id> failed" {
+			call3 = x.Count
+		}
+		if strings.Contains(x.Signature, "noise") || x.Signature == "just info" || x.Signature == "old crash" {
+			t.Errorf("must not be listed: %+v", x)
+		}
+	}
+	if call3 != 2 {
+		t.Fatalf("uuid normalising: %+v", all)
+	}
+	if len(all.Versions) != 2 {
+		t.Fatalf("versions %v", all.Versions)
+	}
+	if o := get("?platform=android"); len(o.Groups) != 1 || o.Groups[0].Kind != "fault" {
+		t.Fatalf("platform %+v", o)
+	}
+	if o := get("?version=0.5.1"); len(o.Groups) != 1 || o.Groups[0].Count != 1 {
+		t.Fatalf("version %+v", o)
+	}
+	if o := get("?days=30"); len(o.Groups) != 5 {
+		t.Fatalf("days %+v", o)
+	}
+	for _, q := range []string{"?platform=palm", "?days=0", "?days=91", "?days=x"} {
+		if rec := call(t, m, "GET", "/admin/api/errors"+q, nil); rec.Code != 400 {
+			t.Errorf("%s: %d", q, rec.Code)
+		}
+	}
+
+	rec := call(t, m, "GET", "/admin/api/errors/occurrences?key="+url.QueryEscape(g.Key), nil)
+	if rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	var occ struct {
+		Occurrences []struct{ DeviceID, AccountID, AppVersion, Msg, LogsLink string }
+	}
+	decodeBody(t, rec, &occ)
+	if len(occ.Occurrences) != 2 || !strings.Contains(occ.Occurrences[0].Msg, "frame 2") ||
+		!strings.HasPrefix(occ.Occurrences[0].LogsLink, "logs.html?id="+ana.AccountID+"&device="+ana.DeviceID+"&since=") {
+		t.Fatalf("%+v", occ)
+	}
+	for _, q := range []string{"", "?key=nope", "?key=info|iphone|x"} {
+		if rec := call(t, m, "GET", "/admin/api/errors/occurrences"+q, nil); rec.Code != 400 {
+			t.Errorf("%s: %d", q, rec.Code)
+		}
+	}
+}
+
+func TestErrorsNeedSession(t *testing.T) {
+	m, _ := newTestModule(t)
+	for _, p := range []string{"/admin/api/errors", "/admin/api/errors/occurrences?key=a|b|c"} {
+		if w := serveReq(m.Handler(), req("GET", p, "", nil)); w.Code != 401 {
+			t.Errorf("%s: %d", p, w.Code)
+		}
+	}
+}
