@@ -15,6 +15,8 @@ Footer under the picker: "This is what appears on the lock screen and in banners
 
 - Applies to message notifications on iPhone, Mac and Android, from push and from the running app.
 - Does not apply to incoming calls: the call screen always shows who is calling.
+- Missed-call notifications: under **Nothing** the caller is hidden (the app name and the usual
+  missed-call text); under the other two choices the caller shows as today.
 - Message requests and chats that already hide content keep doing so under every choice (the
   setting can only hide more, never less).
 - With **Name only** and **Nothing**: no message text in the notification, no inline reply, no
