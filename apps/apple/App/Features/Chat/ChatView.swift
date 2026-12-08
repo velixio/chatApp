@@ -149,6 +149,31 @@ struct ChatView: View {
         }
         .chatDropTarget(enabled: dropEnabled, batch: $dropped)
         .toolbar {
+            #if os(macOS)
+            ToolbarItem(placement: .navigation) {
+                ChatHeaderView(name: chat.map { model.chatName($0) } ?? "", colorKey: contact?.id ?? (ChatID.isGroup(chatID) ? chatID : nil), status: headerSubtitle) {
+                    model.chatInspectorOpen = true
+                }
+            }
+            if chat?.isRequest == false {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if let contactID = chat?.contactID {
+                        Button { model.startCall(contactID: contactID, video: true) } label: { Image(systemName: "video") }
+                            .accessibilityLabel("Video call")
+                            .accessibilityIdentifier("chat.call.video")
+                        Button { model.startCall(contactID: contactID, video: false) } label: { Image(systemName: "phone") }
+                            .accessibilityLabel("Audio call")
+                            .accessibilityIdentifier("chat.call.audio")
+                    }
+                    Button { startSearch() } label: { Image(systemName: "magnifyingglass") }
+                        .accessibilityLabel("Search")
+                        .accessibilityIdentifier("chat.search")
+                    Button { model.chatInspectorOpen.toggle() } label: { Image(systemName: "sidebar.trailing") }
+                        .accessibilityLabel("Info")
+                        .accessibilityIdentifier("chat.menu.info")
+                }
+            }
+            #else
             ToolbarItem(placement: .principal) {
                 ChatHeaderView(name: chat.map { model.chatName($0) } ?? "", colorKey: contact?.id ?? (ChatID.isGroup(chatID) ? chatID : nil), status: headerSubtitle) {
                     open(.info(chatID: chatID))
@@ -164,17 +189,9 @@ struct ChatView: View {
                             .accessibilityLabel("Audio call")
                             .accessibilityIdentifier("chat.call.audio")
                     }
-                    #if os(macOS)
-                    // Mockup 13: video, voice and search sit in the header on the Mac.
-                    Button { startSearch() } label: { Image(systemName: "magnifyingglass") }
-                        .accessibilityLabel("Search")
-                        .accessibilityIdentifier("chat.search")
-                    #endif
                     Menu {
-                        #if os(iOS)
                         Button("Search", systemImage: "magnifyingglass") { startSearch() }
                             .accessibilityIdentifier("chat.menu.search")
-                        #endif
                         Button("Chat info", systemImage: "info.circle") { open(.info(chatID: chatID)) }
                             .accessibilityIdentifier("chat.menu.info")
                     } label: { Label("More", systemImage: "ellipsis.circle") }
@@ -182,7 +199,14 @@ struct ChatView: View {
                         .accessibilityIdentifier("chat.menu")
                 }
             }
+            #endif
         }
+        #if os(macOS)
+        .inspector(isPresented: $model.chatInspectorOpen) {
+            ChatInfoView(chatID: chatID, model: model)
+                .inspectorColumnWidth(min: 280, ideal: 300, max: 320)
+        }
+        #endif
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)

@@ -200,7 +200,7 @@ extension View {
     /// On the Mac the info page is an inspector-width column, not a stretched phone screen.
     @ViewBuilder func inspectorWidth() -> some View {
         #if os(macOS)
-        self.frame(maxWidth: 520).frame(maxWidth: .infinity)
+        self.frame(maxWidth: 520).frame(maxWidth: .infinity)  // the inspector column (320 max) narrows it
         #else
         self
         #endif
