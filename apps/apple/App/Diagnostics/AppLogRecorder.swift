@@ -23,12 +23,12 @@ final class AppLogRecorder {
 
     init(client: @escaping @MainActor () -> ServerClient?) {
         self.client = client
-        // Crash and hang reports from MetricKit go to our server whatever the opt-in crash reporter is set to.
-        crashReceiver.onLines = { [weak self] lines in Task { @MainActor in await self?.record(lines) } }
-        MXMetricManager.shared.add(crashReceiver)
         let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         fileURL = base?.appendingPathComponent("app-logs.json")
         queue = fileURL.flatMap { try? Data(contentsOf: $0) }.flatMap(AppLogQueue.decode) ?? AppLogQueue()
+        // Crash and hang reports from MetricKit go to our server whatever the opt-in crash reporter is set to.
+        crashReceiver.onLines = { [weak self] lines in Task { @MainActor in await self?.record(lines) } }
+        MXMetricManager.shared.add(crashReceiver)
     }
 
     // MARK: - Lifecycle
