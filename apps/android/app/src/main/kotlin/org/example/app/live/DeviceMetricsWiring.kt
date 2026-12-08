@@ -42,7 +42,11 @@ private const val ENGINE_POLL_MS = 2_000L
  * [DeviceMetricsPolicy], which decides what is kept and when it is sent. Nothing heavy runs at install: the graph is
  * only touched once the first activity starts.
  */
-class DeviceMetricsWiring private constructor(private val app: Application, private val graph: () -> AppGraph) {
+class DeviceMetricsWiring private constructor(
+    private val app: Application,
+    private val graph: () -> AppGraph,
+    private val onCallEnd: () -> Unit,
+) {
     private val policy = DeviceMetricsPolicy()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val uploading = Mutex()
@@ -126,7 +130,10 @@ class DeviceMetricsWiring private constructor(private val app: Application, priv
                 call = now
                 when {
                     was == null && now != null -> scope.launch { record(MetricEvent.CallStart) }
-                    was != null && now == null -> scope.launch { record(MetricEvent.CallEnd) }
+                    was != null && now == null -> {
+                        scope.launch { record(MetricEvent.CallEnd) }
+                        onCallEnd()
+                    }
                 }
             }
         } catch (e: CancellationException) {
@@ -202,8 +209,8 @@ class DeviceMetricsWiring private constructor(private val app: Application, priv
     }
 
     companion object {
-        fun install(app: Application, graph: () -> AppGraph) {
-            DeviceMetricsWiring(app, graph).install()
+        fun install(app: Application, onCallEnd: () -> Unit = {}, graph: () -> AppGraph) {
+            DeviceMetricsWiring(app, graph, onCallEnd).install()
         }
     }
 }
