@@ -59,6 +59,7 @@ enum class LogOp(val area: LogArea, val op: String) {
     CryptoCommit(LogArea.Crypto, "commit"),
     CryptoKeyPackageUpload(LogArea.Crypto, "key_package_upload"),
     CryptoEpochMismatch(LogArea.Crypto, "epoch_mismatch"),
+    CryptoEncrypt(LogArea.Crypto, "encrypt"),
 
     PushPermission(LogArea.Push, "permission"),
     PushToken(LogArea.Push, "token"),
