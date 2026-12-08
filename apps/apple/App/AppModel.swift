@@ -1169,15 +1169,23 @@ final class AppModel {
         // A second tap while the check runs does not start a second call.
         guard !checkingCallStart else { return }
         checkingCallStart = true
+        // A video call asks for the camera now, at the tap, so the prompt comes before the call screen and never sits in
+        // the answer path. Already decided: nothing is asked.
+        if video, CameraAccess.status == .notDetermined { Task { _ = await CameraAccess.ensure() } }
         Task {
             defer { checkingCallStart = false }
-            // The ring is sealed with the conversation's keys: every active device of the contact must be in it.
-            await self.messaging?.contactDevices.beforeCall(with: contactID)
-            await CallStartCheck.startIfAllowed(
-                signaling,
-                start: { [weak self] in self?.calls.start(with: contact, video: video) },
-                callsOff: { [weak self] in self?.callsOffAlert = true },
-                suspended: { [weak self] in self?.callsSuspendedAlert = true })
+            // The ring is sealed with the conversation's keys: every active device of the contact must be in it, so the
+            // device reconcile (capped by its own timeout) still finishes before the call starts. It runs beside the
+            // check, which also fetches the TURN servers into the cache the call's own setup then reads, so the two
+            // overlap and the call starts after the slower one, not after both.
+            async let reconciled: Void? = await self.messaging?.contactDevices.beforeCall(with: contactID)
+            let verdict = await CallStartCheck.run(signaling)
+            _ = await reconciled
+            switch verdict {
+            case .go: self.calls.start(with: contact, video: video)
+            case .callsOff: self.callsOffAlert = true
+            case .suspended: self.callsSuspendedAlert = true
+            }
         }
     }
 

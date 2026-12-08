@@ -1083,7 +1083,7 @@ class AppGraphTest {
         override val events = MutableSharedFlow<MediaEvent>(extraBufferCapacity = 8)
         @Volatile var closed = false
         private val sdp = "v=0\r\na=fingerprint:sha-256 AA:BB\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"
-        override suspend fun configure(iceServers: List<IceServer>, policy: IceTransportPolicy, video: Boolean) = Unit
+        override suspend fun configure(iceServers: List<IceServer>, policy: IceTransportPolicy, video: Boolean, caller: Boolean) = Unit
         override suspend fun makeOffer(receive: AudioProfile, iceRestart: Boolean) = sdp
         override suspend fun acceptOffer(sdp: String, send: AudioProfile, receive: AudioProfile) = this.sdp
         override suspend fun acceptAnswer(sdp: String, send: AudioProfile) = Unit

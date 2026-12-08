@@ -27,9 +27,12 @@ public final class CallRunner {
     private var previews: [String: (session: MediaSession, events: Task<Void, Never>)] = [:]
     private var iceConfig: (servers: [IceServer], policy: IceTransportPolicy)?
     private var tail: Task<Void, Never>?
+    /// The ring goes out beside the media setup, not behind it; later signals to the peer wait for it.
+    private var inviteTask: Task<Void, Never>?
     private var ticker: Task<Void, Never>?
     private var mediaEvents: Task<Void, Never>?
     private var generation = 0
+    private var phases: CallPhaseTimer
 
     public init(context: CallContext, callID: String, contactID: String,
                 signaling: CallSignaling, sealer: CallSignalSealer, clock: Clock,
@@ -40,6 +43,7 @@ public final class CallRunner {
                 onStats: @escaping @MainActor (MediaStats) -> Void = { _ in },
                 log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.machine = CallSessionMachine(context: context, clock: clock)
+        self.phases = CallPhaseTimer(callID: callID, caller: true, clock: clock)
         self.callID = callID; self.contactID = contactID
         self.signaling = signaling; self.sealer = sealer; self.clock = clock
         self.makeMedia = makeMedia; self.publish = publish; self.record = record
@@ -54,6 +58,7 @@ public final class CallRunner {
 
     /// Feeds the machine and runs what it asks for. State changes and history go out at once; I/O is queued in order.
     public func handle(_ input: CallInput) {
+        notePhase(for: input)
         process(machine.handle(input))
         firePendingRestart()
     }
@@ -68,6 +73,25 @@ public final class CallRunner {
         guard canRestart else { return }
         pendingRestart = false
         process(machine.handle(.pathChanged))
+    }
+
+    private func phase(_ name: String) {
+        if let line = phases.mark(name) { log(line) }
+    }
+
+    private func notePhase(for input: CallInput) {
+        switch input {
+        case .start: phase("call.tap")
+        case .incoming:
+            phases = CallPhaseTimer(callID: callID, caller: false, clock: clock)
+            phase("ring.received")
+        case .answer: phase("answer.tapped")
+        case .localOffer: phase("offer.ready")
+        case .media(.iceState(.checking)): phase("ice.checking")
+        case .media(.iceState(.connected)), .media(.iceState(.completed)): phase("ice.connected")
+        case .media(.remoteVideo(true)): phase("remote.first_frame")
+        default: break
+        }
     }
 
     private func process(_ effects: [CallEffect]) {
@@ -95,6 +119,7 @@ public final class CallRunner {
             handle(.server(event))
         case .answered(let id, let device, let payload):
             guard sameCall(id) else { return }
+            phase("answered.received")
             handle(.server(event))
             await open(payload, from: device)
         case .signal(let id, let device, let payload):
@@ -155,9 +180,12 @@ public final class CallRunner {
 
     /// Waits until every queued effect (and the inputs they cause) has run.
     public func settled() async {
-        while let t = tail {
-            await t.value
-            if tail == t { break }
+        while true {
+            let t = tail, i = inviteTask
+            guard t != nil || i != nil else { return }
+            await t?.value
+            await i?.value
+            if tail == t, inviteTask == i { return }
         }
     }
 
@@ -177,9 +205,18 @@ public final class CallRunner {
 
     // MARK: - Effects
 
-    private func enqueue(_ effects: [CallEffect]) {
-        let previous = tail
+    private func enqueue(_ effectsIn: [CallEffect]) {
+        var effects = effectsIn
         let gen = generation
+        if let i = effects.firstIndex(where: { if case .sendInvite = $0 { true } else { false } }) {
+            let invite = effects.remove(at: i)
+            inviteTask = Task { [weak self] in
+                guard let self else { return }
+                await self.run([invite], generation: gen)
+            }
+            if effects.isEmpty { return }
+        }
+        let previous = tail
         tail = Task { [weak self] in
             await previous?.value
             guard let self else { return }
@@ -215,6 +252,7 @@ public final class CallRunner {
         case .publish, .recordHistory: break   // handled in `handle`
         case .configureMedia(let policy, let video):
             let servers = try await signaling.iceServers()
+            phase("turn.fetched")
             iceConfig = (servers, policy)
             let m = makeMedia()
             media = m
@@ -222,14 +260,19 @@ public final class CallRunner {
             mediaEvents = Task { [weak self] in
                 for await e in m.events { self?.handle(.media(e)) }
             }
-            try await m.configure(iceServers: servers, policy: policy, video: video)
+            try await m.configure(iceServers: servers, policy: policy, video: video, caller: machine.isOutgoing)
+            phase("pc.configured")
         case .sendInvite(let p):
             try await signaling.invite(callID: callID, to: contactID, video: p.video ?? false,
                                        payload: try await sealer.seal(p, to: contactID))
-        case .sendAnswer(let p): try await signaling.answer(callID: callID, payload: try await sealer.seal(p, to: contactID))
-        case .sendSignal(let p): try await signaling.signal(callID: callID, payload: try await sealer.seal(p, to: contactID))
-        case .sendDecline: try await signaling.decline(callID: callID)
-        case .sendHangup: try await signaling.hangup(callID: callID)
+            phase("invite.sent")
+        case .sendAnswer(let p):
+            await inviteTask?.value
+            try await signaling.answer(callID: callID, payload: try await sealer.seal(p, to: contactID))
+            phase("answer.sent")
+        case .sendSignal(let p): await inviteTask?.value; try await signaling.signal(callID: callID, payload: try await sealer.seal(p, to: contactID))
+        case .sendDecline: await inviteTask?.value; try await signaling.decline(callID: callID)
+        case .sendHangup: await inviteTask?.value; try await signaling.hangup(callID: callID)
         case .makeOffer(let receive, let restart):
             guard let m = media else { throw RunnerError.noMedia }
             handle(.localOffer(try await m.makeOffer(receive: receive, iceRestart: restart)))
@@ -242,7 +285,9 @@ public final class CallRunner {
         case .rollback: try await media?.rollback()
         case .addCandidate(let c): try await media?.add(c)
         case .setAudioMaxBitrate(let bps): await media?.setAudioMaxBitrate(bps)
-        case .setVideo(let tier, let ceiling): await media?.setVideo(tier, ceiling: ceiling)
+        case .setVideo(let tier, let ceiling):
+            await media?.setVideo(tier, ceiling: ceiling)
+            if tier != nil { phase("camera.first_local_frame") }   // capture started; the first frame follows within a frame time
         case .setMuted(let on): await media?.setMuted(on)
         case .setNoiseSuppression(let mode): await media?.setNoiseSuppression(mode)
         case .closeMedia:
@@ -254,7 +299,9 @@ public final class CallRunner {
             media = nil
             await closeAllPreviews()
             await m?.close()
-        case .openAudio: await media?.setAudioOpen(true)
+        case .openAudio:
+            await media?.setAudioOpen(true)
+            phase("audio.activated")
         case .previewAccept(let device, let sdp): try await previewAccept(device, sdp)
         case .previewAddCandidate(let device, let c): try? await previews[device]?.session.add(c)
         case .previewVideo(let device, let on):
@@ -353,6 +400,7 @@ public final class CallRunner {
     private func stats(_ s: MediaStats) {
         guard !isFinished else { return }
         log("audio codec \(s.audioCodec ?? "unknown"), available \(Int(s.availableOutgoingBitrate ?? 0)) bps")
+        if s.bytesReceived > 0 { phase("audio.first_packet") }
         onStats(s)
         handle(.stats(s))
     }

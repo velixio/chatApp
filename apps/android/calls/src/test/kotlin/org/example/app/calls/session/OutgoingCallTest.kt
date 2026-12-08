@@ -74,6 +74,12 @@ class OutgoingCallTest {
         assertEquals(CoreMode.valueOf(ownCeiling.name), s.m.state?.effectiveMode)
     }
 
+    @Test fun theInviteIsFirstSoTheRingDoesNotWaitForMediaSetup() {
+        val s = started()
+        assertTrue(s.fx.first() is CallEffect.SendFrame && (s.fx.first() as CallEffect.SendFrame).type == CallFrame.INVITE)
+        assertTrue(CallEffect.ConfigureMedia(IceTransportPolicy.All, video = false) in s.fx)
+    }
+
     @Test fun strangerForcesRelay() {
         val s = started(context = outCtx(isContact = false))
         assertTrue(CallEffect.ConfigureMedia(IceTransportPolicy.Relay, video = false) in s.fx)

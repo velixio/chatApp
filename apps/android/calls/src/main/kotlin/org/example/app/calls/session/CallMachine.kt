@@ -226,10 +226,12 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
             contactId = contact.id, phase = CallPhase.Ringing, isVideoCall = video, isVideoOn = videoOn,
             effectiveMode = ceiling.core(), network = context.network, isSpeakerOn = video,
         )
+        // Ring first: the invite goes out as soon as the call id exists. The engine sends it beside the media setup
+        // (TURN fetch, peer connection, camera), not behind it; ICE candidates still wait for the peer connection.
         return listOf(
+            CallEffect.SendFrame(CallFrame.INVITE, CallSignalPayload(Kind.ring, id, video = video, ceiling = ceiling, preview = if (ringPreview) true else null)),
             CallEffect.ConfigureMedia(relayPolicy(), video),
             CallEffect.SetNoiseSuppression(context.settings.noiseSuppression),
-            CallEffect.SendFrame(CallFrame.INVITE, CallSignalPayload(Kind.ring, id, video = video, ceiling = ceiling, preview = if (ringPreview) true else null)),
             CallEffect.Publish(state),
         )
     }

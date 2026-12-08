@@ -94,6 +94,8 @@ private func peerOffer(_ f: String, sdpFP: String? = nil) -> CallSignalPayload {
         _ = m.handle(.stats(MediaStats(availableOutgoingBitrate: 75_000, bweCeiling: 75_000)))
         let fx = m.handle(.setVideo(true))
         #expect(fx.contains(.setVideo(.p360, ceiling: .high)))
+        // Audio to video: the camera starts at once; the video line already exists, so no offer comes before it.
+        #expect(!fx.contains { if case .makeOffer = $0 { true } else { false } })
         #expect(m.state?.isVideoOn == true)
     }
 

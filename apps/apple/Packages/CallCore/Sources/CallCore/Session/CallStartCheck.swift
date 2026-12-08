@@ -9,7 +9,7 @@ public enum CallStartCheck: Equatable, Sendable {
 
     /// Asks for the ICE servers. The answer is kept by `IceServerCache`, so the call's own setup does not ask again.
     /// A check that takes longer than `limit` gives way: the call proceeds as it did before the check existed.
-    public static func run(_ signaling: CallSignaling, limit: Duration = .seconds(3)) async -> CallStartCheck {
+    public static func run(_ signaling: CallSignaling, limit: Duration = .seconds(1)) async -> CallStartCheck {
         await withTaskGroup(of: CallStartCheck.self) { group in
             group.addTask {
                 do {

@@ -22,6 +22,9 @@ public enum MediaEvent: Sendable, Equatable {
 public protocol MediaSession: AnyObject, Sendable {
     var events: AsyncStream<MediaEvent> { get }
     func configure(iceServers: [IceServer], policy: IceTransportPolicy, video: Bool) async throws
+    /// `caller` is true for the side that rings: it gathers candidates during the ring (`MediaLogic.candidatePoolSize`).
+    /// The callee gathers nothing until it has its offer. The default ignores the role.
+    func configure(iceServers: [IceServer], policy: IceTransportPolicy, video: Bool, caller: Bool) async throws
     func makeOffer(receive: AudioProfile, iceRestart: Bool) async throws -> String
     func acceptOffer(_ sdp: String, send: AudioProfile, receive: AudioProfile) async throws -> String
     func acceptAnswer(_ sdp: String, send: AudioProfile) async throws
@@ -46,6 +49,9 @@ public protocol MediaSession: AnyObject, Sendable {
 }
 
 public extension MediaSession {
+    func configure(iceServers: [IceServer], policy: IceTransportPolicy, video: Bool, caller: Bool) async throws {
+        try await configure(iceServers: iceServers, policy: policy, video: video)
+    }
     /// A session that cannot share its camera makes no preview connections.
     func makePreviewSession() async -> MediaSession? { nil }
     func adoptCamera(from other: MediaSession) async {}

@@ -193,7 +193,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     /** Test hook: the flattened stats report (the `outbound-rtp` payload counters are not in [MediaStats]). */
     internal suspend fun rawStatsForTesting(): List<RawStat> = rawStats()
 
-    override suspend fun configure(iceServers: List<IceServer>, policy: IceTransportPolicy, video: Boolean) {
+    override suspend fun configure(iceServers: List<IceServer>, policy: IceTransportPolicy, video: Boolean, caller: Boolean) {
         synchronized(lock) {
             if (closed) throw MediaSessionException("closed")
             if (pc != null) throw MediaSessionException("already configured")
@@ -204,7 +204,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             icePolicy = policy
         }
         val observer = Observer(null)
-        val peer = f.createPeerConnection(rtcConfig(iceServers, policy), observer) ?: throw MediaSessionException("no peer connection")
+        val peer = f.createPeerConnection(rtcConfig(iceServers, policy, caller), observer) ?: throw MediaSessionException("no peer connection")
         try {
             attach(f, peer, video)
         } catch (e: Exception) {
@@ -220,7 +220,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         synchronized(lock) { if (!closed) CallVideo.publish(surface) }
     }
 
-    private fun rtcConfig(iceServers: List<IceServer>, policy: IceTransportPolicy) = PeerConnection.RTCConfiguration(
+    private fun rtcConfig(iceServers: List<IceServer>, policy: IceTransportPolicy, caller: Boolean = false) = PeerConnection.RTCConfiguration(
         iceServers.map {
             PeerConnection.IceServer.builder(it.urls).setUsername(it.username).setPassword(it.credential).createIceServer()
         },
@@ -229,6 +229,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
         rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+        iceCandidatePoolSize = org.example.app.calls.session.CallPhaseTimer.candidatePoolSize(caller)
         iceTransportsType = when (policy) {
             IceTransportPolicy.Relay -> PeerConnection.IceTransportsType.RELAY
             IceTransportPolicy.All -> PeerConnection.IceTransportsType.ALL

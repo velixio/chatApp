@@ -41,6 +41,12 @@ private func published(_ fx: [CallEffect]) -> CallState? {
         #expect(m.state?.effectiveMode == ceiling)
     }
 
+    @Test func theInviteIsFirstSoTheRingDoesNotWaitForMediaSetup() {
+        let (_, _, fx) = started(video: true, context: ctx(network: .wifi))
+        guard case .sendInvite = fx.first else { Issue.record("first effect is \(String(describing: fx.first))"); return }
+        #expect(fx.contains(.configureMedia(policy: .all, video: true)))
+    }
+
     @Test func videoCallStartsTheCameraWhileRinging() {
         let (_, _, fx) = started(video: true, context: ctx(network: .wifi))
         let cfg = fx.firstIndex(of: .configureMedia(policy: .all, video: true))

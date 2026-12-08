@@ -19,7 +19,8 @@ data class IceServer(val urls: List<String>, val username: String, val credentia
  */
 interface MediaSession {
     val events: Flow<MediaEvent>
-    suspend fun configure(iceServers: List<IceServer>, policy: IceTransportPolicy, video: Boolean)
+    /** [caller] is true for the side that rings: it gathers candidates during the ring ([CallPhaseTimer.candidatePoolSize]). */
+    suspend fun configure(iceServers: List<IceServer>, policy: IceTransportPolicy, video: Boolean, caller: Boolean = false)
     suspend fun makeOffer(receive: AudioProfile, iceRestart: Boolean): String
     suspend fun acceptOffer(sdp: String, send: AudioProfile, receive: AudioProfile): String
     suspend fun acceptAnswer(sdp: String, send: AudioProfile)

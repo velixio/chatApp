@@ -109,7 +109,8 @@ class LiveCallEngineTest {
         @Volatile var closeDelayMs = 0L
         @Volatile var configured = false
         @Volatile var lastIce: List<IceServer> = emptyList()
-        override suspend fun configure(iceServers: List<IceServer>, policy: IceTransportPolicy, video: Boolean) { lastIce = iceServers; configured = true }
+        @Volatile var lastCaller: Boolean? = null
+        override suspend fun configure(iceServers: List<IceServer>, policy: IceTransportPolicy, video: Boolean, caller: Boolean) { lastIce = iceServers; lastCaller = caller; configured = true }
         val offers = mutableListOf<Boolean>()
         val offerProfiles = mutableListOf<AudioProfile>()
         override suspend fun makeOffer(receive: AudioProfile, iceRestart: Boolean): String { offers += iceRestart; offerProfiles += receive; return SDP }
@@ -231,17 +232,36 @@ class LiveCallEngineTest {
     }
 
     @Test
-    fun theServerCheckBeforeACallWaitsThreeSecondsAtMostThenTheCallGoesOnAsBefore() = runTest(UnconfinedTestDispatcher()) {
+    fun theServerCheckBeforeACallWaitsOneSecondAtMostThenTheCallGoesOnAsBefore() = runTest(UnconfinedTestDispatcher()) {
         val h = harness()
         h.signaling.iceGate = CompletableDeferred() // the server never answers
         h.engine.start("bob", video = false)
         runCurrent()
         assertEquals(emptyList(), h.controller.log)
-        advanceTimeBy(2_900)
+        advanceTimeBy(900)
         assertEquals(emptyList(), h.controller.log, "still asking")
         advanceTimeBy(200)
         runCurrent()
         assertTrue(h.controller.log.any { it.startsWith("outgoing:") }, "the call went on")
+    }
+
+    @Test
+    fun theRingGoesOutWhileTheMediaSetupIsStillWaitingForTheServersAndTheCallerGathersEarly() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.signaling.iceGate = CompletableDeferred() // never answers: the pre-flight gives way after a second, then configure waits too
+        h.engine.start("bob", video = true)
+        advanceTimeBy(1_100)
+        runCurrent()
+        assertEquals(listOf(CallFrame.INVITE), h.signaling.frames, "the ring did not wait for the media setup")
+        assertEquals(false, h.session.configured)
+    }
+
+    @Test
+    fun theMediaSessionKnowsItIsTheCaller() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.engine.start("bob", video = false)
+        runCurrent()
+        assertEquals(true, h.session.lastCaller)
     }
 
     @Test

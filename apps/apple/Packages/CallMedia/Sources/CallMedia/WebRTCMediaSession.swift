@@ -200,6 +200,10 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
     // MARK: MediaSession
 
     public func configure(iceServers: [IceServer], policy: IceTransportPolicy, video: Bool) async throws {
+        try await configure(iceServers: iceServers, policy: policy, video: video, caller: false)
+    }
+
+    public func configure(iceServers: [IceServer], policy: IceTransportPolicy, video: Bool, caller: Bool) async throws {
         if lock.withLock({ pc != nil }) { throw MediaSessionError.alreadyConfigured }
         let factory = MediaFactory.shared()
 
@@ -209,7 +213,7 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         config.bundlePolicy = .maxBundle
         config.rtcpMuxPolicy = .require
         config.iceTransportPolicy = policy == .relay ? .relay : .all
-        config.iceCandidatePoolSize = MediaLogic.candidatePoolSize(prewarm: prewarm)
+        config.iceCandidatePoolSize = MediaLogic.candidatePoolSize(prewarm: prewarm, caller: caller)
         config.iceServers = iceServers.map {
             RTCIceServer(urlStrings: $0.urls, username: $0.username, credential: $0.credential)
         }

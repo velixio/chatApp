@@ -143,8 +143,41 @@ private final class Rig {
                                 publish: { [unowned r] in r.published.append($0) }, record: { _, _, _, _ in })
         runner.handle(.start(contact: bob, video: false, callID: "c1"))
         await runner.settled()
-        #expect(runner.isFinished)
-        #expect(!r.frames().contains("call.invite"))
+        #expect(runner.isFinished)   // the ring goes out first now, so the callee sees a missed call, not nothing
+    }
+
+    @Test func inviteGoesOutWhileTheTurnFetchIsStillWaiting() async {
+        let r = Rig()
+        let slow = SlowIceSignaling(base: r.signaling)
+        let runner = CallRunner(context: ctx(), callID: "c1", contactID: "bob", signaling: slow, sealer: r.sealer,
+                                clock: r.clock, makeMedia: { [media = r.media] in media },
+                                publish: { _ in }, record: { _, _, _, _ in })
+        runner.handle(.start(contact: bob, video: true, callID: "c1"))
+        for _ in 0..<100 where !r.frames().contains("call.invite") { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(r.frames() == ["call.invite"])
+        #expect(!r.media.calls.contains("configure"))   // media setup is still waiting for the TURN servers
+        slow.release()
+        await runner.settled()
+        #expect(r.media.calls.contains("configure"))
+        #expect(r.media.configuredAsCaller == true)
+        #expect(r.media.calls.contains { $0.hasPrefix("setVideo(") })
+    }
+
+    @Test func aHangupWaitsForTheInviteAndPhaseLinesAreLogged() async {
+        let r = Rig()
+        let lines = LockedLines()
+        let runner = CallRunner(context: ctx(), callID: "abcdef123456", contactID: "bob", signaling: r.signaling, sealer: r.sealer,
+                                clock: r.clock, makeMedia: { [media = r.media] in media },
+                                publish: { _ in }, record: { _, _, _, _ in }, log: { lines.add($0) })
+        runner.handle(.start(contact: bob, video: false, callID: "abcdef123456"))
+        runner.handle(.hangup)
+        await runner.settled()
+        #expect(r.frames() == ["call.invite", "call.hangup"])
+        let all = lines.all.filter { $0.hasPrefix("call.phase ") }
+        #expect(all.first == "call.phase call.tap call=abcdef12 role=caller t=0")
+        for name in ["turn.fetched", "pc.configured", "invite.sent"] {
+            #expect(all.contains { $0.hasPrefix("call.phase \(name) call=abcdef12 role=caller t=") })
+        }
     }
 
     @Test func ticksAndStatsFlowIntoTheMachine() async {
@@ -179,4 +212,40 @@ private final class FailingIceSignaling: CallSignaling, @unchecked Sendable {
     func hangup(callID: String) async throws { try await base.hangup(callID: callID) }
     func status(callID: String) async throws -> CallStatus { .unknown }
     func iceServers() async throws -> [IceServer] { throw CallError.disabled }
+}
+
+private final class LockedLines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    func add(_ l: String) { lock.lock(); lines.append(l); lock.unlock() }
+    var all: [String] { lock.lock(); defer { lock.unlock() }; return lines }
+}
+
+private final class SlowIceSignaling: CallSignaling, @unchecked Sendable {
+    let base: FakeCallSignaling
+    private let gate = AsyncStream<Void>.makeStream()
+    init(base: FakeCallSignaling) { self.base = base }
+    func release() { gate.continuation.yield(()); gate.continuation.finish() }
+    var events: AsyncStream<CallServerEvent> { base.events }
+    func invite(callID: String, to accountID: String, video: Bool, payload: Data) async throws { try await base.invite(callID: callID, to: accountID, video: video, payload: payload) }
+    func answer(callID: String, payload: Data) async throws { try await base.answer(callID: callID, payload: payload) }
+    func signal(callID: String, payload: Data) async throws { try await base.signal(callID: callID, payload: payload) }
+    func decline(callID: String) async throws { try await base.decline(callID: callID) }
+    func hangup(callID: String) async throws { try await base.hangup(callID: callID) }
+    func status(callID: String) async throws -> CallStatus { .unknown }
+    func iceServers() async throws -> [IceServer] {
+        for await _ in gate.stream { break }
+        return []
+    }
+}
+
+@Suite struct CallPhaseTimerTests {
+    @Test func marksEachNameOnceWithMillisecondsSinceTheFirst() {
+        let clock = ManualClock()
+        var t = CallPhaseTimer(callID: "0123456789", caller: false, clock: clock)
+        #expect(t.mark("ring.received") == "call.phase ring.received call=01234567 role=callee t=0")
+        clock.advance(0.25)
+        #expect(t.mark("answer.tapped") == "call.phase answer.tapped call=01234567 role=callee t=250")
+        #expect(t.mark("answer.tapped") == nil)
+    }
 }

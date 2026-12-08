@@ -87,7 +87,7 @@ private final class FakeConnection: CallConnection, @unchecked Sendable {
         r.handle(.start(contact: bob, video: false, callID: "c1"))
         await r.settled()
         #expect(states().last??.phase == .ended(.failed))
-        #expect(base.sent.map(\.frame) == ["call.hangup"])
+        #expect(base.sent.map(\.frame) == ["call.invite", "call.hangup"])   // the ring went out first, the hangup ends it
     }
 
     @Test func answeredCalleeFailureHangsUp() async {

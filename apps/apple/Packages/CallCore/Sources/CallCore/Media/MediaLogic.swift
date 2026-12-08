@@ -17,8 +17,9 @@ public enum MediaLogic {
         }
     }
 
-    /// `iceCandidatePoolSize` is 1 only when prewarming.
-    public static func candidatePoolSize(prewarm: Bool) -> Int32 { prewarm ? 1 : 0 }
+    /// `iceCandidatePoolSize`: 2 for the caller, so gathering runs while the call rings; otherwise 1 when prewarming, else 0.
+    /// The callee stays at 0 until it has consented (its candidates reveal its address).
+    public static func candidatePoolSize(prewarm: Bool, caller: Bool = false) -> Int32 { caller ? 2 : (prewarm ? 1 : 0) }
 
     /// A relay-only call needs at least one TURN server to gather anything.
     public static func hasTurn(_ servers: [IceServer]) -> Bool {
