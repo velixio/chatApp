@@ -314,4 +314,12 @@ private struct SeededRNG: RandomNumberGenerator {
         for _ in 0..<30 { _ = a.ingest(MediaStats(availableOutgoingBitrate: 19_000, bweCeiling: 21_000)) }
         #expect(a.currentMode == .ultraLow)
     }
+
+    @Test func videoWantedAtHighStepsUpWhenEstimateRisesPastNextTier() {
+        var a = QualityAdaptor(ceiling: .high, videoWanted: true)
+        // Start low, as after a drop, then let the estimate rise well past the p360 need.
+        for _ in 0..<3 { _ = a.ingest(sample(160_000)) }
+        for _ in 0..<60 { _ = a.ingest(sample(900_000)) }
+        #expect(a.currentTier == .p360)
+    }
 }

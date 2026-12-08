@@ -3,6 +3,7 @@ import AVFoundation
 import CoreMedia
 import AppCore
 import CallCore
+import os
 @preconcurrency import WebRTC
 
 public enum MediaSessionError: Error, Equatable {
@@ -33,7 +34,12 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
     private var bweMax: Int?            // the ceiling last applied
     private var statsSampler: StatsSampler?
     private var videoController: VideoController?
-    private var remoteRenderers: [any RTCVideoRenderer] = []   // behind `lock`
+    private var remoteRenderers: [RemoteRendererForwarder] = []   // behind `lock`
+    /// Strong reference to the remote track wrapper: `RTCRtpReceiver.track` makes a new wrapper per call and a
+    /// wrapper's dealloc removes the sinks added through it. Behind `lock`.
+    private var remoteTrack: RTCVideoTrack?
+    private var lastLoggedRemoteFrames = -1                        // behind `lock`
+    private static let log = Logger(subsystem: "app.messenger", category: "calls")
     private var localRenderers: [any RTCVideoRenderer] = []    // behind `lock`
     private var localAttachments = 0                           // renderers handed to the video track (tests); behind `lock`
     private var closed = false
@@ -78,16 +84,17 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
     /// Shows the other side's video in `renderer` (an `RTCMTLVideoView`). The renderer is kept until removed
     /// and is attached to the remote track as soon as one exists, so adding it before the call connects is fine.
     public func addRemoteRenderer(_ renderer: any RTCVideoRenderer) {
-        lock.withLock { remoteRenderers.append(renderer) }
+        lock.withLock { remoteRenderers.append(RemoteRendererForwarder(renderer)) }
         refreshRemoteRenderers()
     }
 
     public func removeRemoteRenderer(_ renderer: any RTCVideoRenderer) {
-        let (pc, ours): (RTCPeerConnection?, RTCRtpSender?) = lock.withLock {
-            remoteRenderers.removeAll { $0 === renderer }
-            return (self.pc, videoSender)
+        let (track, removed): (RTCVideoTrack?, [RemoteRendererForwarder]) = lock.withLock {
+            let gone = remoteRenderers.filter { $0.target === renderer }
+            remoteRenderers.removeAll { $0.target === renderer }
+            return (remoteTrack, gone)
         }
-        Self.remoteVideoTrack(of: pc, ours: ours)?.remove(renderer)
+        for f in removed { track?.remove(f) }
     }
 
     /// Shows the camera preview in `renderer`. Frames arrive while video is on.
@@ -109,12 +116,44 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         await controller?.switchCamera()
     }
 
-    /// Attaches every registered remote renderer to the remote video track, once there is one (adding twice is a no-op).
+    /// Attaches every registered remote renderer to the stored remote video track wrapper, once there is one.
+    /// The wrapper is kept (see `remoteTrack`); it is replaced only when the native track id changes.
     private func refreshRemoteRenderers() {
-        let (pc, ours, renderers): (RTCPeerConnection?, RTCRtpSender?, [any RTCVideoRenderer]) =
-            lock.withLock { (self.pc, videoSender, remoteRenderers) }
-        guard let track = Self.remoteVideoTrack(of: pc, ours: ours) else { return }   // WebRTC is queried outside the lock
-        for r in renderers { track.add(r) }
+        let (pc, ours): (RTCPeerConnection?, RTCRtpSender?) = lock.withLock { (self.pc, videoSender) }
+        let fresh = Self.remoteVideoTrack(of: pc, ours: ours)   // WebRTC is queried outside the lock
+        let (old, oldForwarders, track, toAttach): (RTCVideoTrack?, [RemoteRendererForwarder], RTCVideoTrack?, [RemoteRendererForwarder]) = lock.withLock {
+            if closed { return (nil, [], nil, []) }
+            var old: RTCVideoTrack?
+            var oldForwarders: [RemoteRendererForwarder] = []
+            if let fresh, remoteTrack?.trackId != fresh.trackId {
+                old = remoteTrack
+                oldForwarders = remoteRenderers
+                for f in remoteRenderers { f.attachedTrackId = nil }
+                remoteTrack = fresh
+                Self.log.info("remoteTrack changed track=\(fresh.trackId, privacy: .public)")
+            }
+            guard let current = remoteTrack else { return (old, oldForwarders, nil, []) }
+            let pending = remoteRenderers.filter { $0.attachedTrackId != current.trackId }
+            for f in pending { f.attachedTrackId = current.trackId }
+            return (old, oldForwarders, current, pending)
+        }
+        for f in oldForwarders { old?.remove(f) }
+        guard let track else { return }
+        for f in toAttach { track.add(f) }
+    }
+
+    /// Logs the remote render counters about every 2 s while the frame count changes.
+    private func logRemoteRender() {
+        let (frames, size, count, id): (Int, CGSize, Int, String?) = lock.withLock {
+            (remoteRenderers.map { $0.frames }.max() ?? 0, remoteRenderers.last?.size ?? .zero, remoteRenderers.count, remoteTrack?.trackId)
+        }
+        let changed: Bool = lock.withLock {
+            if frames == lastLoggedRemoteFrames { return false }
+            lastLoggedRemoteFrames = frames
+            return true
+        }
+        guard changed, frames > 0 || count > 0 else { return }
+        Self.log.info("remoteRender frames=\(frames, privacy: .public) size=\(Int(size.width), privacy: .public)x\(Int(size.height), privacy: .public) renderers=\(count, privacy: .public) track=\(id ?? "none", privacy: .public)")
     }
 
     /// The receiver track of our own video transceiver (the one whose sender is `ours`), else the first video
@@ -307,7 +346,8 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         let controller = lock.withLock { videoController }
         guard let controller else { return }
         await controller.setVideo(tier, ceiling: ceiling)
-        let video = MediaLogic.effectiveTier(tier, ceiling: ceiling).map { MediaLogic.videoParameters($0).maxBitrate } ?? 0
+        // The estimator may probe up to the highest tier the ceiling allows, not just the current tier's budget.
+        let video = MediaLogic.bweVideoCeiling(tier: MediaLogic.effectiveTier(tier, ceiling: ceiling), ceiling: ceiling)
         applyBweCeiling(videoBitrate: video)
     }
 
@@ -338,7 +378,7 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
             self.pc = nil; capturer = nil
             audioTrack = nil; audioSender = nil; audioSource = nil
             videoTrack = nil; videoSender = nil; videoSource = nil; videoController = nil; statsSampler = nil
-            remoteRenderers = []; localRenderers = []
+            remoteRenderers = []; localRenderers = []; remoteTrack = nil
             return r
         }
         if let cap { await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in cap.stopCapture { k.resume() } } }
@@ -384,6 +424,7 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
     private func startRemoteVideoMonitor() {
         let task = Task { [weak self] in
             var detector = RemoteVideoDetector()
+            var ticks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard let self, let pc = self.lock.withLock({ self.pc }) else { return }
@@ -396,6 +437,8 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
                     }
                 }
                 self.refreshRemoteRenderers()   // the remote track can change on renegotiation
+                ticks += 1
+                if ticks % 2 == 0 { self.logRemoteRender() }
                 if let changed = detector.sample(frames: frames) { self.continuation.yield(.remoteVideo(changed)) }
             }
         }
@@ -502,5 +545,29 @@ extension RTCRtpTransceiverDirection {
         case .stopped: "stopped"
         @unknown default: "unknown"
         }
+    }
+}
+
+/// Forwards frames to the real renderer and counts them, so device logs show whether frames reach the view.
+final class RemoteRendererForwarder: NSObject, RTCVideoRenderer, @unchecked Sendable {
+    let target: any RTCVideoRenderer
+    var attachedTrackId: String?   // guarded by the session's lock
+    private let counterLock = NSLock()
+    private var _frames = 0
+    private var _size = CGSize.zero
+
+    init(_ target: any RTCVideoRenderer) { self.target = target }
+
+    var frames: Int { counterLock.withLock { _frames } }
+    var size: CGSize { counterLock.withLock { _size } }
+
+    func setSize(_ size: CGSize) {
+        counterLock.withLock { _size = size }
+        target.setSize(size)
+    }
+
+    func renderFrame(_ frame: RTCVideoFrame?) {
+        if frame != nil { counterLock.withLock { _frames += 1 } }
+        target.renderFrame(frame)
     }
 }
