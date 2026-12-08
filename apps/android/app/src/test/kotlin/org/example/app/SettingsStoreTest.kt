@@ -36,6 +36,20 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun notificationPreviewDefaultsToFullSurvivesARestartAndAReset() {
+        prefs.edit().clear().commit()
+        assertEquals(org.example.app.core.notify.NotificationPreview.Full, SettingsStore(prefs).notificationPreview.value)
+        SettingsStore(prefs).setNotificationPreview(org.example.app.core.notify.NotificationPreview.NameOnly)
+        assertEquals("nameOnly", prefs.getString("notificationPreview", null))
+        val again = SettingsStore(prefs)
+        assertEquals(org.example.app.core.notify.NotificationPreview.NameOnly, again.notificationPreview.value)
+        again.reset(org.example.app.core.settings.UserSettings())
+        assertEquals(org.example.app.core.notify.NotificationPreview.NameOnly, SettingsStore.storedNotificationPreview(prefs))
+        prefs.edit().putString("notificationPreview", "bogus").commit()
+        assertEquals(org.example.app.core.notify.NotificationPreview.Full, SettingsStore(prefs).notificationPreview.value)
+    }
+
+    @Test
     fun showVideoBeforeAnsweringIsOnByDefaultAndSurvivesARestart() {
         prefs.edit().clear().commit()
         assertEquals(true, SettingsStore(prefs).settings.value.showVideoBeforeAnswering)

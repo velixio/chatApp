@@ -19,6 +19,23 @@ data class ChatNotification(
     val hideContent: Boolean,
 )
 
+/** "Show in notifications": a per-device choice. [key] is what is stored. */
+enum class NotificationPreview(val key: String) {
+    Full("full"), NameOnly("nameOnly"), None("none");
+
+    companion object {
+        /** A missing or unknown value means [Full]. */
+        fun fromKey(key: String?): NotificationPreview = entries.firstOrNull { it.key == key } ?: Full
+    }
+}
+
+/**
+ * What a chat notification may show once the setting is applied. [showName]: the sender or group name (else the app
+ * name). [lines]: the text to show. [allowReply]: the inline Reply. [keepText]: message text may go into the
+ * notification's extras and the kept history.
+ */
+data class ShownNotification(val showName: Boolean, val lines: List<Line>, val allowReply: Boolean, val keepText: Boolean)
+
 object NotificationPlan {
     const val MAX_LINES = 6
 
@@ -42,6 +59,20 @@ object NotificationPlan {
         val lines = unread.sortedBy { it.sentAt }.takeLast(MAX_LINES).map { Line(describe(it.preview), it.sentAt) }
         return ChatNotification(chatId, senderName, lines, silent = muted, hideContent = false)
     }
+
+    /** The setting can only hide more: a plan that already hides its content stays hidden. */
+    fun shown(plan: ChatNotification, setting: NotificationPreview): ShownNotification = when {
+        plan.hideContent -> ShownNotification(false, plan.lines, allowReply = false, keepText = false)
+        setting == NotificationPreview.Full -> ShownNotification(true, plan.lines, allowReply = true, keepText = true)
+        else -> ShownNotification(
+            showName = setting == NotificationPreview.NameOnly,
+            lines = listOf(Line(HIDDEN_TEXT, plan.lines.maxOfOrNull { it.sentAt } ?: Instant.EPOCH)),
+            allowReply = false, keepText = false,
+        )
+    }
+
+    /** Missed-call and "Not sent" notices name the contact under every choice except Nothing. */
+    fun namesContactInNotices(setting: NotificationPreview): Boolean = setting != NotificationPreview.None
 
     /** A summary groups the chat notifications once there are two or more. */
     fun needsSummary(activeChatIds: Set<String>): Boolean = activeChatIds.size >= 2

@@ -15,6 +15,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import org.example.app.R
 import org.example.app.push.PushTransport
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.example.app.core.notify.NotificationPreview
+
+internal fun NotificationPreview.titleRes(): Int = when (this) {
+    NotificationPreview.Full -> R.string.notif_preview_full
+    NotificationPreview.NameOnly -> R.string.notif_preview_name_only
+    NotificationPreview.None -> R.string.notif_preview_none
+}
 
 /**
  * [transport] is how push reaches this phone now: read only, it follows what the phone has, not a choice made here.
@@ -22,6 +31,7 @@ import org.example.app.push.PushTransport
  */
 @Composable
 fun NotificationsScreen(
+    settings: SettingsStore,
     transport: PushTransport,
     canUseFullScreenIntent: Boolean,
     onOpenFullScreenSettings: () -> Unit,
@@ -43,6 +53,14 @@ fun NotificationsScreen(
                 )
             }
         }
+        item { SectionHeader(stringResource(R.string.notif_preview)) }
+        cardItem {
+            for (choice in NotificationPreview.entries) row {
+                val current by settings.notificationPreview.collectAsStateWithLifecycle()
+                RadioRow(stringResource(choice.titleRes()), null, current == choice) { settings.setNotificationPreview(choice) }
+            }
+        }
+        item { FooterText(stringResource(R.string.notif_preview_footer)) }
         item { SectionHeader(stringResource(R.string.notif_delivery)) }
         cardItem {
           row {

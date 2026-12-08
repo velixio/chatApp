@@ -484,6 +484,11 @@
     <!-- Notifications -->
     <string name="notif_alerts">Alerts</string>
     <string name="notif_manage">Message and call alerts</string>
+    <string name="notif_preview">Show in notifications</string>
+    <string name="notif_preview_full">Name and message</string>
+    <string name="notif_preview_name_only">Name only</string>
+    <string name="notif_preview_none">Nothing</string>
+    <string name="notif_preview_footer">This is what appears on the lock screen and in banners.</string>
     <string name="notif_delivery">Notification delivery</string>
     <string name="notif_delivered_through">Delivered through</string>
     <string name="notif_none">No push service set up</string>

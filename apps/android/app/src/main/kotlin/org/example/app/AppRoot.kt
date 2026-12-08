@@ -634,6 +634,7 @@ fun AppRoot(
                 val transport by produceState(PushTransport.None) { value = withContext(Dispatchers.IO) { graph.pushTransport() } }
                 val fullScreenAllowed by rememberRefreshedOnResume { canUseFullScreenIntent(context) }
                 NotificationsScreen(
+                    graph.settingsStore,
                     transport,
                     canUseFullScreenIntent = fullScreenAllowed,
                     onOpenFullScreenSettings = { openFullScreenSettings(context, graph.appLock::expectReturn) },
