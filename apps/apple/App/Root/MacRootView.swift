@@ -87,7 +87,12 @@ struct MacRootView: View {
             // inspector torn down with it sent AppKit into a constraint-update loop that crashed the app.
             .inspector(isPresented: inspectorShown) {
                 if let id = selectedChatID {
-                    ChatInfoView(chatID: id, model: model)
+                    // Cause of the crash: the window minimum (900) was below sidebar 280 + detail 480 + inspector 280,
+                    // so opening the inspector left AppKit unable to satisfy the layout, and every chat switch
+                    // re-ran constraint updates until it threw. AppMain's window minimum now covers all three
+                    // columns. The info page also had navigationTitle/NavigationLink with no stack of its own, so
+                    // it pushed its title into the window toolbar; it gets its own stack here.
+                    NavigationStack { ChatInfoView(chatID: id, model: model) }
                         .id(id)
                         .inspectorColumnWidth(min: 280, ideal: 300, max: 320)
                 }

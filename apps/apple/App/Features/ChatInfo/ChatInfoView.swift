@@ -110,7 +110,11 @@ struct ChatInfoView: View {
             }
         }
         .groupedColumn()
+        #if os(macOS)
+        .navigationTitle("")  // inside the inspector, a title would go to the window toolbar
+        #else
         .navigationTitle("Info")
+        #endif
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
