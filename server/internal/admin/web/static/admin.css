@@ -405,3 +405,8 @@ dialog .key code { font-size: 0.95em; letter-spacing: 0.04em; user-select: all; 
 
 /* Dates stay on one line while the table has room. */
 @media (min-width: 1240px) { .table-wrap td[data-label="Created"], .table-wrap td[data-label="Added"], .table-wrap td[data-label="Time"], .table-wrap td[data-label="Expires"], .table-wrap td[data-label="Last seen"], .table-wrap td[data-label="Last signed in"] { white-space: nowrap; } }
+
+/* Logs view: monospace table, message wraps. */
+.logs-table td { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.8125rem; vertical-align: top; }
+.logs-table td:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
+.logs-table td:not(:last-child) { white-space: nowrap; }

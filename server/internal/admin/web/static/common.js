@@ -143,11 +143,12 @@ export function announce(text) {
 
 // formatTime shows an ISO time in the server's admin time zone (the session's
 // "timezone", default Asia/Kolkata) with a short zone label. timeOnly drops the date.
-export function formatTime(iso, timeOnly) {
+export function formatTime(iso, timeOnly, seconds) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  const opts = timeOnly ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" };
+  const style = seconds ? "medium" : "short";
+  const opts = timeOnly ? { timeStyle: style } : { dateStyle: "medium", timeStyle: style };
   let label = timezone === "Asia/Kolkata" ? "IST" : "";
   try {
     const text = d.toLocaleString(undefined, { ...opts, timeZone: timezone });
@@ -494,7 +495,7 @@ const NAV = [
 ];
 
 // Pages that belong to a nav section.
-const SECTION = { account: "accounts", report: "reports" };
+const SECTION = { account: "accounts", logs: "accounts", report: "reports" };
 
 async function signOut() {
   try {
