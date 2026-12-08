@@ -20,8 +20,7 @@ struct OnboardingView: View {
         NavigationStack {
             layout
                 .navigationTitle("")
-                .toolbar(removing: .title)
-                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .toolbarBackground(.hidden, for: .windowToolbar)
         }
         .frame(minWidth: 820, minHeight: 540)
         #else
