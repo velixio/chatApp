@@ -43,7 +43,7 @@ struct CallControlsView: View {
             model.calls.setMuted(!call.isMuted)
         }
         control("Video", call.isVideoOn ? "video.fill" : "video.slash.fill", isOn: call.isVideoOn, id: "call.ctrl.video") {
-            model.calls.setVideo(!call.isVideoOn)
+            model.calls.setVideo(!call.isVideoWanted)
         }
     }
 

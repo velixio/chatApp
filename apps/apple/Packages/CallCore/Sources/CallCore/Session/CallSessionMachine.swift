@@ -15,9 +15,12 @@ public struct CallSessionMachine: Sendable {
 
     public private(set) var state: CallState?
 
+    #if canImport(os)
+    private static let logger = Logger(subsystem: "app.messenger", category: "calls")
+    #endif
     private static func log(_ message: String) {
         #if canImport(os)
-        Logger(subsystem: "app.messenger", category: "calls").info("\(message, privacy: .public)")
+        logger.info("\(message, privacy: .public)")
         #endif
     }
 
@@ -209,7 +212,7 @@ public struct CallSessionMachine: Sendable {
         let tier = adaptor.currentTier
         // lastSentTier stays nil (set at ring) so syncMedia below emits .setVideo and the camera starts.
         Self.log("answer: isVideoCall=\(state?.isVideoCall ?? false) videoStartsOff=\(videoStartsOff) tier=\(String(describing: tier))")
-        update { $0.phase = .connecting; $0.isVideoOn = tier != nil; $0.isSpeakerOn = on }
+        update { $0.phase = .connecting; $0.isVideoOn = tier != nil; $0.isVideoWanted = on; $0.isSpeakerOn = on }
         var fx: [CallEffect] = []
         if let sdp = localOfferSDP { fx += sendAnswer(sdp) }
         guard isLive else { return fx }
@@ -614,10 +617,16 @@ public struct CallSessionMachine: Sendable {
         guard isLive else { return [] }
         adaptor.setVideoWanted(on)
         let tier = adaptor.currentTier
-        lastSentTier = tier
-        lastSentCeiling = effectiveCeiling
-        update { $0.isVideoOn = tier != nil }
-        var fx: [CallEffect] = [.setVideo(tier, ceiling: effectiveCeiling), .publish(state)]
+        let mode = adaptor.currentMode
+        update { $0.isVideoOn = tier != nil; $0.isVideoWanted = on; $0.effectiveMode = mode }
+        // syncMedia sends the audio bitrate for a changed mode; the video effect always goes out, as before.
+        var fx = syncMedia()
+        if !fx.contains(where: { if case .setVideo = $0 { true } else { false } }) {
+            lastSentTier = tier
+            lastSentCeiling = effectiveCeiling
+            fx.append(.setVideo(tier, ceiling: effectiveCeiling))
+        }
+        fx.append(.publish(state))
         // Early video: every preview follows our camera, except the ones whose callee asked us to stop.
         if outgoing, answeringDevice == nil {
             for d in previews.keys.sorted() where !(previews[d]?.stopped ?? true) { fx.append(.previewVideo(device: d, on: tier != nil)) }

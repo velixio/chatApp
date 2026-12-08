@@ -164,6 +164,34 @@ private struct SeededRNG: RandomNumberGenerator {
         #expect(b.ingest(sample(260_000)).video == .p270)
     }
 
+    @Test func enablingVideoFromAudioOnlyWorksUnderAudioBudgetCap() {
+        // During an audio call the estimate is capped at the audio budget (75 kbps in high mode).
+        var a = QualityAdaptor(ceiling: .high, videoWanted: false)
+        for _ in 0..<3 { _ = a.ingest(capped(cap(a))) }
+        #expect(a.currentTier == nil)
+        a.setVideoWanted(true)
+        #expect(a.currentTier == .p180 && a.currentMode == .high)
+        // The cap is still 75k for the next sample: the grace period keeps video on.
+        let o = a.ingest(MediaStats(availableOutgoingBitrate: 75_000, inboundLossFraction: 0, bweCeiling: 75_000))
+        #expect(o.video == .p180)
+    }
+
+    @Test func enablingVideoInDegradedModeStaysAudio() {
+        var a = QualityAdaptor(ceiling: .high, videoWanted: false)
+        _ = a.ingest(sample(600_000))
+        #expect(a.ingest(sample(20_000)).mode == .ultraLow)
+        a.setVideoWanted(true)
+        #expect(a.currentTier == nil && a.currentMode == .ultraLow)
+    }
+
+    @Test func enablingVideoUnderCapStepsDownOnLoss() {
+        var a = QualityAdaptor(ceiling: .high, videoWanted: false)
+        a.setVideoWanted(true)
+        #expect(a.currentTier == .p180)
+        _ = a.ingest(sample(75_000, loss: 0.3))
+        #expect(a.ingest(sample(75_000, loss: 0.3)).video == nil)
+    }
+
     @Test func nilAvailabilityHolds() {
         var a = QualityAdaptor(ceiling: .high, videoWanted: false)
         _ = a.ingest(sample(600_000))

@@ -41,6 +41,8 @@ public struct CallState: Equatable, Sendable {
     public var phase: CallPhase
     public var isVideoCall: Bool
     public var isVideoOn: Bool
+    /// What the user asked for. Stays true while the network has lowered video off, so the button can still turn it off.
+    public var isVideoWanted: Bool
     public var isMuted: Bool
     public var isSpeakerOn: Bool
     public var quality: CallQuality
@@ -53,11 +55,12 @@ public struct CallState: Equatable, Sendable {
     /// An incoming video call whose caller's picture is already arriving, before the user answers.
     public var isPreviewing = false
 
-    public init(contact: Contact, phase: CallPhase, isVideoCall: Bool, isVideoOn: Bool, isMuted: Bool = false,
+    public init(contact: Contact, phase: CallPhase, isVideoCall: Bool, isVideoOn: Bool, isVideoWanted: Bool? = nil, isMuted: Bool = false,
                 isSpeakerOn: Bool = false, quality: CallQuality = .good, banner: CallBanner? = nil,
                 elapsed: Double = 0, bytesUsed: Int64 = 0, inCallPreference: ModePreference? = nil,
                 effectiveMode: DataMode, network: NetworkType) {
         self.contact = contact; self.phase = phase; self.isVideoCall = isVideoCall; self.isVideoOn = isVideoOn
+        self.isVideoWanted = isVideoWanted ?? isVideoOn
         self.isMuted = isMuted; self.isSpeakerOn = isSpeakerOn; self.quality = quality; self.banner = banner
         self.elapsed = elapsed; self.bytesUsed = bytesUsed; self.inCallPreference = inCallPreference
         self.effectiveMode = effectiveMode; self.network = network

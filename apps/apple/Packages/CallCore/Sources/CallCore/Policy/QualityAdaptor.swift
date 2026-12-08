@@ -70,6 +70,13 @@ public struct QualityAdaptor: Sendable {
                 current = target
             }
         }
+        // Audio only at the ceiling mode means the estimate is capped at the audio budget, not low: it can never show
+        // room for video. Start at the lowest tier, which raises the cap; the grace period gives the estimate time to
+        // climb, and loss or a still-low estimate afterwards steps down again. A degraded mode (real loss) stays audio.
+        if turnedOn, current.tier == nil, current.mode == ceiling, VideoLadder.allowed(ceiling: ceiling) != nil {
+            current = Level(mode: ceiling, tier: .p180)
+            samplesSinceStepUp = 0
+        }
         goodRun = 0
     }
 
