@@ -1,6 +1,7 @@
 package serverinfo
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -111,6 +112,7 @@ func (c *Checker) Run(ctx context.Context) {
 
 type releaseDoc struct {
 	TagName string `json:"tag_name"`
+	Draft   bool   `json:"draft"`
 	HTMLURL string `json:"html_url"`
 	Assets  []struct {
 		Name string `json:"name"`
@@ -162,9 +164,9 @@ func (c *Checker) Check(ctx context.Context) error {
 	if len(body) > maxReleaseBody {
 		return errors.New("release check: response too large")
 	}
-	var doc releaseDoc
-	if err := json.Unmarshal(body, &doc); err != nil {
-		return fmt.Errorf("release check: %w", err)
+	doc, err := pickRelease(body)
+	if err != nil {
+		return err
 	}
 	rel, err := c.fromDoc(doc)
 	if err != nil {
@@ -174,6 +176,41 @@ func (c *Checker) Check(ctx context.Context) error {
 	c.latest, c.have = rel, true
 	c.mu.Unlock()
 	return nil
+}
+
+// pickRelease reads either one release (an APP_UPDATE_URL pointing at /releases/latest)
+// or a release list (the default), where it takes the highest app version that is not a
+// draft. Pre-releases count: the app releases are published as pre-releases, and the
+// repository also holds releases that are not app versions (the WebRTC binaries).
+func pickRelease(body []byte) (releaseDoc, error) {
+	if t := bytes.TrimSpace(body); len(t) == 0 || t[0] != '[' {
+		var doc releaseDoc
+		if err := json.Unmarshal(body, &doc); err != nil {
+			return releaseDoc{}, fmt.Errorf("release check: %w", err)
+		}
+		return doc, nil
+	}
+	var docs []releaseDoc
+	if err := json.Unmarshal(body, &docs); err != nil {
+		return releaseDoc{}, fmt.Errorf("release check: %w", err)
+	}
+	var best releaseDoc
+	found := false
+	for _, d := range docs {
+		if d.Draft || !strings.HasPrefix(d.TagName, "v") {
+			continue
+		}
+		if _, ok := parseVersion(d.TagName); !ok {
+			continue
+		}
+		if !found || IsNewer(trimV(d.TagName), trimV(best.TagName)) {
+			best, found = d, true
+		}
+	}
+	if !found {
+		return releaseDoc{}, errors.New("release check: no app release in the list")
+	}
+	return best, nil
 }
 
 func (c *Checker) fromDoc(doc releaseDoc) (Release, error) {

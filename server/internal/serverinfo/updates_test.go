@@ -217,3 +217,35 @@ func TestCheckerRefusesHTTPRedirect(t *testing.T) {
 		t.Fatal("followed redirect to http")
 	}
 }
+
+// GitHub's "latest" skips pre-releases and may be an unrelated release (the WebRTC binaries),
+// so the checker reads the release list and takes the highest app version that is not a draft.
+func TestCheckerReleaseListTakesHighestAppVersion(t *testing.T) {
+	var hits atomic.Int32
+	webrtc := `{"tag_name":"webrtc-android-m156.2","html_url":"https://github.com/o/r/releases/tag/webrtc-android-m156.2","assets":[]}`
+	draft := strings.Replace(releaseJSON("v0.9.0"), `{"tag_name"`, `{"draft":true,"tag_name"`, 1)
+	pre := strings.Replace(releaseJSON("v0.4.11"), `{"tag_name"`, `{"prerelease":true,"tag_name"`, 1)
+	s := serveBody(200, "["+webrtc+","+draft+","+releaseJSON("v0.4.9")+","+pre+","+releaseJSON("v0.4.10")+"]", &hits)
+	defer s.Close()
+	c := testChecker(s.URL, true)
+	if err := c.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r, ok := c.Latest()
+	if !ok || r.Version != "0.4.11" || r.Mac == nil || !strings.HasSuffix(r.Mac.URL, "App-v0.4.11-mac.dmg") {
+		t.Fatalf("%+v %v", r, ok)
+	}
+}
+
+func TestCheckerReleaseListWithoutAppVersion(t *testing.T) {
+	var hits atomic.Int32
+	s := serveBody(200, `[{"tag_name":"webrtc-m156.1","assets":[]}]`, &hits)
+	defer s.Close()
+	c := testChecker(s.URL, true)
+	if err := c.Check(context.Background()); err == nil {
+		t.Fatal("want an error")
+	}
+	if _, ok := c.Latest(); ok {
+		t.Fatal("no release expected")
+	}
+}
