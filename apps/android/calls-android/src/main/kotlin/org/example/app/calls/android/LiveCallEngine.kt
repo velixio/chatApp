@@ -65,13 +65,15 @@ class LiveCallEngine(
     private val newCallId: () -> String = { UUID.randomUUID().toString().lowercase() },
     /** Early video: the phone is unlocked and its screen is on, so a caller's video may be shown now. Never true on the lock screen. */
     private val unlockedAndOn: () -> Boolean = { false },
-    /** Before an outgoing call goes out: the callee's new devices are added to the chat so they can open the ring. Waited for at most [PREFLIGHT_MS]; failures are ignored. */
+    /** Before an outgoing call goes out: the callee's new devices are added to the chat so they can open the ring. Started as a job beside the ICE check and waited for at most [RECONCILE_WAIT_MS]; it keeps running after. Failures are ignored. */
     private val beforePlace: suspend (contactId: String) -> Unit = {},
 ) : CallEngine, IncomingCallSink {
     companion object {
         const val TICK_MS = 1_000L
         /** The server check before an outgoing call (calls switched off, account suspended) is waited for this long at most. */
         const val PREFLIGHT_MS = 3_000L
+        /** The contact-device reconcile before a call is waited for this long at most; it keeps running after. */
+        const val RECONCILE_WAIT_MS = 1_500L
         /** The quality adaptor takes a stats sample every 2 s. */
         const val STATS_EVERY_TICKS = 2
         /** How long a push-woken ring waits for `call.status` before it rings anyway (the ring deadline still applies). */
@@ -141,6 +143,10 @@ class LiveCallEngine(
         val peer = peers.peer(contactId)
         // The calling screen is up at once; the server is asked for the ICE servers once and that answer is kept for the media setup.
         preflightIce = null
+        // The callee's new devices are added to the chat while the ICE check runs; the wait below does not cancel it.
+        val reconcile = scope.launch {
+            try { beforePlace(contactId) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
         val id = newCallId()
         val net0 = callContext(peer?.isContact == true).network
         _state.value = CallState(contactId, CallPhase.Connecting, video, false, DataMode.entries.first(), net0)
@@ -163,10 +169,9 @@ class LiveCallEngine(
         } catch (_: Exception) {
         }
         try {
-            kotlinx.coroutines.withTimeoutOrNull(PREFLIGHT_MS) { beforePlace(contactId) }
+            kotlinx.coroutines.withTimeoutOrNull(RECONCILE_WAIT_MS) { reconcile.join() }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
         }
         begin(id, peer?.contact ?: Contact(contactId, "", ""), isOutgoing = true, contact = peer?.isContact == true)
         // The call service starts before anything goes out: a phone that refuses it fails the call before it rings anyone.

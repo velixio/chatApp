@@ -69,7 +69,16 @@ class OwnDeviceWatcher(
     private suspend fun onConnected() {
         serially("inbox sync") { syncInbox() }
         reconcileUntilDone()
-        serially("contact devices") { reconcileContacts() }
+        // Outside the watcher's lock: it waits and commits, and must not hold up a revoked event or a wipe.
+        scope.launch {
+            try {
+                reconcileContacts()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("contact devices failed: ${e.javaClass.simpleName}")
+            }
+        }
         delay(RECHECK_MS)
         reconcileUntilDone()
     }

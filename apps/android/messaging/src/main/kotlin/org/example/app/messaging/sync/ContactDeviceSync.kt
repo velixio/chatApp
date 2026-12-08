@@ -44,33 +44,40 @@ class ContactDeviceSync(
 
     private val work = Mutex()
 
+    /** Conversations with a reconcile running or queued: another trigger for one of them is dropped. */
+    private val queued = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /** One conversation, by its server ID (a send answer). Failures are logged, never thrown. */
-    suspend fun reconcile(serverId: String) {
-        jitter()
-        work.withLock { attempt(serverId) }
-    }
+    suspend fun reconcile(serverId: String) = reconcile(listOf(serverId))
 
     /** Several conversations after one wait (`devices.changed`). */
     suspend fun reconcile(serverIds: Collection<String>) {
-        if (serverIds.isEmpty()) return
-        jitter()
-        work.withLock { serverIds.distinct().forEach { attempt(it) } }
+        val mine = serverIds.distinct().filter { queued.add(it) }
+        if (mine.isEmpty()) return
+        try {
+            jitter()
+            work.withLock { mine.forEach { attempt(it) } }
+        } finally {
+            queued.removeAll(mine.toSet())
+        }
     }
 
     /** App start: every active conversation, at most once an hour. */
     suspend fun reconcileAll() {
         val last = repo.get(LAST_ALL_KEY)?.takeIf { it.isNotEmpty() }?.decodeToString()?.toLongOrNull()
         if (last != null && clock.now() - last in 0 until ALL_EVERY_MS) return
-        jitter()
-        work.withLock {
-            repo.chats().flatMap { repo.conversations(it.id) }.filter { it.active }.forEach { attempt(it.serverId) }
-        }
+        reconcile(repo.chats().flatMap { repo.conversations(it.id) }.filter { it.active }.map { it.serverId })
         repo.set(LAST_ALL_KEY, clock.now().toString().encodeToByteArray())
     }
 
     /** Before a call to [contactId]: its 1:1 conversations, with no wait (the caller is waiting). */
     suspend fun reconcileForCall(contactId: String) {
-        work.withLock { repo.conversations(contactId).filter { it.active }.forEach { attempt(it.serverId) } }
+        val mine = repo.conversations(contactId).filter { it.active }.map { it.serverId }.filter { queued.add(it) }
+        try {
+            work.withLock { mine.forEach { attempt(it) } }
+        } finally {
+            queued.removeAll(mine.toSet())
+        }
     }
 
     private suspend fun attempt(serverId: String) {
@@ -120,7 +127,8 @@ class ContactDeviceSync(
         if (todo(members).isEmpty()) return
         // Only member accounts are asked, and only for the devices the server named.
         val claimed = LinkedHashMap<String, ByteArray>()
-        for (account in members.map { it.substringBefore('/') }.distinct()) {
+        // The user's own devices are DeviceSync's (two lists ten minutes apart): never touched here.
+        for (account in members.map { it.substringBefore('/') }.distinct().filter { it != me.accountId }) {
             val want = todo(members).filter { it !in claimed }.sorted()
             if (want.isEmpty()) break
             claimed += server.claimKeyPackages(account, want).filterKeys { it in want }
@@ -131,11 +139,13 @@ class ContactDeviceSync(
         val wasPending = ModePin.isPending(repo, conversation.serverId)
         if (modeKnown) ModePin.setPending(repo, conversation.serverId, true)
         var failure: Exception? = null
+        var used: List<String> = claimed.keys.toList()
         try {
-            conversations.postCommitWithRetry(conversation.serverId, group, claimed.keys.toList(), emptyList()) {
+            conversations.postCommitWithRetry(conversation.serverId, group, used, emptyList(), addedBy = { used }) {
                 // Under the lock. After a stale epoch the inbox has been read: the other side may have added them.
                 val use = claimed.filterKeys { it in todo(membersHoldingLock(group)) }
                 if (use.isEmpty()) throw AlreadyDone()
+                used = use.keys.toList()
                 mls.add(use.values.toList(), group)
             }
         } catch (_: AlreadyDone) {
@@ -162,13 +172,16 @@ class ContactDeviceSync(
     }
 
     private suspend fun remove(conversation: ConversationRecord, group: GroupId, stale: Set<String>) {
-        fun victims(members: Set<String>) = members.filter { deviceOf(it) in stale && it != me.identity }.sorted()
+        fun victims(members: Set<String>) =
+            members.filter { deviceOf(it) in stale && it.substringBefore('/') != me.accountId }.sorted()
         val first = victims(membersOf(group))
         if (first.isEmpty()) return
+        var removed = first.map(::deviceOf)
         try {
-            conversations.postCommitWithRetry(conversation.serverId, group, emptyList(), first.map(::deviceOf)) {
+            conversations.postCommitWithRetry(conversation.serverId, group, emptyList(), removed, removedBy = { removed }) {
                 val now = victims(membersHoldingLock(group))
                 if (now.isEmpty()) throw AlreadyDone()
+                removed = now.map(::deviceOf)
                 mls.remove(now, group)
             }
         } catch (_: AlreadyDone) {

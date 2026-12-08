@@ -50,6 +50,11 @@ class FakeDeliveryServer(var defaultMode: String = "e2ee") {
     /** Every commit post that reached the server (accepted or not), as `(identity, conversationId, epoch)`. */
     val commitPosts = mutableListOf<Triple<String, String, Long>>()
 
+    /** The `addDevices` of every commit post, in order (also refused ones). */
+    val commitAdds = mutableListOf<List<String>>()
+    /** The `removeDevices` of every commit post, in order. */
+    val commitRemoves = mutableListOf<List<String>>()
+
     /** Calls in order, as `"<identity> <call>"`. */
     val calls = mutableListOf<String>()
 
@@ -204,6 +209,8 @@ class FakeDeliveryServer(var defaultMode: String = "e2ee") {
         identity: String, id: String, epoch: Long, commit: ByteArray, welcome: ByteArray?, addDevices: List<String>, removeDevices: List<String>,
     ): Long {
         commitPosts += Triple(identity, id, epoch)
+        commitAdds += addDevices
+        commitRemoves += removeDevices
         val c = conversations[id] ?: throw ServerException(404, "not_found", null, null)
         if (rejectNextCommits > 0) {
             rejectNextCommits -= 1

@@ -114,19 +114,19 @@ class ContactDeviceSyncTest {
         val bob3 = newBobDevice(rig)
         val epochBefore = rig.server.conversation(record.serverId)!!.epoch
         var inner = false
-        // bob1 has fetched the conversation and is claiming bob3's KeyPackage when ana1 commits the same add first.
+        // ana2 has fetched the conversation and is claiming bob3's KeyPackage when ana1 commits the same add first.
         rig.server.onCall = { identity, call ->
-            if (identity == "acc-bob/bob1" && call == "claimKeyPackages" && !inner) {
+            if (identity == "acc-ana/ana2" && call == "claimKeyPackages" && !inner) {
                 inner = true
                 rig.ana1.contactDevices.reconcile(record.serverId)
             }
         }
-        rig.bob1.contactDevices.reconcile(record.serverId)
+        rig.ana2.contactDevices.reconcile(record.serverId)
         rig.server.onCall = null
         assertTrue(inner)
-        assertEquals(1, members(rig.bob1, record).count { it == "acc-bob/bob3" })
+        assertEquals(1, members(rig.ana2, record).count { it == "acc-bob/bob3" })
         rig.ana1.processor.sync()
-        assertEquals(members(rig.ana1, record).toSet(), members(rig.bob1, record).toSet())
+        assertEquals(members(rig.ana1, record).toSet(), members(rig.ana2, record).toSet())
         assertEquals(epochBefore + 1, rig.server.conversation(record.serverId)!!.epoch, "one add, not two")
         bob3.processor.sync()
         assertTrue(bob3.repo.conversation(record.serverId) != null)
@@ -189,5 +189,60 @@ class ContactDeviceSyncTest {
         newBobDevice(rig)
         rig.ana1.contactDevices.reconcileForCall("acc-bob")
         assertTrue("acc-bob/bob3" in members(rig.ana1, record))
+    }
+
+    @Test
+    fun ownAccountDevicesAreLeftToDeviceSync() = runTest {
+        val (rig, record) = joined()
+        val ana3 = TestDevice(rig.server, "acc-ana", "ana3", rig.escrowKeys.publicKey)
+        ana3.api.uploadKeyPackages(ana3.mls.makeKeyPackages(2))
+        rig.server.markStale("acc-ana", "ana2")
+        val commits = rig.server.commitPosts.size
+        rig.ana1.contactDevices.reconcile(record.serverId)
+        assertEquals(commits, rig.server.commitPosts.size, "no commit for own devices")
+        assertFalse("acc-ana/ana3" in members(rig.ana1, record))
+        assertTrue("acc-ana/ana2" in members(rig.ana1, record))
+    }
+
+    @Test
+    fun commitNamesOnlyTheDevicesActuallyInIt() = runTest {
+        val (rig, record) = joined()
+        newBobDevice(rig)
+        val bob4 = TestDevice(rig.server, "acc-bob", "bob4", rig.escrowKeys.publicKey)
+        bob4.api.uploadKeyPackages(bob4.mls.makeKeyPackages(2))
+        var done = false
+        // Before ana1's commit lands, bob1 adds bob4 itself: ana1's commit is refused and rebuilt without bob4.
+        rig.server.onCall = { identity, call ->
+            if (identity == "acc-ana/ana1" && call == "postCommit" && !done) {
+                done = true
+                val group = GroupId(record.groupId)
+                val kp = rig.bob1.api.claimKeyPackages("acc-bob", listOf("bob4"))
+                val bundle = rig.bob1.lock.withLock { rig.bob1.mls.add(kp.values.toList(), group) }
+                rig.bob1.api.postCommit(record.serverId, rig.bob1.mls.epoch(group), bundle.commit, bundle.welcome, listOf("bob4"), emptyList())
+            }
+        }
+        val before = rig.server.commitAdds.size
+        rig.ana1.contactDevices.reconcile(record.serverId)
+        rig.server.onCall = null
+        val adds = rig.server.commitAdds.drop(before)
+        assertEquals(listOf("bob3"), adds.last().sorted(), "the rebuilt commit names only bob3")
+        assertTrue("acc-bob/bob3" in members(rig.ana1, record))
+    }
+
+    @Test
+    fun aTriggerForAConversationAlreadyQueuedIsDropped() = runTest {
+        val (rig, record) = joined()
+        newBobDevice(rig)
+        var inner = 0
+        rig.server.onCall = { identity, call ->
+            if (identity == "acc-ana/ana1" && call == "conversation" && inner == 0) {
+                inner += 1
+                rig.ana1.contactDevices.reconcile(record.serverId) // while the first one runs
+            }
+        }
+        val before = rig.server.calls.count { it == "acc-ana/ana1 conversation" }
+        rig.ana1.contactDevices.reconcile(record.serverId)
+        rig.server.onCall = null
+        assertEquals(1, rig.server.calls.count { it == "acc-ana/ana1 conversation" } - before, "the second trigger did not fetch")
     }
 }
