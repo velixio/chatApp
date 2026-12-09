@@ -29,6 +29,7 @@ var statuses = map[string]int{
 	"no_peer_device":      http.StatusConflict,
 	"too_many_devices":    http.StatusConflict,
 	"expired":             http.StatusGone,
+	"request_timeout":     http.StatusRequestTimeout,
 	"too_large":           http.StatusRequestEntityTooLarge,
 	"rate_limited":        http.StatusTooManyRequests,
 	"too_many":            http.StatusTooManyRequests,
