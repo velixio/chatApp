@@ -8,7 +8,7 @@ import (
 )
 
 // DefaultDownloadURL is the releases page used when APP_DOWNLOAD_URL is unset.
-const DefaultDownloadURL = "https://github.com/velixio/chatApp/releases"
+const DefaultDownloadURL = "https://github.com/velixio/yapp/releases"
 
 const downloadCSS = `body{font-family:-apple-system,system-ui,sans-serif;margin:0;padding:2rem 1rem;background:#fff;color:#111}
 main{max-width:28rem;margin:0 auto}

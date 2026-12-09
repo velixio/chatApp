@@ -18,7 +18,7 @@ GitHub never lets you approve a pull request that your own account opened. If ag
 4. Give the token to the agent runtime as `GH_TOKEN` (for example in the environment of the machine that runs the agents). Never commit it, paste it into an issue, or put it in a workflow file.
 5. Put a reminder in your calendar 80 days out to make a new token and replace the old one.
 
-Check: as the bot, `gh api user --jq .login` prints the bot's name, and `gh api repos/velixio/chatApp --jq .permissions.push` prints `true`.
+Check: as the bot, `gh api user --jq .login` prints the bot's name, and `gh api repos/velixio/yapp --jq .permissions.push` prints `true`.
 
 If you choose instead to let yourself bypass the rules (decision 2), skip this step and add yourself to `bypass_actors` in the script before step 2.
 
@@ -39,7 +39,7 @@ sh scripts/setup-branch-protection.sh --dry-run
 sh scripts/setup-branch-protection.sh
 ```
 
-Check: `gh api repos/velixio/chatApp/rulesets --jq '.[] | [.name, .enforcement] | @tsv'` prints `main-protection` and `active`, separated by a tab.
+Check: `gh api repos/velixio/yapp/rulesets --jq '.[] | [.name, .enforcement] | @tsv'` prints `main-protection` and `active`, separated by a tab.
 
 The four workflows run only when their files change (except `security`, which runs on every push and pull request). A pull request that touches, say, only documents never starts `server` or `apple`, so their checks stay "expected" and the pull request cannot merge. Before applying the ruleset, either make those workflows run on every pull request (and skip their work inside the job when nothing changed), or keep only `gitleaks` as a required check. The check names come from the job names; if a job is renamed, update the script and run it again.
 
@@ -48,12 +48,12 @@ The four workflows run only when their files change (except `security`, which ru
 Turn on secret scanning, push protection and private vulnerability reporting:
 
 ```sh
-gh api -X PATCH repos/velixio/chatApp \
+gh api -X PATCH repos/velixio/yapp \
   -F 'security_and_analysis[secret_scanning][status]=enabled' \
   -F 'security_and_analysis[secret_scanning_push_protection][status]=enabled'
-gh api -X PUT repos/velixio/chatApp/private-vulnerability-reporting
+gh api -X PUT repos/velixio/yapp/private-vulnerability-reporting
 ```
 
 You can do the same in **Settings → Code security**. Both commands are safe to run again.
 
-Check: `gh api repos/velixio/chatApp --jq .security_and_analysis` shows both as `enabled`, and `gh api repos/velixio/chatApp/private-vulnerability-reporting --jq .enabled` prints `true`. The repository's **Security** tab now shows **Report a vulnerability**.
+Check: `gh api repos/velixio/yapp --jq .security_and_analysis` shows both as `enabled`, and `gh api repos/velixio/yapp/private-vulnerability-reporting --jq .enabled` prints `true`. The repository's **Security** tab now shows **Report a vulnerability**.

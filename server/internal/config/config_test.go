@@ -97,7 +97,7 @@ func TestLoadOverridesAndOptional(t *testing.T) {
 		SMTPURL: "smtp://u:p@h:587", MailFrom: "hi@x.test", TURNSecret: "s3", Relays: []Relay{{Host: "turn1.x"}},
 		PushGatewayURL: "https://push.test", PushKeyFile: "/k.pem", PushServerID: "srv1",
 		EscrowKeyFile: "/e.pem", AppleAppIDs: []string{"T1.a.b", "T2.c.d"}, DocsDir: "/docs", TrustProxy: true,
-		UpdateCheck: true, LogLevel: "info", UpdateRepo: "velixio/chatApp", UpdateURL: "https://api.github.com/repos/velixio/chatApp/releases?per_page=30",
+		UpdateCheck: true, LogLevel: "info", UpdateRepo: "velixio/yapp", UpdateURL: "https://api.github.com/repos/velixio/yapp/releases?per_page=30",
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("cfg = %+v\nwant %+v", cfg, want)
@@ -368,7 +368,7 @@ func TestCrashReportDSN(t *testing.T) {
 
 func TestUpdateConfig(t *testing.T) {
 	cfg, _, err := Load(mapEnv(baseEnv()), noFiles)
-	if err != nil || !cfg.UpdateCheck || cfg.UpdateURL != "https://api.github.com/repos/velixio/chatApp/releases?per_page=30" {
+	if err != nil || !cfg.UpdateCheck || cfg.UpdateURL != "https://api.github.com/repos/velixio/yapp/releases?per_page=30" {
 		t.Fatalf("defaults: %+v %v", cfg, err)
 	}
 	env := baseEnv()

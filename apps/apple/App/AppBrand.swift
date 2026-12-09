@@ -2,5 +2,5 @@
 enum AppBrand {
     static let name = "Yapp"
     /// The only place the Mac app will download an update from: this project's GitHub releases (`UpdateRules`).
-    static let releasesPath = "/velixio/chatApp/releases/download/"
+    static let releasesPath = "/velixio/yapp/releases/download/"
 }
