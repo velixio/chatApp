@@ -14,6 +14,9 @@ enum class VideoHint(val textKey: String) {
     ;
 
     companion object {
+        /** The banner to show: the "Switched to audio only" banner is left out when the paused-video hint says the same. */
+        fun visibleBanner(call: CallState): CallBanner? = if (of(call) == PausedSlowConnection) null else call.banner
+
         /** Which hint, if any, [call] needs. Never for a finished call, a ringing incoming call, or while video is on. */
         fun of(call: CallState): VideoHint? {
             if (call.isEnded || call.phase == CallPhase.Incoming || call.isVideoOn || !call.isVideoCall) return null

@@ -447,6 +447,36 @@ class IncomingCallTest {
         assertNull(org.example.app.core.calls.VideoHint.of(r.m.state!!))
     }
 
+    private fun savingCtx(mode: CoreMode, network: NetworkType = NetworkType.Wifi) =
+        CallContext(server, UserSettings(call = CallSettings(callDataMode = ModePreference.Fixed(mode))), network, true)
+
+    @Test fun ultraLowCalleeStartsOffWithTheHint() {
+        val r = ringing(video = true, context = savingCtx(CoreMode.UltraLow))
+        r.m.handle(CallEvent.LocalOffer(sdp(MY_FP)))
+        r.m.handle(CallEvent.Answer(true))
+        assertTrue(r.m.state?.isVideoOn == false)
+        assertEquals(org.example.app.core.calls.VideoHint.OffForDataModeNotMobile, org.example.app.core.calls.VideoHint.of(r.m.state!!))
+    }
+
+    @Test fun callingSideShowsTheHintForItsOwnDataSaver() {
+        val m = machine(savingCtx(CoreMode.DataSaver, NetworkType.Mobile))
+        m.handle(CallEvent.Start(bob, true, "c1"))
+        assertTrue(m.state?.isVideoOn == false)
+        assertEquals(org.example.app.core.calls.VideoHint.OffForDataMode, org.example.app.core.calls.VideoHint.of(m.state!!))
+        val audio = machine(savingCtx(CoreMode.DataSaver))
+        audio.handle(CallEvent.Start(bob, false, "c2"))
+        assertNull(org.example.app.core.calls.VideoHint.of(audio.state!!))
+    }
+
+    @Test fun hintClearsWhenTheOwnLimitRisesMidCall() {
+        val m = machine(savingCtx(CoreMode.DataSaver))
+        m.handle(CallEvent.Start(bob, true, "c1"))
+        assertTrue(m.state?.videoOffForData == true)
+        m.handle(CallEvent.SetPreference(ModePreference.Fixed(CoreMode.Balanced)))
+        assertTrue(m.state?.videoOffForData == false)
+        assertNull(org.example.app.core.calls.VideoHint.of(m.state!!))
+    }
+
     private fun callerConnected(clock: ManualClock = ManualClock()): CallMachine {
         val m = CallMachine(ctx(), PlainSealer(), clock)
         m.handle(CallEvent.Start(bob, false, "c1"))

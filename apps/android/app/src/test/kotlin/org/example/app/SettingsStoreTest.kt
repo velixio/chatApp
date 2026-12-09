@@ -190,4 +190,24 @@ class SettingsStoreTest {
         assertEquals(false, SettingsStore.needsCallDefaultsReset(org.json.JSONObject(prefs.getString("settings", "")!!)))
         assertEquals(DataMode.Balanced, SettingsStore(prefs).settings.value.call.mobileDataLimit)
     }
+
+    @Test
+    fun resetKeepsRealChoicesInAnOldBlob() {
+        prefs.edit().clear().commit()
+        prefs.edit().putString("settings", """{"mobileDataLimit":"High","videoOffOnMobile":false}""").commit()
+        assertEquals(DataMode.High, SettingsStore(prefs).settings.value.call.mobileDataLimit)
+        prefs.edit().putString("settings", """{"mobileDataLimit":"UltraLow"}""").commit()
+        assertEquals(DataMode.UltraLow, SettingsStore(prefs).settings.value.call.mobileDataLimit)
+    }
+
+    @Test
+    fun resetChangesVideoOffOnlyWhenItIsTheOldDefaultTrue() {
+        prefs.edit().clear().commit()
+        prefs.edit().putString("settings", """{"mobileDataLimit":"Balanced","videoOffOnMobile":true}""").commit()
+        assertEquals(false, SettingsStore(prefs).settings.value.call.videoOffOnMobile)
+        prefs.edit().putString("settings", """{"videoOffOnMobile":false,"mobileDataLimit":"DataSaver"}""").commit()
+        val s = SettingsStore(prefs).settings.value.call
+        assertEquals(false, s.videoOffOnMobile)
+        assertEquals(DataMode.Balanced, s.mobileDataLimit)
+    }
 }

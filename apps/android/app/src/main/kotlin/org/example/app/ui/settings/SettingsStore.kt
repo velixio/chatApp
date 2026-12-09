@@ -167,13 +167,16 @@ class SettingsStore(
             val callMode = text("callDataMode")?.let { v ->
                 if (v == "Auto") ModePreference.Auto else DataMode.entries.firstOrNull { it.name == v }?.let { ModePreference.Fixed(it) }
             } ?: d.call.callDataMode
+            // The one-time reset moves only the two old defaults (Data saver, video off); anything else stored was a choice.
             val reset = needsCallDefaultsReset(o)
             val fresh = CallSettings()
+            val storedLimit = mode("mobileDataLimit", d.call.mobileDataLimit)
+            val storedVideoOff = bool("videoOffOnMobile", d.call.videoOffOnMobile)
             return d.copy(
                 call = CallSettings(
                     callMode,
-                    if (reset) fresh.mobileDataLimit else mode("mobileDataLimit", d.call.mobileDataLimit),
-                    if (reset) fresh.videoOffOnMobile else bool("videoOffOnMobile", d.call.videoOffOnMobile),
+                    if (reset && storedLimit == DataMode.DataSaver) fresh.mobileDataLimit else storedLimit,
+                    if (reset && storedVideoOff) fresh.videoOffOnMobile else storedVideoOff,
                 ),
                 autoDownload = AutoDownloadSettings(
                     scope("onWiFi", d.autoDownload.onWiFi), scope("onMobile", d.autoDownload.onMobile), bool("voiceAlways", d.autoDownload.voiceAlways),

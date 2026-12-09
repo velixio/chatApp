@@ -33,6 +33,13 @@ class VideoHintTest {
         assertNull(VideoHint.of(call(banner = CallBanner.VideoLowered)))
     }
 
+    @Test fun audioOnlyBannerIsHiddenWhenThePausedHintShows() {
+        assertNull(VideoHint.visibleBanner(call(banner = CallBanner.AudioOnly)))
+        assertEquals(CallBanner.VideoLowered, VideoHint.visibleBanner(call(banner = CallBanner.VideoLowered, videoOn = true)))
+        assertEquals(CallBanner.Reconnecting, VideoHint.visibleBanner(call(banner = CallBanner.Reconnecting)))
+        assertEquals(CallBanner.AudioOnly, VideoHint.visibleBanner(call(banner = CallBanner.AudioOnly, videoCall = false)))
+    }
+
     @Test fun keysAreTheStringNames() {
         assertEquals("call_hint_video_off_data", VideoHint.OffForDataMode.textKey)
         assertEquals("call_hint_video_paused", VideoHint.PausedSlowConnection.textKey)

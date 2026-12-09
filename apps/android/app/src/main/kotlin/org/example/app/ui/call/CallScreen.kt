@@ -215,12 +215,13 @@ fun CallScreen(
             }
             val stage: @Composable ColumnScope.() -> Unit = {
                 AnimatedVisibility(
-                    visible = current.banner != null,
+                    visible = VideoHint.visibleBanner(current) != null,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically(),
                 ) {
                     // Keep the last banner while it animates out.
-                    val banner = remember(current.banner) { current.banner }
+                    val shown = VideoHint.visibleBanner(current)
+                    val banner = remember(shown) { shown }
                     banner?.let { CallBannerView(it, Modifier.padding(bottom = 8.dp)) }
                 }
                 camera.message?.let {

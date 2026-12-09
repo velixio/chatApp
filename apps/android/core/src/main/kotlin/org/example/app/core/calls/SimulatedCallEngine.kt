@@ -33,8 +33,9 @@ class SimulatedCallEngine(
     override fun start(contactId: String, video: Boolean) {
         condition = SimulatedNetwork.Good
         reconnectingFor = 0.0
-        val videoOn = video && !(network == NetworkType.Mobile && settings.videoOffOnMobile)
-        _state.value = CallState(contactId, CallPhase.Connecting, video, videoOn, DataMode.UltraLow, network, isSpeakerOn = video)
+        val dataOff = video && dataModeKeepsVideoOff(null)
+        val videoOn = video && !dataOff && !(network == NetworkType.Mobile && settings.videoOffOnMobile)
+        _state.value = CallState(contactId, CallPhase.Connecting, video, videoOn, DataMode.UltraLow, network, isSpeakerOn = video, videoOffForData = dataOff)
         recompute()
     }
 
@@ -51,7 +52,13 @@ class SimulatedCallEngine(
     @Synchronized
     override fun answer(video: Boolean) {
         if (_state.value?.phase != CallPhase.Incoming) return
-        update { it.copy(phase = CallPhase.Active, isVideoOn = video && it.isVideoCall && !(network == NetworkType.Mobile && settings.videoOffOnMobile)) }
+        val dataOff = video && _state.value?.isVideoCall == true && dataModeKeepsVideoOff(_state.value?.inCallPreference)
+        update {
+            it.copy(
+                phase = CallPhase.Active, videoOffForData = dataOff,
+                isVideoOn = video && it.isVideoCall && !dataOff && !(network == NetworkType.Mobile && settings.videoOffOnMobile),
+            )
+        }
     }
 
     @Synchronized
@@ -64,7 +71,9 @@ class SimulatedCallEngine(
     override fun hangUp() = update { it.copy(phase = CallPhase.Ended(CallEndReason.HungUp), banner = null) }
 
     @Synchronized
-    override fun setMode(preference: ModePreference) = update { it.copy(inCallPreference = preference) }
+    override fun setMode(preference: ModePreference) = update {
+        it.copy(inCallPreference = preference, videoOffForData = it.videoOffForData && dataModeKeepsVideoOff(preference))
+    }
 
     @Synchronized
     override fun setMuted(on: Boolean) = update { it.copy(isMuted = on) }
@@ -73,7 +82,11 @@ class SimulatedCallEngine(
     override fun setSpeaker(on: Boolean) = update { it.copy(isSpeakerOn = on) }
 
     @Synchronized
-    override fun setVideo(on: Boolean) = update { it.copy(isVideoOn = on && condition != SimulatedNetwork.VeryWeak) }
+    override fun setVideo(on: Boolean) = update { it.copy(isVideoOn = on && condition != SimulatedNetwork.VeryWeak, videoOffForData = false) }
+
+    /** Same rule as the live engine: this device's own Data saver or Ultra-low keeps the camera off at the start. */
+    private fun dataModeKeepsVideoOff(inCall: ModePreference?) =
+        DataModePolicy.ceiling(server, settings, network, inCall) <= DataMode.DataSaver
 
     @Synchronized
     override fun setNetwork(type: NetworkType) {
