@@ -1,11 +1,50 @@
 package calls
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/drag0n-flyer/myApp/server/internal/core"
 	"github.com/drag0n-flyer/myApp/server/internal/httpx"
+	"github.com/drag0n-flyer/myApp/server/internal/testkit"
 )
+
+func TestRingingLongCallID(t *testing.T) {
+	w := setup(t)
+	if _, err := w.call(t, w.bob1, "call.ringing", map[string]any{"callID": strings.Repeat("a", maxIDLen+1)}); code(err) != "bad_request" {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestRingingOtherCallerDeviceGetsNothing(t *testing.T) {
+	w := setup(t)
+	other := testkit.Device(t, w.m.d, w.ana.AccountID, "mac")
+	w.fr.online[other.DeviceID] = true
+	w.invite(t, "c1")
+	w.ringing(t, w.bob1, "c1")
+	if n := len(w.fr.to(other.DeviceID, "call.ringing")); n != 0 {
+		t.Fatalf("got %d", n)
+	}
+	if n := len(w.fr.to(w.ana.DeviceID, "call.ringing")); n != 1 {
+		t.Fatalf("got %d", n)
+	}
+}
+
+func TestRingingCallerOfflineThenOnline(t *testing.T) {
+	w := setup(t)
+	w.invite(t, "c1")
+	w.fr.online[w.ana.DeviceID] = false
+	w.ringing(t, w.bob1, "c1")
+	if n := len(w.fr.to(w.ana.DeviceID, "call.ringing")); n != 0 {
+		t.Fatalf("got %d", n)
+	}
+	w.fr.online[w.ana.DeviceID] = true
+	w.ringing(t, w.bob1, "c1")
+	w.ringing(t, w.bob1, "c1")
+	if n := len(w.fr.to(w.ana.DeviceID, "call.ringing")); n != 1 {
+		t.Fatalf("got %d", n)
+	}
+}
 
 func (w *world) ringing(t *testing.T, from core.Principal, id string) {
 	t.Helper()

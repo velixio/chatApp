@@ -386,11 +386,15 @@ func (m *Module) ringing(_ context.Context, from core.Principal, data json.RawMe
 		e.call.State != Ringing || e.call.timedOut(now) || e.ringingFrom[from.DeviceID] {
 		return nil, nil
 	}
-	if e.ringingFrom == nil {
-		e.ringingFrom = map[string]bool{}
-	}
-	e.ringingFrom[from.DeviceID] = true
+	// Marked only once delivered: an offline caller device leaves the callee
+	// device free to try again, and at most one notice is ever delivered.
 	delivered := m.frames.Send(e.call.CallerDevice, "call.ringing", map[string]any{"callID": e.call.ID})
+	if delivered {
+		if e.ringingFrom == nil {
+			e.ringingFrom = map[string]bool{}
+		}
+		e.ringingFrom[from.DeviceID] = true
+	}
 	m.logCall(slog.LevelInfo, "ringing", e.call, from.DeviceID, "result", "ok", "delivered", delivered)
 	return nil, nil
 }
