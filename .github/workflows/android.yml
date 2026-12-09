@@ -348,14 +348,21 @@ jobs:
       - name: Secret scan of apps/android
         env:
           FCM_API_KEY: ${{ vars.FCM_API_KEY }}
+          PUSH_GATEWAY_KEY: ${{ vars.PUSH_GATEWAY_KEY }}
         run: |
           set -euo pipefail
           config="$RUNNER_TEMP/android-gitleaks.toml"
           cp .gitleaks.toml "$config"
-          # Firebase ships this exact client identifier in the Android binary.
-          if [[ "$FCM_API_KEY" =~ ^AIza[A-Za-z0-9_-]{35}$ ]]; then
-            printf '\n[[allowlists]]\ndescription = "Configured Firebase Android client API key"\nregexTarget = "secret"\nregexes = ["^%s$"]\n' "$FCM_API_KEY" >> "$config"
-          fi
+          # Both public client values ship in the app. Match their exact values.
+          python3 - "$config" <<'PYTHON'
+          import os, re, sys
+          with open(sys.argv[1], "a") as config:
+              for name, pattern in [("FCM_API_KEY", r"AIza[\w-]{35}"), ("PUSH_GATEWAY_KEY", r"[A-Za-z0-9_+/=-]{43,44}")]:
+                  value = os.environ[name]
+                  if re.fullmatch(pattern, value):
+                      print(f"\n[[allowlists]]\ndescription = 'Configured public Android {name}'", file=config)
+                      print(f"regexes = ['^{re.escape(value)}$']", file=config)
+          PYTHON
           gitleaks dir apps/android --redact --no-banner --config "$config" --report-format json --report-path "$RUNNER_TEMP/android-findings.json" || {
             jq -r '.[] | [.RuleID,.File,.StartLine] | @tsv' "$RUNNER_TEMP/android-findings.json"
             exit 1
