@@ -247,6 +247,7 @@ final class AppModel {
         let server = account.defaultServer
         var settings = UserSettings.initial(from: server)
         let lock = AppModel.makeLock(sampleData: sampleData, launch: launch)
+        if !sampleData { settings.call = CallSettingsStore(defaults: AppModel.lockDefaults()).load(base: settings.call) }
         settings.appLock = lock.appLockOn
         settings.lockAfterSeconds = lock.lockAfterSeconds
         settings.linkPreviews = !sampleData && LinkPreviewSetting.load()
