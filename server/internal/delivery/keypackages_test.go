@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 
@@ -113,6 +114,22 @@ func TestClaimOnePerDevice(t *testing.T) {
 	}
 	if e.count(t, bob1) != 1 || e.count(t, bob2) != 1 {
 		t.Fatalf("counts = %d, %d", e.count(t, bob1), e.count(t, bob2))
+	}
+}
+
+func TestClaimDeviceFilterUpperCase(t *testing.T) {
+	e := setup(t)
+	ana := testkit.Account(t, e.d, "ana")
+	bob1 := testkit.Account(t, e.d, "bob")
+	bob2 := testkit.Device(t, e.d, bob1.AccountID, "mac")
+	e.upload(t, bob1, pkgs(2, 1))
+	e.upload(t, bob2, pkgs(2, 2))
+	r := e.c.Do(&ana, "POST", "/v1/keypackages/claim", map[string]any{
+		"accountID": bob1.AccountID, "deviceIDs": []string{strings.ToUpper(bob2.DeviceID)}})
+	var out claimed
+	r.Decode(t, &out)
+	if r.Status != 200 || len(out.KeyPackages) != 1 || out.KeyPackages[0].DeviceID != bob2.DeviceID {
+		t.Fatalf("upper-case filter: %s", r)
 	}
 }
 

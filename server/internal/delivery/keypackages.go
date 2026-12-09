@@ -141,7 +141,13 @@ func (m *Module) claimKeyPackages(w http.ResponseWriter, r *http.Request) error 
 	// IDs that are not devices of the account are ignored, so the reply never
 	// tells whether a device exists.
 	if len(in.DeviceIDs) > 0 {
-		devices = slices.DeleteFunc(devices, func(d string) bool { return !slices.Contains(in.DeviceIDs, d) })
+		// Lowercased like every other ID input. normalizeIDs is not used: it
+		// refuses malformed IDs, and here they are ignored on purpose.
+		want := make([]string, len(in.DeviceIDs))
+		for i, d := range in.DeviceIDs {
+			want[i] = strings.ToLower(d)
+		}
+		devices = slices.DeleteFunc(devices, func(d string) bool { return !slices.Contains(want, d) })
 	}
 
 	// Lock devices in a fixed order so claims cannot deadlock each other.
