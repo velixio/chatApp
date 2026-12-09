@@ -30,7 +30,11 @@ func (m *Module) emailSignInStart(w http.ResponseWriter, r *http.Request) error 
 		// other addresses' budgets.
 		allowed, _ := m.emailIPRate.Allow(m.ip(r))
 		if allowed {
-			allowed, _ = m.emailRate.Allow(emailLower)
+			if allowed, _ = m.emailRate.Allow(emailLower); !allowed {
+				// Retries for an address over its own limit must not use up
+				// the IP's sends for everyone else behind it.
+				m.emailIPRate.Refund(m.ip(r), 1)
+			}
 		}
 		if allowed {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), signInSendTimeout)

@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -14,7 +15,8 @@ func (m *Module) Run(ctx context.Context) {
 	defer t.Stop()
 	for {
 		if err := m.SweepOnce(ctx); err != nil && ctx.Err() == nil {
-			m.d.Log.Error("identity sweep failed")
+			// Only the error's Go type is logged, never its text.
+			m.d.Log.Error("identity sweep failed", "errType", fmt.Sprintf("%T", err))
 		}
 		select {
 		case <-ctx.Done():

@@ -66,6 +66,7 @@ func (m *Module) signupStart(w http.ResponseWriter, r *http.Request) error {
 		return httpx.Err("rate_limited", "too many codes sent; try again later")
 	}
 	if ok, _ := m.emailRate.Allow(emailLower); !ok {
+		m.emailIPRate.Refund(m.ip(r), 1) // see emailSignInStart
 		return httpx.Err("rate_limited", "too many codes sent to this email; try again later")
 	}
 

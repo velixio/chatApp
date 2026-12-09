@@ -7,6 +7,24 @@ import (
 	"github.com/drag0n-flyer/myApp/server/internal/testkit"
 )
 
+// Retries for one address that is over its own limit must not spend the IP's
+// sends: someone else behind the same IP can still get a code.
+func TestEmailRefusedRetriesDoNotSpendTheIP(t *testing.T) {
+	e := newSignupEnv(t)
+	e.signUp(t, "ana")
+	e.signUp(t, "bob")
+	for i := 0; i < 10; i++ {
+		e.emailStart(t, "ana@example.org")
+	}
+	e.f.Mail.Sent = nil
+	if r := e.emailStart(t, "bob@example.org"); r.Status != 202 {
+		t.Fatal(r)
+	}
+	if n := len(e.f.Mail.Sent); n != 1 {
+		t.Fatalf("%d mails for bob after ana's retries, want 1", n)
+	}
+}
+
 func TestIPLimitIsCheckedBeforeEmailLimit(t *testing.T) {
 	e := newSignupEnv(t)
 	e.signUp(t, "ana") // 1 of 3 sends for ana@, 1 of 10 for this IP
