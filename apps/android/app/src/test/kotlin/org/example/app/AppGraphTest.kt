@@ -94,6 +94,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AppGraphTest {
+    @org.junit.Before
+    fun resetCallService() = org.example.app.calls.android.CallService.resetForTest()
+
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 

@@ -28,6 +28,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class CallNotificationsTest {
+    @org.junit.Before
+    fun resetCallService() = CallService.resetForTest()
+
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val call = CallInfo("c1", Contact("bob", "Bob", "bob"), video = false)
 

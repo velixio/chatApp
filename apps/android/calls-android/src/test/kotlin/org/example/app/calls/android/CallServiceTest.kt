@@ -82,4 +82,65 @@ class CallServiceTest {
         CallService.stop(context, "c1")
         assertEquals(CallService::class.java.name, app.nextStoppedService?.component?.className)
     }
+
+    private val callB = CallInfo("c2", Contact("bob", "Bob", "bob"), video = false)
+
+    @Test
+    fun aWithdrawnStartShowsOnlyTheGenericNotificationAndTheLiveCallKeepsItsService() {
+        CallService.answered(context, call, sendVideo = false)
+        val startA = assertNotNull(app.nextStartedService)
+        CallService.stop(context, "c1") // A withdrawn
+        CallService.answered(context, callB, sendVideo = false)
+        val startB = assertNotNull(app.nextStartedService)
+        assertNull(app.nextStoppedService)
+
+        val a = deliver(startA)
+        val noteA = assertNotNull(shadowOf(a.get()).lastForegroundNotification)
+        assertEquals(context.getString(R.string.calls_ongoing), noteA.extras.getString(android.app.Notification.EXTRA_TITLE), "no caller name")
+        assertTrue(shadowOf(a.get()).isStoppedBySelf)
+
+        val b = deliver(startB)
+        val noteB = assertNotNull(shadowOf(b.get()).lastForegroundNotification)
+        assertEquals("Bob", noteB.extras.getString(android.app.Notification.EXTRA_TITLE))
+        assertTrue(!shadowOf(b.get()).isStoppedBySelf, "the live call keeps its service")
+        assertEquals("c2", CallService.wantedForTest())
+        // B's end now stops the service for real.
+        CallService.stop(context, "c2")
+        assertEquals(CallService::class.java.name, app.nextStoppedService?.component?.className)
+    }
+
+    @Test
+    fun aRedeliveredStartWithAnUnknownTokenDoesNotUnbalanceTheBookkeeping() {
+        CallService.answered(context, callB, sendVideo = false)
+        val real = assertNotNull(app.nextStartedService)
+        // The system redelivers an old start (another token) after a process restart.
+        val old = Intent(real).putExtra("org.example.app.calls.service.TOKEN", "from-a-dead-process")
+        deliver(old)
+        // B's own start is still pending: a stop must not stopService yet.
+        CallService.stop(context, "c2")
+        assertNull(app.nextStoppedService)
+        deliver(real)
+        // Balanced: with nothing pending a stop reaches the service again.
+        CallService.answered(context, call, sendVideo = false)
+        deliver(assertNotNull(app.nextStartedService))
+        CallService.stop(context, "c1")
+        assertEquals(CallService::class.java.name, app.nextStoppedService?.component?.className)
+    }
+
+    @Test
+    fun aStopForAnOlderCallRacingTheStartOfANewOneLeavesTheNewOneWanted() {
+        val quiet = object : android.content.ContextWrapper(context) {
+            override fun startForegroundService(service: Intent?): android.content.ComponentName? = null
+            override fun stopService(name: Intent?): Boolean = true
+        }
+        repeat(2000) {
+            CallService.resetForTest()
+            CallService.answered(quiet, call, sendVideo = false)
+            val gate = java.util.concurrent.CyclicBarrier(2)
+            val stopper = Thread { gate.await(); CallService.stop(quiet, "c1") }
+            val starter = Thread { gate.await(); CallService.answered(quiet, callB, sendVideo = false) }
+            stopper.start(); starter.start(); stopper.join(); starter.join()
+            assertEquals("c2", CallService.wantedForTest(), "round $it")
+        }
+    }
 }

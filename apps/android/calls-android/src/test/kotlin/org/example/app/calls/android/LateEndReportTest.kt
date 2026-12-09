@@ -16,6 +16,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class LateEndReportTest {
+    @org.junit.Before
+    fun resetCallService() = CallService.resetForTest()
+
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val bob = Contact("bob", "Bob", "bob")
 
