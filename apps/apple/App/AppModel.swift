@@ -1070,17 +1070,17 @@ final class AppModel {
         pathMonitor = monitor
     }
 
-    /// The network path changed (Wi-Fi to mobile data, back from offline): the socket on the old path is dead or about to
-    /// be, and the ping check would only notice after 35 s. Restarts the one connection loop at once (`stop`, then
-    /// `start`); pending sends fail and are retried by their owners (the call's hang-up is). Not while signed out, replaced,
-    /// revoked or suspended.
+    /// The network path changed (Wi-Fi to mobile data, back from offline). A connected socket is probed first (one ping,
+    /// 2 s): if it answers it is left alone, so the call's ICE restart offer and incoming frames are not cut off; if
+    /// not, the probe closes it and the connection loop reconnects. With no connected socket the loop is restarted at
+    /// once. Calls retry signals meanwhile (`CallRunner`). Not while signed out, replaced, revoked or suspended.
     private func reconnectLive() {
         guard let connection else { return }
-        switch connectionState {
-        case .connected, .connecting, .waiting: break
-        default: return
+        switch SocketAfterNetworkChange.decide(connectionState) {
+        case .leave: return
+        case .probe: Task { _ = await connection.probe() }
+        case .restart: Task { await connection.stop(); await connection.start() }
         }
-        Task { await connection.stop(); await connection.start() }
     }
 
     #if os(iOS)

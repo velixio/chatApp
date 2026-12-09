@@ -50,6 +50,12 @@ final class LiveCallSignaling: CallSignaling {
         catch let e as ServerError where e.code == "bad_request" { return }
     }
 
+    /// A send got no reply: the socket may be dead without knowing it. Starts the connection loop afresh.
+    func reconnect() async {
+        await connection.stop()
+        await connection.start()
+    }
+
     func status(callID: String) async throws -> CallStatus {
         let f = FrameMapping.frame("call.status", callID: callID)
         do {

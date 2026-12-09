@@ -305,6 +305,39 @@ private func waitFor(_ cond: @Sendable () async -> Bool) async -> Bool {
         await rig.conn.stop()
     }
 
+    @Test func probeKeepsAWorkingSocket() async {
+        let rig = await Rig()
+        await rig.startConnected()
+        let ok = await rig.conn.probe()
+        #expect(ok)
+        #expect(await rig.socket.clientCloseCode == nil)
+        await rig.conn.stop()
+    }
+
+    @Test func probeClosesASocketThatDoesNotAnswerWithinTwoSeconds() async {
+        let rig = await Rig()
+        await rig.startConnected()
+        await rig.socket.setHangPings(true)
+        let probe = Task { await rig.conn.probe() }
+        #expect(await rig.clock.waitForSleepers(3))  // ping timer, stability timer, the 2 s limit
+        rig.clock.advance(by: .seconds(2))
+        #expect(await probe.value == false)
+        #expect(await rig.socket.clientCloseCode != nil)
+        await rig.conn.stop()
+    }
+
+    @Test func probeWithoutASocketIsFalse() async {
+        let rig = await Rig()
+        #expect(await rig.conn.probe() == false)
+    }
+
+    @Test func networkChangeDecision() {
+        #expect(SocketAfterNetworkChange.decide(.connected) == .probe)
+        #expect(SocketAfterNetworkChange.decide(.connecting) == .restart)
+        #expect(SocketAfterNetworkChange.decide(.waiting(seconds: 4)) == .restart)
+        for s: ConnectionState in [.idle, .replaced, .revoked, .suspended] { #expect(SocketAfterNetworkChange.decide(s) == .leave) }
+    }
+
     @Test func stopClosesCleanly() async {
         let rig = await Rig()
         await rig.startConnected()

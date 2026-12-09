@@ -145,13 +145,22 @@ final class LiveCallEngine {
 
     #if os(iOS)
     private var hangupBackground = UIBackgroundTaskIdentifier.invalid
+    /// Hang-ups being sent, across calls: one call's hang-up settling must not end the protection of another's.
+    private var hangupsPending = 0
 
     private func beginHangupBackground() {
+        hangupsPending += 1
         guard hangupBackground == .invalid else { return }
-        hangupBackground = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endHangupBackground() }
+        hangupBackground = UIApplication.shared.beginBackgroundTask { [weak self] in self?.expireHangupBackground() }
     }
 
     private func endHangupBackground() {
+        hangupsPending = max(0, hangupsPending - 1)
+        if hangupsPending == 0 { expireHangupBackground() }
+    }
+
+    /// Ends the system task (when its time ran out, or when no hang-up is pending).
+    private func expireHangupBackground() {
         guard hangupBackground != .invalid else { return }
         UIApplication.shared.endBackgroundTask(hangupBackground)
         hangupBackground = .invalid
