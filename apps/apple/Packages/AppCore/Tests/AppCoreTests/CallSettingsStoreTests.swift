@@ -14,13 +14,30 @@ private func fresh() -> (UserDefaults, String) {
     s.callDataMode = .fixed(.high)
     s.mobileDataLimit = .ultraLow
     s.videoOffOnMobile = true
-    CallSettingsStore(defaults: d).save(s)
+    CallSettingsStore(defaults: d).save(s, changedFrom: CallSettings())
     #expect(CallSettingsStore(defaults: UserDefaults(suiteName: name)!).load() == s)
+    let before = s
     s.callDataMode = .auto
     s.mobileDataLimit = .high
     s.videoOffOnMobile = false
-    CallSettingsStore(defaults: d).save(s)
+    CallSettingsStore(defaults: d).save(s, changedFrom: before)
     #expect(CallSettingsStore(defaults: d).load() == s)
+}
+
+/// Changing one field must not store the others: the server's default mode keeps following the server.
+@Test func callSettingsOnlyStoreWhatThePersonChanged() {
+    let (d, name) = fresh()
+    defer { d.removePersistentDomain(forName: name) }
+    var serverDefault = CallSettings()
+    serverDefault.callDataMode = .fixed(.balanced)
+    var edited = serverDefault
+    edited.videoOffOnMobile = true
+    CallSettingsStore(defaults: d).save(edited, changedFrom: serverDefault)
+    #expect(d.object(forKey: CallSettingsStore.modeKey) == nil && d.object(forKey: CallSettingsStore.mobileLimitKey) == nil)
+    var changedServer = CallSettings()
+    changedServer.callDataMode = .fixed(.high)
+    let loaded = CallSettingsStore(defaults: d).load(base: changedServer)
+    #expect(loaded.callDataMode == .fixed(.high) && loaded.videoOffOnMobile)
 }
 
 @Test func callSettingsMissingValuesGiveTheDefaults() {

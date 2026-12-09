@@ -27,12 +27,16 @@ public struct CallSettingsStore {
         return s
     }
 
-    public func save(_ s: CallSettings) {
-        switch s.callDataMode {
-        case .auto: defaults.set("auto", forKey: Self.modeKey)
-        case .fixed(let mode): defaults.set(String(mode.rawValue), forKey: Self.modeKey)
+    /// Writes only the fields that differ from `old`: a field the person never changed stays absent, so it keeps
+    /// following the default (and the server's default mode).
+    public func save(_ s: CallSettings, changedFrom old: CallSettings) {
+        if s.callDataMode != old.callDataMode {
+            switch s.callDataMode {
+            case .auto: defaults.set("auto", forKey: Self.modeKey)
+            case .fixed(let mode): defaults.set(String(mode.rawValue), forKey: Self.modeKey)
+            }
         }
-        defaults.set(s.mobileDataLimit.rawValue, forKey: Self.mobileLimitKey)
-        defaults.set(s.videoOffOnMobile, forKey: Self.videoOffKey)
+        if s.mobileDataLimit != old.mobileDataLimit { defaults.set(s.mobileDataLimit.rawValue, forKey: Self.mobileLimitKey) }
+        if s.videoOffOnMobile != old.videoOffOnMobile { defaults.set(s.videoOffOnMobile, forKey: Self.videoOffKey) }
     }
 }

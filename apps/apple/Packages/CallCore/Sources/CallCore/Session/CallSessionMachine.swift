@@ -625,7 +625,7 @@ public struct CallSessionMachine: Sendable {
         adaptor.setVideoWanted(on)
         let tier = adaptor.currentTier
         let mode = adaptor.currentMode
-        update { $0.isVideoOn = tier != nil; $0.isVideoWanted = on; $0.effectiveMode = mode }
+        update { $0.isVideoOn = tier != nil; $0.isVideoWanted = on; $0.effectiveMode = mode; $0.videoTurnedOffByPerson = !on }
         // syncMedia sends the audio bitrate for a changed mode; the video effect always goes out, as before.
         var fx = syncMedia()
         if !fx.contains(where: { if case .setVideo = $0 { true } else { false } }) {

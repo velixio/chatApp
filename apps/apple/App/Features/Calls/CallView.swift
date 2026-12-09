@@ -12,6 +12,9 @@ struct CallView: View {
     @State private var voiceIsolationOn = CallView.isVoiceIsolationOn
     /// The ended call fades away just before it is taken off the screen.
     @State private var fadingOut = false
+    /// Height of the info button's row at the top (button, its padding and the 6 pt above it) plus a gap: content
+    /// that starts at the top of the stage must begin below it. Scales with Dynamic Type like the button's icon.
+    @ScaledMetric(relativeTo: .title3) private var infoRowClearance: CGFloat = 64
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     private var video: CallVideo { CallVideo.shared }
@@ -73,8 +76,10 @@ struct CallView: View {
                                 .foregroundStyle(.white)
                                 .shadow(color: .black.opacity(0.5), radius: 4)
                                 .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                                .padding(.top, 8)
+                                .fixedSize(horizontal: false, vertical: true)
+                                // The info button sits at the top trailing edge in its own layer: start below its row.
+                                // The column keeps the controls' 14 pt side insets, so the text wraps inside them.
+                                .padding(.top, infoRowClearance)
                                 .accessibilityLabel(Text(hint.text))
                                 .accessibilityIdentifier("call.videohint")
                         }
@@ -159,7 +164,7 @@ struct CallView: View {
     private func videoHint(_ call: CallState) -> CallVideoHint? {
         let own = DataModePolicy.ceiling(server: model.server, settings: model.settings.call, network: model.network,
                                          inCall: call.inCallPreference)
-        return CallVideoHint.hint(for: call, ownCeiling: own)
+        return CallVideoHint.hint(for: call, ownCeiling: own, network: model.network)
     }
 
     /// "Auto · Data saver" when automatic, otherwise the mode in use.
@@ -189,7 +194,8 @@ private struct CallBackground: View {
 private extension CallVideoHint {
     var text: String {
         switch self {
-        case .savingData: String(localized: "Video is off to save mobile data. Tap Video to turn it on.")
+        case .savingMobileData: String(localized: "Video is off to save mobile data. Tap Video to turn it on.")
+        case .savingData: String(localized: "Video is off to save data. Tap Video to turn it on.")
         case .tooSlow: String(localized: "Video paused: the connection is too slow.")
         }
     }

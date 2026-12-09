@@ -126,6 +126,15 @@ private func active(video: Bool = false) -> (CallSessionMachine, ManualClock) {
         #expect(fx.contains { if case .setVideo(let t, _) = $0 { t == .p180 } else { false } })
     }
 
+    @Test func turningVideoOffMarksItAsThePersonsChoice() {
+        var (m, _) = active(video: true)
+        #expect(m.state?.videoTurnedOffByPerson == false)
+        _ = m.handle(.setVideo(false))
+        #expect(m.state?.videoTurnedOffByPerson == true)
+        _ = m.handle(.setVideo(true))
+        #expect(m.state?.videoTurnedOffByPerson == false)
+    }
+
     @Test func calleeAnswerAsAudioStartsNoVideo() {
         var (m, _, _) = ringing(video: true)
         _ = m.handle(.localOffer(sdp(myFP)))

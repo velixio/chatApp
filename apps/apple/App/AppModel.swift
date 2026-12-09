@@ -118,7 +118,7 @@ final class AppModel {
     var settings: UserSettings {
         didSet {
             savePrivacySwitches(oldValue)
-            if settings.call != oldValue.call, !isSampleData { CallSettingsStore(defaults: AppModel.lockDefaults()).save(settings.call) }
+            if settings.call != oldValue.call, !isSampleData { CallSettingsStore(defaults: AppModel.lockDefaults()).save(settings.call, changedFrom: oldValue.call) }
             syncCalls()
             if settings.linkPreviews != oldValue.linkPreviews, !isSampleData { LinkPreviewSetting.save(settings.linkPreviews) }
             if settings.sendCrashReports != oldValue.sendCrashReports, !isSampleData {

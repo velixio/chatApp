@@ -5966,6 +5966,17 @@
           }
         }
       }
+    },
+    "Video is off to save data. Tap Video to turn it on." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video is off to save data. Tap Video to turn it on."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
