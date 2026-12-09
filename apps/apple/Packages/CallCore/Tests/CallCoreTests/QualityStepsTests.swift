@@ -43,10 +43,14 @@ private func settled() -> QualityAdaptor {
     }
 
     @Test func startupJumpAfterThreeSecondsOneTierAtATime() {
+        // The first sample with sent video may cover only part of a period: 3 s needs that sample plus 2 more.
+        #expect(QualityAdaptor.startupJumpSamples == 3)
         var a = QualityAdaptor(ceiling: .high, videoWanted: true)
-        var out = a.ingest(stat(4_000_000))
-        #expect(a.currentTier == .p540 && out.change == nil)           // one sample = 2 s of video
-        out = a.ingest(stat(4_000_000))                                // 4 s
+        for _ in 0..<2 {
+            let out = a.ingest(stat(4_000_000))
+            #expect(a.currentTier == .p540 && out.change == nil)
+        }
+        let out = a.ingest(stat(4_000_000))                            // the third sample: at least 4 s of video
         #expect(a.currentTier == .p720)                                // one tier, not p1080
         #expect(out.change == TierChange(from: .p540, to: .p720, reason: .startup))
     }
@@ -91,7 +95,7 @@ private func settled() -> QualityAdaptor {
         #expect(d.currentTier == .p540)   // every other sample is far above 1.25 x the median: never 5 in a row
     }
 
-    // Safety net: loss and rtt never reported
+    // Safety net: loss, rtt or the encoder limit never reported
     @Test func missingLossAndRttFallBackToTheEstimateAfterThirtySeconds() {
         let blindSamples = SamplePeriod.samples(QualityAdaptor.blindSeconds)
         func blindCapped(_ a: QualityAdaptor) -> MediaStats { stat(cap(a), limit: "none", loss: nil, rtt: nil, capAt: cap(a)) }
@@ -100,7 +104,7 @@ private func settled() -> QualityAdaptor {
         #expect(a.currentTier == .p540)                      // under 30 s: still waiting for health
         var n = 0
         while a.currentTier == .p540, n < 40 { n += 1; _ = a.ingest(blindCapped(a)) }
-        #expect(a.currentTier == .p720 && n == QualityAdaptor.goodSamplesToStepUp)   // at 30 s the estimate rule starts: 5 good samples
+        #expect(a.currentTier == .p720 && n == QualityAdaptor.goodSamplesToStepUp)   // at 30 s the estimate rule starts
         // Rule 4 still holds afterwards: nothing in the next 10 s.
         for _ in 0..<(tenSeconds - 1) { _ = a.ingest(blindCapped(a)) }
         #expect(a.currentTier == .p720)
@@ -112,6 +116,41 @@ private func settled() -> QualityAdaptor {
         var d = settled()
         for _ in 0..<(blindSamples * 3) { _ = d.ingest(stat(4_575_000, limit: "bandwidth", capAt: 4_575_000)) }
         #expect(d.currentTier == .p540)
+    }
+
+    @Test func missingLimitFallsBackAndClimbsToP1080() {
+        var a = settled()
+        var seen: [VideoTier] = []
+        for _ in 0..<120 {
+            _ = a.ingest(stat(cap(a), limit: nil, loss: 0, rtt: 0.03, capAt: cap(a)))
+            if let t = a.currentTier, seen.last != t { seen.append(t) }
+        }
+        #expect(seen == [.p540, .p720, .p1080])
+    }
+
+    @Test func onlySamplesWithSentVideoCountTowardsTheSafetyNet() {
+        var a = settled()
+        for _ in 0..<60 { _ = a.ingest(stat(cap(a), sending: false, limit: nil, loss: nil, rtt: nil, capAt: cap(a))) }
+        #expect(a.currentTier == .p540)
+    }
+
+    @Test func oneCompleteSampleDoesNotLeaveTheSafetyNet() {
+        let almost = SamplePeriod.samples(QualityAdaptor.blindSeconds) - QualityAdaptor.startupGraceSamples - 1
+        func blindCapped(_ a: QualityAdaptor) -> MediaStats { stat(cap(a), limit: "none", loss: nil, rtt: nil, capAt: cap(a)) }
+        // One complete (but not healthy) sample in the gap: the gap is not reset, the fallback comes on time.
+        var a = settled()
+        for _ in 0..<almost { _ = a.ingest(blindCapped(a)) }
+        _ = a.ingest(stat(cap(a), limit: "bandwidth", loss: 0, rtt: 0.03, capAt: cap(a)))
+        for _ in 0..<QualityAdaptor.goodSamplesToStepUp { _ = a.ingest(blindCapped(a)) }
+        #expect(a.currentTier == .p720)
+        // Three complete samples in a row do reset it: the wait starts over.
+        var b = settled()
+        for _ in 0..<almost { _ = b.ingest(blindCapped(b)) }
+        for _ in 0..<QualityAdaptor.completeSamplesToLeaveSafetyNet {
+            _ = b.ingest(stat(cap(b), limit: "bandwidth", loss: 0, rtt: 0.03, capAt: cap(b)))
+        }
+        for _ in 0..<almost { _ = b.ingest(blindCapped(b)) }
+        #expect(b.currentTier == .p540)
     }
 
     // Rule 3
@@ -160,7 +199,7 @@ private func settled() -> QualityAdaptor {
 
     @Test func failedStartupJumpStartsAHoldOff() {
         var a = QualityAdaptor(ceiling: .high, videoWanted: true)
-        for _ in 0..<2 { _ = a.ingest(stat(4_000_000)) }
+        for _ in 0..<3 { _ = a.ingest(stat(4_000_000)) }
         #expect(a.currentTier == .p720)
         for _ in 0..<2 { _ = a.ingest(stat(4_000_000, audioLoss: 0.2)) }
         #expect(a.currentTier == .p540)
@@ -194,11 +233,24 @@ private func settled() -> QualityAdaptor {
         #expect(lim.change?.reason == .limit)
     }
 
+    @Test func changesByTheUserAndTheCeilingAreLoggedWithAReason() {
+        var a = QualityAdaptor(ceiling: .high, videoWanted: true)
+        #expect(a.setCeiling(.balanced) == TierChange(from: .p540, to: .p360, reason: .clamp))   // p360 tops Balanced
+        #expect(a.setCeiling(.high) == nil)                      // raising keeps the running tier
+        #expect(a.setVideoWanted(false) == TierChange(from: .p360, to: nil, reason: .user))
+        #expect(a.setVideoWanted(true)?.reason == .user)
+    }
+
     // The 10:54 call (0.4.14, Wi-Fi), as estimates per 2 s sample.
     @Test func replayOfTheOwnersCall() {
         var a = QualityAdaptor(ceiling: .high, videoWanted: true)
         var changes: [TierChange] = []
-        func feed(_ s: MediaStats) { if let c = a.ingest(s).change { changes.append(c) } }
+        var tick = 0
+        var at: [VideoTier: Int] = [:]
+        func feed(_ s: MediaStats) {
+            tick += 1
+            if let c = a.ingest(s).change { changes.append(c); if let t = c.to { at[t] = tick } }
+        }
         // 2.52 Mbps before any media was sent: no jump.
         feed(stat(2_520_000, sending: false, limit: nil, loss: nil, rtt: nil))
         #expect(a.currentTier == .p540)
@@ -207,23 +259,17 @@ private func settled() -> QualityAdaptor {
         #expect(a.currentTier == .p540)
         #expect(changes.isEmpty)           // no p720 and so no p720 -> p540 fallback
         // 1.356 Mbps for a minute while the quiet picture sends 300-650 kbps, no limit, no loss.
-        var firstUp: Int?
-        for i in 0..<sixtySeconds {
-            feed(stat(1_356_000, rtt: 0.03))
-            if firstUp == nil, a.currentTier == .p720 { firstUp = i + 1 }
-        }
-        #expect(changes.first == TierChange(from: .p540, to: .p720, reason: .healthy))
-        #expect(firstUp != nil && firstUp! <= tenSeconds + 1)
-        #expect(a.currentTier == .p720)
-        // The cap is raised and the estimate pins at 4,575,000: p1080 comes only after 20 s healthy at p720.
-        let upToP720 = changes.count
-        var samplesAtP720 = sixtySeconds - firstUp!
-        while a.currentTier == .p720, samplesAtP720 < 200 {
-            samplesAtP720 += 1
-            feed(stat(4_575_000, rtt: 0.03, capAt: 4_575_000))
-        }
-        #expect(samplesAtP720 >= twentySeconds)
-        #expect(changes.count == upToP720 + 1)
+        for _ in 0..<sixtySeconds { feed(stat(1_356_000, rtt: 0.03)) }
+        #expect(changes == [TierChange(from: .p540, to: .p720, reason: .healthy)])
+        #expect(at[.p720]! - 5 <= tenSeconds)       // within 10 s of healthy samples
+        // The estimate pins at 4,575,000 after the cap is raised. A capped estimate alone (no health data, under 30 s)
+        // is no room, so no p1080 from it.
+        var capOnly = a
+        for _ in 0..<tenSeconds { _ = capOnly.ingest(MediaStats(availableOutgoingBitrate: 4_575_000, bweCeiling: 4_575_000)) }
+        #expect(capOnly.currentTier == .p720)
+        // With health, p1080 comes after 20 s of it at p720, not before.
+        while a.currentTier == .p720, tick < 500 { feed(stat(4_575_000, rtt: 0.03, capAt: 4_575_000)) }
+        #expect(at[.p1080]! - at[.p720]! >= twentySeconds)
         #expect(changes.last == TierChange(from: .p720, to: .p1080, reason: .cap))
         #expect(!changes.contains { $0.from == .p720 && $0.to == .p540 })
     }

@@ -8,6 +8,9 @@ public enum TierChangeReason: String, Sendable, Equatable {
     case limit      // a step down on a low estimate while the encoder reports a bandwidth limit
     case loss       // a step down on packet loss
     case cap        // a step up from an estimate that sat at our own cap, on a healthy link
+    case user       // video turned on or off by the user
+    case ceiling    // the data-mode ceiling moved
+    case clamp      // the level was clamped under a lower ceiling or an unwanted tier
 }
 
 public struct TierChange: Equatable, Sendable {
@@ -49,6 +52,14 @@ public struct QualityAdaptor: Sendable {
     /// An estimate at or above this share of the session's ceiling (within 2%) is capped, not measured: it does not
     /// count as room, only a healthy link (rule 2) steps up from it.
     public static let saturatedShare = 0.98
+    /// Audio-only levels keep the old rule: their estimate sits at the audio budget (it can never show room for video),
+    /// so an estimate at this share of the cap counts as room, with no health stats (there is no video to report them).
+    public static let audioSaturatedShare = 0.95
+    /// Rule 1 in samples: the first sample with sent video may cover only part of its period, so 3 s of sent video
+    /// is that sample plus `samples(3 s)` more (at least 4 s with a 2 s period).
+    public static var startupJumpSamples: Int { 1 + SamplePeriod.samples(startupJumpAfterSeconds) }
+    /// Samples in a row with all health inputs to leave the safety net once it has been entered.
+    public static let completeSamplesToLeaveSafetyNet = 3
     /// Health conditions (rules 2, 3, 5): the encoder reports no limit, video loss is under `lossUpMax`, and the
     /// round-trip time is within this factor of the call's median.
     public static let rttRiseFactor = 1.25
@@ -61,8 +72,9 @@ public struct QualityAdaptor: Sendable {
     /// Rule 4: a step down this soon after a step up blocks the tier it left for `blockSeconds`.
     public static let quickStepDownSeconds = 20.0
     public static let blockSeconds = 60.0
-    /// Safety net: when video loss or round-trip time was not reported for this long (a platform without those stats),
-    /// the adaptor falls back to the estimate-only rule so the call is not stuck at its start tier.
+    /// Safety net: when video loss, round-trip time or the encoder limit was not reported for this long of sent video (a
+    /// platform without those stats), the adaptor falls back to the estimate-only rule so the call is not stuck at its
+    /// start tier. Only samples with video being sent count.
     public static let blindSeconds = 30.0
     /// Rule 5: p720 to p1080 needs this long of the rule 2 conditions.
     public static let p1080HealthySeconds = 20.0
@@ -99,7 +111,8 @@ public struct QualityAdaptor: Sendable {
     private var startupSamples: Int?     // counts samples with an estimate from the call or video start
     private var videoSentRun = 0           // consecutive samples in which video bytes left
     private var healthyRun = 0             // consecutive samples with no limit, low loss and a steady round-trip time
-    private var blindRun = 0               // consecutive samples without video loss or round-trip time
+    private var blindRun = 0               // samples of sent video without loss, round-trip time or limit
+    private var completeRun = 0            // consecutive samples of sent video with all three
     private var rttSamples: [Double] = []  // the call's round-trip times, for the median
     private var stepUpHold = 0             // samples left in which no step up is allowed
     private var sinceStepUp: Int?          // samples since the last step up, and the tier it reached
@@ -113,7 +126,9 @@ public struct QualityAdaptor: Sendable {
         if current.tier != nil { startupSamples = 0 }
     }
 
-    public mutating func setCeiling(_ c: DataMode) {
+    @discardableResult
+    public mutating func setCeiling(_ c: DataMode) -> TierChange? {
+        let before = current.tier
         let raised = c > ceiling
         ceiling = c
         if raised, let tier = current.tier {
@@ -122,9 +137,17 @@ public struct QualityAdaptor: Sendable {
         } else {
             clamp()
         }
+        return current.tier != before ? TierChange(from: before, to: current.tier, reason: raised ? .ceiling : .clamp) : nil
     }
 
-    public mutating func setVideoWanted(_ on: Bool) {
+    @discardableResult
+    public mutating func setVideoWanted(_ on: Bool) -> TierChange? {
+        let before = current.tier
+        setVideoWantedLevel(on)
+        return current.tier != before ? TierChange(from: before, to: current.tier, reason: .user) : nil
+    }
+
+    private mutating func setVideoWantedLevel(_ on: Bool) {
         let turnedOn = on && !videoWanted
         videoWanted = on
         clamp()
@@ -212,17 +235,21 @@ public struct QualityAdaptor: Sendable {
         } else if idx > 0 {
             let next = ladder[idx - 1]
             // An estimate at our own cap was never measured: it is no room. Only a healthy link steps up from it.
-            let capped = s.bweCeiling.map { avail >= $0 * Self.saturatedShare } ?? false
+            // Audio-only levels (no video tier) and calls that never get the health stats use the old rule instead.
+            let audioOnly = current.tier == nil
+            let estimateOnly = audioOnly || blindRun >= SamplePeriod.samples(Self.blindSeconds)
+            let share = audioOnly ? Self.audioSaturatedShare : Self.saturatedShare
+            let capped = s.bweCeiling.map { avail >= $0 * share } ?? false
             let tierOK = next.tier == nil || avail >= Self.audioOnlyBelow
             let lossOK = s.inboundLossFraction < Self.lossUpMax
             let blocked = next.tier.map { (blockedTiers[$0] ?? 0) > 0 } ?? false
-            let estimateRoom = (estimateOnly ? true : !capped) && lossOK && tierOK
-                && (capped && estimateOnly || avail >= Double(need(next)) * Self.stepUpMargin)
+            let marginRoom = avail >= Double(need(next)) * Self.stepUpMargin && tierOK
+            let estimateRoom = lossOK && (estimateOnly ? (capped || marginRoom) : (!capped && marginRoom))
             // Rules 2 and 3: a healthy link needs the next tier's minimum, or just the capped estimate.
-            let healthyRoom = lossOK && tierOK && (capped || avail >= Double(need(next)))
+            let healthyRoom = !audioOnly && lossOK && tierOK && (capped || avail >= Double(need(next)))
             let earned = estimateOnly || next.tier != .p1080 || healthyRun >= SamplePeriod.samples(Self.p1080HealthySeconds)
             if inStartup, holdOff == 0, stepUpHold == 0, !lossTrigger, !blocked, estimateRoom,
-               videoSentRun >= SamplePeriod.samples(Self.startupJumpAfterSeconds) {
+               videoSentRun >= Self.startupJumpSamples {
                 // Rule 1: during the startup grace, after 3 s of sent video, one tier at a time.
                 reason = .startup
                 steppedUp(to: next)
@@ -273,12 +300,20 @@ public struct QualityAdaptor: Sendable {
         stepUpHold = max(0, stepUpHold - 1)
         for (tier, left) in blockedTiers { blockedTiers[tier] = left > 1 ? left - 1 : nil }
         if let rtt = s.roundTripTime { rttSamples.append(rtt); if rttSamples.count > 600 { rttSamples.removeFirst() } }
-        blindRun = (s.videoLossFraction == nil || s.roundTripTime == nil) ? blindRun + 1 : 0
+        if s.videoSending != false {   // only samples in which video is (or may be) being sent
+            if s.videoLossFraction != nil, s.roundTripTime != nil, s.sendLimit != nil {
+                completeRun += 1
+                if completeRun >= Self.completeSamplesToLeaveSafetyNet { blindRun = 0 }
+            } else {
+                completeRun = 0
+                blindRun += 1
+            }
+        }
         healthyRun = isHealthy(s) ? healthyRun + 1 : 0
     }
 
     /// No encoder limit, video loss under 2%, round-trip time within 1.25 x the call's median. A value that is not
-    /// reported counts as not met (see `estimateOnly` for the call that never gets them).
+    /// reported counts as not met (the safety net in `ingest` covers a call that never gets them).
     private func isHealthy(_ s: MediaStats) -> Bool {
         guard s.sendLimit == "none", let loss = s.videoLossFraction, loss < Self.lossUpMax,
               let rtt = s.roundTripTime, !rttSamples.isEmpty else { return false }
@@ -286,11 +321,6 @@ public struct QualityAdaptor: Sendable {
         let median = sorted.count % 2 == 1 ? sorted[sorted.count / 2] : (sorted[sorted.count / 2 - 1] + sorted[sorted.count / 2]) / 2
         return rtt <= median * Self.rttRiseFactor
     }
-
-    /// Safety net: with no video in the call, or when video loss or round-trip time was not reported for
-    /// `blindSeconds`, the health rules (2, 3, 5) cannot be met. The adaptor then uses the estimate alone, as before:
-    /// an estimate at the cap counts as room, with 5 good samples. Rule 4 (hold-offs, blocked tiers) still applies.
-    private var estimateOnly: Bool { !videoWanted || blindRun >= SamplePeriod.samples(Self.blindSeconds) }
 
     /// Rule 4 bookkeeping for every step up, the startup jump included.
     private mutating func steppedUp(to level: Level) {
