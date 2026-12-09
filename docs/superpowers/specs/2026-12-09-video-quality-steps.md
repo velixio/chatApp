@@ -42,3 +42,10 @@ measured first with the new log fields.
 ## Tests
 Pure adaptor tests on both platforms replaying the 10:54 call: the same estimates must give
 p540 for the first seconds, no p720 to p540 fallback, and no p1080 from a capped estimate alone.
+
+## Safety net (added 2026-12-09)
+If packet loss or round-trip time is not available at all for 30 seconds of sent video, the adaptor
+falls back to stepping up on the estimate alone (the estimate at 1.3 times the next tier's
+minimum, as before this change), still with the hold-offs of rule 4, so a call can never be stuck
+at its starting tier because a measurement is missing. Rules 2 to 5 apply to video tiers only;
+audio-only levels keep their present recovery rule.
