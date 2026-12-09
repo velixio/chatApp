@@ -71,10 +71,14 @@ public struct IncomingHandler: Sendable {
     ) throws -> AppliedResult {
         switch incoming {
         case .joined(let group, let epoch):
-            if let own = try updateMembership(memberKeys, raw: raw, db: db) { return own }
+            // The conversation row exists here (written with the Welcome); it must be this group's.
+            let conversation = try db.conversation(serverID: raw.conversationID)
+            if let conversation, conversation.groupID != group.raw { return try parkMislabelled(raw, db: db) }
+            if let own = try updateMembership(memberKeys, conversation: conversation, db: db) { return own }
             return .joined(group: group, epoch: epoch)
         case .commit(let group, let newEpoch, let removedMe):
             guard var conversation = try db.conversation(serverID: raw.conversationID) else { return .ignored }
+            guard group.raw == conversation.groupID else { return try parkMislabelled(raw, db: db) }
             if removedMe, ChatID.isGroup(conversation.chatID) {
                 // A group: the chat stays read-only and the conversation row goes (a later Welcome is a fresh join).
                 try GroupLines.iAmOut(chatID: conversation.chatID, state: "removed", at: now(), db: db)
@@ -88,20 +92,27 @@ public struct IncomingHandler: Sendable {
             try db.setEpoch(serverID: conversation.serverID, Int64(newEpoch))
             // The echo of my own add commit for a conversation I created: it is settled, so it becomes usable
             // (before the members, so the safety number follows it as the preferred conversation).
-            // Matched by group, not by the server's label.
-            if group.raw == conversation.groupID, try PendingCreate.isPending(serverID: conversation.serverID, db: db) {
+            if try PendingCreate.isPending(serverID: conversation.serverID, db: db) {
                 conversation.epoch = Int64(newEpoch)
                 conversation.active = true
                 try db.upsertConversation(conversation)
                 try PendingCreate.clear(serverID: conversation.serverID, db: db)
             }
-            if let own = try updateMembership(memberKeys, raw: raw, db: db) { return own }
+            if let own = try updateMembership(memberKeys, conversation: conversation, db: db) { return own }
             return .commit(conversationID: conversation.serverID, newEpoch: newEpoch)
-        case .application(_, let sender, let plaintext, _):
+        case .application(let group, let sender, let plaintext, _):
             guard let conversation = try db.conversation(serverID: raw.conversationID) else { return .ignored }
+            guard group.raw == conversation.groupID else { return try parkMislabelled(raw, db: db) }
             return try applyApplication(
                 sender: sender, plaintext: plaintext, raw: raw, conversation: conversation, db: db, knownGroupAccounts: knownGroupAccounts)
         }
+    }
+
+    /// The server labelled an item with a conversation whose MLS group is not the one the item was processed in. Nothing is
+    /// changed. The item is kept parked (not shown, never retried) rather than only deleted, so it can still be looked at.
+    private func parkMislabelled(_ raw: RawInboxRecord, db: Repository) throws -> AppliedResult {
+        try park(raw, reason: "group_mismatch", db: db)
+        return .ignored
     }
 
     /// In a group, a message counts only while this device is still in the group and its MLS sender's account is in the
@@ -116,8 +127,8 @@ public struct IncomingHandler: Sendable {
     static func pendingNoticeKey(_ deviceID: String) -> String { pendingNoticePrefix + deviceID }
 
     /// Device lines and the safety number for the conversation of `raw` (Design 19, 20), after its epoch is stored.
-    private func updateMembership(_ keys: [MemberKey]?, raw: RawInboxRecord, db: Repository) throws -> AppliedResult? {
-        guard let keys, let conversation = try db.conversation(serverID: raw.conversationID) else { return nil }
+    private func updateMembership(_ keys: [MemberKey]?, conversation: ConversationRecord?, db: Repository) throws -> AppliedResult? {
+        guard let keys, let conversation else { return nil }
         let change = try membership.apply(keys: keys, conversation: conversation, db: db)
         // Written in the caller's transaction, with the new members and the deleted raw item: the notice
         // survives a kill before it is shown. `InboxProcessor` clears the marker after posting it.
@@ -182,6 +193,8 @@ public struct IncomingHandler: Sendable {
         if ChatID.isGroup(chatID), try !Self.groupAccepts(account: account, chatID: chatID, known: knownGroupAccounts, db: db) {
             return .ignored
         }
+        // A one-to-one chat takes messages only from its peer (the chat ID is the peer's account) or from my own account.
+        if !ChatID.isGroup(chatID), account != chatID, account != me.accountID { return .ignored }
         // From the send time, but a sender's `at` in the future never extends the life.
         let expiresAt = Expiry.expiresAt(atMs: min(envelope.at, Self.ms(now())), ttlSeconds: envelope.ttl)
             .map { Date(timeIntervalSince1970: Double($0) / 1000) }
