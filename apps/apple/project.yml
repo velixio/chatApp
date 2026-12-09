@@ -143,6 +143,8 @@ targets:
         INFOPLIST_KEY_NSMicrophoneUsageDescription: So people can hear you on calls and in voice messages.
         INFOPLIST_KEY_NSCameraUsageDescription: For video calls.
         ENABLE_HARDENED_RUNTIME: 'YES'
+        # Required by the Mac App Store.
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.social-networking
     dependencies:
       - package: AppCore
       - package: ServerKit

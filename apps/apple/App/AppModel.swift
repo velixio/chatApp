@@ -323,7 +323,8 @@ final class AppModel {
         #if os(macOS)
         macRinger = MacRinger(handler: self, systemUI: !launch.isUITesting,
                               photo: { [weak self] id in self?.profilePhoto(for: id) })
-        updater.enabled = !sampleData && !launch.isUITesting
+        // The Mac App Store build gets updates from the store: the updater stays off (MacUpdater.isStoreBuild).
+        updater.enabled = !sampleData && !launch.isUITesting && !MacUpdater.isStoreBuild
         updater.fetch = { [weak self] in
             guard let client = self?.live?.client else { throw CancellationError() }
             return try await client.updates()

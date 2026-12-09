@@ -1,0 +1,37 @@
+# Overlay for the Mac App Store / TestFlight build (used only by .github/workflows/mac-testflight.yml:
+# `xcodegen generate --spec apps/apple/mac-store.yml`). The default project.yml is not changed by it.
+# Differences from AppMac in project.yml: no embedded updater helper, MAC_APP_STORE is defined,
+# production push entitlement, and manual signing with the Mac App Store profiles.
+# XcodeGen replaces lists instead of merging them, so `dependencies` is repeated here: keep it equal to
+# AppMac's list in project.yml minus AppUpdaterMac (the workflow checks this).
+include: [project.yml]
+targets:
+  AppMac:
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: App/AppMacStore.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: '$(inherited) MAC_APP_STORE'
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: Apple Distribution
+        PROVISIONING_PROFILE_SPECIFIER: ChatApp Mac App Store
+    dependencies:
+      - package: AppCore
+      - package: ServerKit
+        product: ServerKit
+      - package: CallCore
+      - package: Messaging
+        product: Messaging
+      - package: LocalStore
+        product: LocalStore
+      - package: SecureMessaging
+        product: SecureMessaging
+      - package: CallMedia
+      - package: WebRTCBinary
+        product: WebRTC
+      - target: AppNSEMac
+  AppNSEMac:
+    settings:
+      base:
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: Apple Distribution
+        PROVISIONING_PROFILE_SPECIFIER: ChatApp Mac NSE App Store
