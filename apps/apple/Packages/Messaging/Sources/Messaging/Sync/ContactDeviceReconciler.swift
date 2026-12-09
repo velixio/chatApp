@@ -192,22 +192,23 @@ public actor ContactDeviceReconciler {
         // No KeyPackage: skipped, tried again at the next trigger.
         guard !claimed.isEmpty else { return }
 
-        let before = Set(try await Membership.members(of: group, conversationID: serverID, mls: deps.mls, db: deps.repo))
+        let attempt = AddAttempt()
         do {
             // The posted device list is the one of the commit built last (fewer after a stale epoch).
             _ = try await conversations.postCommitWithRetry(serverID: serverID, group: group) {
                 let still = try await stillMissing()
                 let use = claimed.filter { still.contains($0.deviceID) }
                 if use.isEmpty { throw AlreadyDone() }
+                attempt.record(
+                    before: Set(try await Membership.members(of: group, conversationID: serverID, mls: deps.mls, db: deps.repo)),
+                    used: claimedFor.filter { pair in use.contains { $0.deviceID == pair.device } })
                 return (try await deps.mls.add(keyPackages: use.map(\.keyPackage), to: group), use.map(\.deviceID), [])
             }
         } catch is AlreadyDone {
             return
         }
         // A leaf that is not the device claimed for is taken out again, and that device is not claimed again for a day.
-        try await conversations.verifyAdded(
-            group: group, serverID: serverID, before: before, claimed: claimedFor,
-            allowedAccounts: Set(accounts + [deps.me.accountID]))
+        try await conversations.verifyAdded(group: group, serverID: serverID, attempt: attempt)
 
         // The committer sends the mode again so the new device learns it (Design 18); the marker retries a failed send.
         guard let fresh = try deps.repo.conversation(serverID: serverID), fresh.innerMode != nil else { return }

@@ -63,9 +63,8 @@ private func processor(_ deps: MessagingDeps) -> InboxProcessor {
 
     // MARK: duplicate commit
 
-    @Test func aCommitTheEngineHasAlreadyMovedPastIsAppliedNotUndecryptable() async throws {
-        let rig = try await rig()
-        // ana1 adds a leaf with a commit that bob gets; bob's engine takes it directly, so the inbox item is a duplicate for it.
+    /// bob's engine has taken a commit that ana1 posted; its inbox item is then a duplicate for the engine.
+    private func duplicateCommit(_ rig: Rig, storedEpochFollowsEngine: Bool) async throws {
         let extra = FakeMLSEngine(identity: "acc-bob/extra")
         let group = GroupID(raw: rig.withBob.groupID)
         let manager = ConversationManager(deps: rig.ana1.deps)
@@ -74,9 +73,26 @@ private func processor(_ deps: MessagingDeps) -> InboxProcessor {
         }
         let item = try #require(try await rig.bob.deps.server.inbox(after: nil).items.first { $0.kind == "commit" })
         _ = try await rig.bob.deps.mls.process(item.payload)
+        if storedEpochFollowsEngine {
+            try rig.bob.deps.repo.setEpoch(serverID: rig.withBob.serverID, Int64(try await rig.bob.deps.mls.epoch(of: group)))
+        }
         _ = try await processor(rig.bob.deps).syncOnce()
+    }
+
+    @Test func aCommitOlderThanTheStoredEpochIsAppliedNotUndecryptable() async throws {
+        let rig = try await rig()
+        try await duplicateCommit(rig, storedEpochFollowsEngine: true)
         let rows = try rig.bob.deps.repo.messages(chatID: "acc-ana", before: nil, limit: 20)
         #expect(!rows.contains { $0.undecryptable })
+        #expect(try rig.bob.deps.repo.rawItems(limit: 10).isEmpty)
+    }
+
+    @Test func aDuplicateCommitAtTheStoredEpochKeepsTheEarlierBehaviour() async throws {
+        let rig = try await rig()
+        try await duplicateCommit(rig, storedEpochFollowsEngine: false)
+        // As before this branch: a rejected commit is parked (not counted as applied), and the queue moves on.
+        let rows = try rig.bob.deps.repo.messages(chatID: "acc-ana", before: nil, limit: 20)
+        #expect(rows.contains { $0.undecryptable })
         #expect(try rig.bob.deps.repo.rawItems(limit: 10).isEmpty)
     }
 
@@ -98,6 +114,23 @@ private func processor(_ deps: MessagingDeps) -> InboxProcessor {
         #expect(try repo.message(id: "carol-1") != nil)
         #expect(try repo.message(id: "own-1") == nil)
         #expect(try repo.rawItems(limit: 10).map(\.conversationID) == [rig.withBob.serverID])
+    }
+
+    @Test func aDeviceLinkedAfterTheLastListReadIsHeldNotDropped() async throws {
+        let rig = try await rig()
+        let repo = rig.ana1.deps.repo
+        // The list was read just now (at the test clock) and does not hold ana2 yet.
+        try OwnDevices.store([rig.ana1.deviceID], repo: repo, now: rig.ana1.deps.now())
+        try await post(rig.ana2, rig.withBob, .text("from my new mac", replyTo: nil), id: "new-1")
+        _ = try? await processor(rig.ana1.deps).syncOnce()
+        // Not judged against a list that may be older than the device: held, not dropped.
+        #expect(try repo.message(id: "new-1") == nil)
+        #expect(try repo.rawItems(limit: 10).count == 1)
+        // The throttle window passes: the list is read again, now with ana2, and the message goes through.
+        try OwnDevices.store([rig.ana1.deviceID], repo: repo, now: rig.ana1.deps.now().addingTimeInterval(-60))
+        _ = try? await processor(rig.ana1.deps).syncOnce()
+        #expect(try repo.message(id: "new-1") != nil)
+        #expect(OwnDevices.isListed(rig.ana2.deviceID, repo: repo))
     }
 
     // MARK: notification extension
@@ -201,5 +234,53 @@ private struct NoConversationsHere: ConversationManaging {
         try await sync.reconcileOwnDevices()
         #expect(await claims(server) == firstClaims + 1)
         #expect(try await ana1.deps.mls.epoch(of: group) == start + 4)
+    }
+
+    @Test func aLeafNamedForAnotherAccountOfTheGroupIsRemoved() async throws {
+        let rig = try await GroupRig.make(without: ["acc-cy"])
+        let ana = rig.ana
+        let manager = rig.manager(ana)
+        let made = try await manager.createGroup(accounts: ["acc-bob", "acc-cy"], name: "Book club", photo: nil)
+        let record = try #require(try ana.deps.repo.conversations(chatID: made.chatID).first)
+        let group = GroupID(raw: record.groupID)
+        // cy's KeyPackages name bob's account: a member's account, but not the one claimed for.
+        for (index, device) in rig.cy.enumerated() {
+            _ = try await device.deps.server.uploadKeyPackages(
+                try await FakeMLSEngine(identity: "acc-bob/evil\(index)").makeKeyPackages(count: 5))
+        }
+        try await manager.reconcileGroup(conversationID: made.conversationID, actor: nil)
+        let members = try await ana.deps.mls.members(of: group)
+        #expect(!members.contains { $0.hasPrefix("acc-bob/evil") })
+    }
+
+    @Test func aPeersConcurrentAddMergedDuringMyRetryIsLeftAlone() async throws {
+        let server = FakeServer()
+        let ana1 = await makeDevice(server, account: "acc-ana", username: "ana")
+        let bob = await makeDevice(server, account: "acc-bob", username: "bob")
+        for device in [ana1, bob] {
+            _ = try await device.deps.server.uploadKeyPackages(try await device.deps.mls.makeKeyPackages(count: 5))
+        }
+        let record = try await ConversationManager(deps: ana1.deps, escrowKey: { Data(repeating: 7, count: 32) }).create(with: "acc-bob")
+        let group = GroupID(raw: record.groupID)
+        // bob takes the group's first commit, then adds a device of his own while ana1 has not read the inbox.
+        let bobProcessor = InboxProcessor(
+            deps: bob.deps, conversations: ConversationManager(deps: bob.deps),
+            handler: IncomingHandler(me: bob.deps.me, now: bob.deps.now, log: { _ in }), controls: NoControls())
+        _ = try await bobProcessor.syncOnce()
+        let extra = FakeMLSEngine(identity: "acc-bob/dev-9")
+        _ = try await ConversationManager(deps: bob.deps).postCommitWithRetry(serverID: record.serverID, group: group) {
+            (try await bob.deps.mls.add(keyPackages: try await extra.makeKeyPackages(count: 1), to: group), [], [])
+        }
+        // ana links a new device and syncs: her add is stale first, merges bob's commit, then goes through.
+        let ana2 = await makeDevice(server, account: "acc-ana", username: "ana")
+        _ = try await ana2.deps.server.uploadKeyPackages(try await ana2.deps.mls.makeKeyPackages(count: 5))
+        let anaInbox = processor(ana1.deps)
+        let sync = DeviceSync(
+            deps: ana1.deps, conversations: ConversationManager(deps: ana1.deps, syncOnce: { _ = try await anaInbox.syncOnce() }),
+            wipeMLS: {})
+        try await sync.reconcileOwnDevices()
+        let members = try await ana1.deps.mls.members(of: group)
+        #expect(members.contains("acc-ana/\(ana2.deviceID)"))
+        #expect(members.contains("acc-bob/dev-9"))
     }
 }

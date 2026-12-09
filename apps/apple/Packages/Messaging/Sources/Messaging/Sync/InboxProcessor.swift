@@ -431,8 +431,10 @@ public actor InboxProcessor {
             // (content only, no action on my data: `IncomingHandler`).
             var ownDeviceListUnreadable = false
             if raw.kind == "message", raw.senderAccount == deps.me.accountID, raw.senderDevice != deps.me.deviceID,
-               !raw.senderDevice.isEmpty, !OwnDevices.isListed(raw.senderDevice, repo: repo),
-               !OwnDevices.refreshedRecently(repo: repo, now: deps.now()) {
+               !raw.senderDevice.isEmpty, !OwnDevices.isListed(raw.senderDevice, repo: repo) {
+                // A list read a moment ago may be older than this device (linked after that read): the item is not judged
+                // against it. It waits (only its conversation) until the throttle window has passed and the list is read again.
+                if OwnDevices.refreshedRecently(repo: repo, now: deps.now()) { return (.hold, nil) }
                 let key = Self.ownDeviceTryPrefix + String(raw.cursor)
                 do {
                     let ids = Set(try await deps.server.devices().map(\.id))
@@ -483,9 +485,10 @@ public actor InboxProcessor {
                     } catch MLSError.storage(let reason) {
                         AppEvent.log(.receive, "decrypt", .retry, .reason("storage"))
                         throw MLSError.storage(reason)  // possibly temporary (disk): retry later
-                    } catch MLSError.duplicate where raw.kind == "commit" {
-                        // The engine has moved past this commit already (an echo of my own, or one applied before): it is applied,
-                        // not undecryptable.
+                    } catch MLSError.duplicate where raw.kind == "commit" && commitIsOlderThanStoredEpoch(raw, repo: repo) {
+                        // The engine has moved past this commit already (applied before, or an echo after it merged): it is applied,
+                        // not undecryptable. A commit at the stored epoch itself is not this case (my pending commit was lost):
+                        // that, and framing that cannot be read, go on as before this branch (the generic catch below).
                         AppEvent.log(.receive, "decrypt", .ok, .reason("commit_duplicate"))
                         try repo.transaction {
                             try repo.markProcessed(hash: hash)
@@ -493,6 +496,14 @@ public actor InboxProcessor {
                         }
                         return nil
                     } catch {
+                        if case MLSError.duplicate = error, raw.kind == "commit" {
+                            let stored = (try? NotificationProcessor.framing(in: raw.payload).flatMap {
+                                try repo.conversation(groupID: $0.group)?.epoch
+                            }) ?? nil
+                            AppEvent.log(.receive, "decrypt", .fail, .reason("commit_duplicate_current"),
+                                .from(NotificationProcessor.framing(in: raw.payload).map { Int(clamping: $0.epoch) } ?? -1),
+                                .to(Int(clamping: stored ?? -1)))
+                        }
                         AppEvent.log(.receive, "decrypt", .fail, .kind(raw.kind == "message" ? "message" : "handshake"), .err(error))
                         if raw.kind == "commit" { AppEvent.log(.crypto, "commit", .fail, .err(error)) }
                         // Anything else the engine rejects is permanent for this payload.
@@ -584,6 +595,13 @@ public actor InboxProcessor {
     }
 
     private struct OwnDeviceListUnusable: Error {}
+
+    /// True only when the commit's framing is readable and its epoch is older than the stored epoch of its conversation.
+    private func commitIsOlderThanStoredEpoch(_ raw: RawInboxRecord, repo: Repository) -> Bool {
+        guard let framing = NotificationProcessor.framing(in: raw.payload), framing.isCommit,
+              let conversation = try? repo.conversation(groupID: framing.group) else { return false }
+        return Int64(clamping: framing.epoch) < conversation.epoch
+    }
     static let ownDeviceTryPrefix = "ownDevice.refreshTries."
     static let maxOwnDeviceTries = 3
 

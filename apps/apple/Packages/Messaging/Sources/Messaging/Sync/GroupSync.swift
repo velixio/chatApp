@@ -160,8 +160,7 @@ extension ConversationManager {
             }
         }
         guard !claimed.isEmpty else { return }
-        let before = Set(try await Membership.members(of: group, conversationID: serverID, mls: mls, db: repo))
-        let beforeAccounts = Set(before.map(GroupSyncPlan.account(of:)))   // an account already in the group is not added
+        let attempt = AddAttempt()
         do {
             _ = try await postCommitWithRetry(serverID: serverID, group: group) {
                 // After a stale epoch the inbox has been read: another member may have added them already.
@@ -169,17 +168,17 @@ extension ConversationManager {
                     .map(GroupSyncPlan.account(of:)))
                 let use = claimed.filter { !present.contains($0.key) && listed.contains($0.key) }.sorted { $0.key < $1.key }.flatMap(\.value)
                 if use.isEmpty { throw GroupAlreadyDone() }
+                attempt.record(
+                    before: Set(try await Membership.members(of: group, conversationID: serverID, mls: mls, db: repo)),
+                    used: claimed.filter { !present.contains($0.key) && listed.contains($0.key) }.sorted { $0.key < $1.key }
+                        .flatMap { account, packages in packages.map { (account, $0.deviceID) } })
                 return (try await mls.add(keyPackages: use.map(\.keyPackage), to: group), use.map(\.deviceID), [])
             }
         } catch is GroupAlreadyDone {
             return
         }
         // A leaf that is not the device claimed for is taken out again, and that device is not claimed again for a day.
-        try await verifyAdded(
-            group: group, serverID: serverID, before: before,
-            claimed: claimed.filter { listed.contains($0.key) && !beforeAccounts.contains($0.key) }
-                .flatMap { account, packages in packages.map { (account, $0.deviceID) } },
-            allowedAccounts: listed)
+        try await verifyAdded(group: group, serverID: serverID, attempt: attempt)
         // The committer tells the new devices what a Welcome cannot: the mode (as for a new own device) and, from an owner or
         // admin, the group's name and photo with my own profile.
         guard let fresh = try repo.conversation(serverID: serverID) else { return }
