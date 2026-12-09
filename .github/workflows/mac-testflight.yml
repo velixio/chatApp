@@ -69,6 +69,12 @@ jobs:
           [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)([-+][0-9A-Za-z.+-]+)?$ ]]
           echo "RELEASE_VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
 
+      - name: Require the Mac store project files
+        run: |
+          for f in apps/apple/mac-store.yml apps/apple/App/AppMacStore.entitlements; do
+            test -f "$f" || { echo "::error::$f is missing in this ref. Use a release tag that contains the Mac TestFlight support (or leave release_tag empty to build main)."; exit 1; }
+          done
+
       - name: Require signing credentials
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
@@ -76,19 +82,25 @@ jobs:
           ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           # The iPhone "Apple Distribution" identity also signs Mac apps, so it is the fallback.
-          CHATAPP_MAC_DISTRIBUTION_P12: ${{ secrets.CHATAPP_MAC_DISTRIBUTION_P12 || secrets.CHATAPP_DISTRIBUTION_P12 }}
-          CHATAPP_MAC_INSTALLER_P12: ${{ secrets.CHATAPP_MAC_INSTALLER_P12 }}
-          CHATAPP_MAC_P12_PASSWORD: ${{ secrets.CHATAPP_MAC_P12_PASSWORD }}
-          CHATAPP_MAC_APP_PROFILE: ${{ secrets.CHATAPP_MAC_APP_PROFILE }}
-          CHATAPP_MAC_NSE_PROFILE: ${{ secrets.CHATAPP_MAC_NSE_PROFILE }}
+          CHATAPP_MAS_DISTRIBUTION_P12: ${{ secrets.CHATAPP_MAS_DISTRIBUTION_P12 || secrets.CHATAPP_DISTRIBUTION_P12 }}
+          CHATAPP_MAS_INSTALLER_P12: ${{ secrets.CHATAPP_MAS_INSTALLER_P12 }}
+          CHATAPP_MAS_P12_PASSWORD: ${{ secrets.CHATAPP_MAS_P12_PASSWORD }}
+          # Needed only when the iPhone identity stands in for CHATAPP_MAS_DISTRIBUTION_P12.
+          USES_IPHONE_IDENTITY: ${{ secrets.CHATAPP_MAS_DISTRIBUTION_P12 == '' }}
+          CHATAPP_P12_PASSWORD: ${{ secrets.CHATAPP_P12_PASSWORD }}
+          CHATAPP_MAS_APP_PROFILE: ${{ secrets.CHATAPP_MAS_APP_PROFILE }}
+          CHATAPP_MAS_NSE_PROFILE: ${{ secrets.CHATAPP_MAS_NSE_PROFILE }}
         run: |
           missing=()
-          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY TEAM_ID CHATAPP_MAC_DISTRIBUTION_P12 CHATAPP_MAC_INSTALLER_P12 \
-                      CHATAPP_MAC_P12_PASSWORD CHATAPP_MAC_APP_PROFILE CHATAPP_MAC_NSE_PROFILE; do
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY TEAM_ID CHATAPP_MAS_DISTRIBUTION_P12 CHATAPP_MAS_INSTALLER_P12 \
+                      CHATAPP_MAS_P12_PASSWORD CHATAPP_MAS_APP_PROFILE CHATAPP_MAS_NSE_PROFILE; do
             test -n "${!name}" || missing+=("$name")
           done
+          if [[ "$USES_IPHONE_IDENTITY" == true ]]; then
+            test -n "$CHATAPP_P12_PASSWORD" || missing+=("CHATAPP_P12_PASSWORD (for the iPhone identity used as CHATAPP_MAS_DISTRIBUTION_P12)")
+          fi
           if (( ${#missing[@]} )); then
-            echo "::error::Missing secrets: ${missing[*]}. ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY and TEAM_ID are the App Store Connect secrets APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_API_KEY and APPLE_TEAM_ID. CHATAPP_MAC_DISTRIBUTION_P12 may be CHATAPP_DISTRIBUTION_P12. See docs/ops/mac-testflight.md"
+            echo "::error::Missing secrets: ${missing[*]}. ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY and TEAM_ID are the App Store Connect secrets APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_API_KEY and APPLE_TEAM_ID. CHATAPP_MAS_DISTRIBUTION_P12 may be CHATAPP_DISTRIBUTION_P12. See docs/ops/mac-testflight.md"
             exit 1
           fi
           if [[ -n "$PUSH_GATEWAY_URL" || -n "$PUSH_GATEWAY_KEY" ]]; then
@@ -136,23 +148,21 @@ jobs:
       - name: Write App Store Connect API key
         env:
           ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
         run: |
           umask 077
           printf '%s\n' "$ASC_KEY" > "$RUNNER_TEMP/asc_api_key.p8"
-          # altool looks for AuthKey_<id>.p8 in this folder.
-          mkdir -p "$HOME/.private_keys"
-          cp "$RUNNER_TEMP/asc_api_key.p8" "$HOME/.private_keys/AuthKey_${ASC_KEY_ID}.p8"
 
       - name: Install distribution identities and profiles
         env:
-          APP_P12: ${{ secrets.CHATAPP_MAC_DISTRIBUTION_P12 || secrets.CHATAPP_DISTRIBUTION_P12 }}
+          APP_ID: ${{ vars.APP_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_P12: ${{ secrets.CHATAPP_MAS_DISTRIBUTION_P12 || secrets.CHATAPP_DISTRIBUTION_P12 }}
           # The password that goes with the Mac secret, or with the iPhone one when that identity is reused.
-          APP_P12_PASSWORD: ${{ secrets.CHATAPP_MAC_DISTRIBUTION_P12 != '' && secrets.CHATAPP_MAC_P12_PASSWORD || secrets.CHATAPP_P12_PASSWORD }}
-          INSTALLER_P12: ${{ secrets.CHATAPP_MAC_INSTALLER_P12 }}
-          INSTALLER_P12_PASSWORD: ${{ secrets.CHATAPP_MAC_P12_PASSWORD }}
-          APP_PROFILE: ${{ secrets.CHATAPP_MAC_APP_PROFILE }}
-          NSE_PROFILE: ${{ secrets.CHATAPP_MAC_NSE_PROFILE }}
+          APP_P12_PASSWORD: ${{ secrets.CHATAPP_MAS_DISTRIBUTION_P12 != '' && secrets.CHATAPP_MAS_P12_PASSWORD || secrets.CHATAPP_P12_PASSWORD }}
+          INSTALLER_P12: ${{ secrets.CHATAPP_MAS_INSTALLER_P12 }}
+          INSTALLER_P12_PASSWORD: ${{ secrets.CHATAPP_MAS_P12_PASSWORD }}
+          APP_PROFILE: ${{ secrets.CHATAPP_MAS_APP_PROFILE }}
+          NSE_PROFILE: ${{ secrets.CHATAPP_MAS_NSE_PROFILE }}
         run: |
           set -euo pipefail
           umask 077
@@ -177,12 +187,16 @@ jobs:
           security find-identity -v -p codesigning "$keychain" | grep -qE '"(Apple|3rd Party Mac) Distribution: ' ||
             { echo "::error::No Apple Distribution identity in the app .p12"; exit 1; }
           security find-identity -v "$keychain" | grep -qE '"(3rd Party Mac Developer Installer|Mac Installer Distribution): ' ||
-            { echo "::error::No Mac Installer Distribution identity in CHATAPP_MAC_INSTALLER_P12"; exit 1; }
+            { echo "::error::No Mac Installer Distribution identity in CHATAPP_MAS_INSTALLER_P12"; exit 1; }
           profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
           mkdir -p "$profiles"
           for var in APP_PROFILE NSE_PROFILE; do
+            bundle="$APP_ID.mac"
+            if [[ "$var" == NSE_PROFILE ]]; then bundle="$bundle.nse"; fi
             printf '%s' "${!var}" | base64 -D > "$RUNNER_TEMP/$var.provisionprofile"
             security cms -D -i "$RUNNER_TEMP/$var.provisionprofile" > "$RUNNER_TEMP/$var.plist"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.application-identifier' "$RUNNER_TEMP/$var.plist")" = "$TEAM_ID.$bundle" ||
+              { echo "::error::The $var profile is not for $TEAM_ID.$bundle"; exit 1; }
             uuid=$(plutil -extract UUID raw "$RUNNER_TEMP/$var.plist")
             cp "$RUNNER_TEMP/$var.provisionprofile" "$profiles/$uuid.provisionprofile"
           done
@@ -240,17 +254,18 @@ jobs:
             test "$(plutil -extract PushGatewayKey raw "$APP/Contents/Info.plist")" = "$PUSH_GATEWAY_KEY"
           fi
 
-      - name: Export the signed installer package
+      - name: Export and upload to TestFlight
         env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
           bundle=$(plutil -extract ApplicationProperties.CFBundleIdentifier raw "$RUNNER_TEMP/AppMac.xcarchive/Info.plist")
           installer=$(security find-identity -v | sed -nE 's/.*"((3rd Party Mac Developer Installer|Mac Installer Distribution): [^"]+)".*/\1/p' | head -1)
           [[ -n "$installer" ]] || { echo "::error::Installer identity not found"; exit 1; }
-          options="$RUNNER_TEMP/ExportOptions.plist"
           /usr/libexec/PlistBuddy -c 'Add :method string app-store-connect' \
-            -c 'Add :destination string export' \
+            -c 'Add :destination string upload' \
             -c "Add :teamID string $TEAM_ID" \
             -c 'Add :signingStyle string manual' \
             -c 'Add :signingCertificate string Apple Distribution' \
@@ -259,40 +274,22 @@ jobs:
             -c "Add :provisioningProfiles:$bundle string $MAC_APP_PROFILE_NAME" \
             -c "Add :provisioningProfiles:$bundle.nse string $MAC_NSE_PROFILE_NAME" \
             -c 'Add :manageAppVersionAndBuildNumber bool false' \
-            "$options"
+            -c 'Add :testFlightInternalTestingOnly bool true' \
+            "$RUNNER_TEMP/ExportOptions.plist"
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/AppMac.xcarchive" \
-            -exportOptionsPlist "$options" \
-            -exportPath "$RUNNER_TEMP/export"
-          pkg=$(ls "$RUNNER_TEMP"/export/*.pkg)
-          pkgutil --check-signature "$pkg" | grep -q 'Status: signed'
-          # No updater helper inside the package either.
-          rm -rf "$RUNNER_TEMP/pkgcheck"
-          pkgutil --expand-full "$pkg" "$RUNNER_TEMP/pkgcheck"
-          test -z "$(find "$RUNNER_TEMP/pkgcheck" -path '*Contents/Library/Updater' -print -quit)"
-          rm -rf "$RUNNER_TEMP/pkgcheck"
-          echo "PKG_PATH=$pkg" >> "$GITHUB_ENV"
-
-      - name: Upload to TestFlight
-        env:
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-        run: |
-          set -euo pipefail
-          bundle=$(plutil -extract ApplicationProperties.CFBundleIdentifier raw "$RUNNER_TEMP/AppMac.xcarchive/Info.plist")
-          xcrun altool --upload-package "$PKG_PATH" --platform macos \
-            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" \
-            --bundle-id "$bundle" \
-            --bundle-version "$BUILD_NUMBER" --bundle-short-version-string "$RELEASE_VERSION"
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc_api_key.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
 
       - name: Remove temporary signing material
         if: always()
-        env:
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
         run: |
           rm -f "$RUNNER_TEMP/asc_api_key.p8" "$RUNNER_TEMP/mac-app.p12" "$RUNNER_TEMP/mac-installer.p12" \
             "$RUNNER_TEMP"/APP_PROFILE.* "$RUNNER_TEMP"/NSE_PROFILE.* "$RUNNER_TEMP/ent.plist"
-          if [[ -n "$ASC_KEY_ID" ]]; then rm -f "$HOME/.private_keys/AuthKey_${ASC_KEY_ID}.p8"; fi
           rm -rf "$RUNNER_TEMP/pkgcheck"
           if [[ -f "$RUNNER_TEMP/chatapp-mac.keychain-db" ]]; then
             security delete-keychain "$RUNNER_TEMP/chatapp-mac.keychain-db"
