@@ -73,12 +73,14 @@ final class MacRinger: NSObject, UNUserNotificationCenterDelegate {
     // MARK: Ringing
 
     /// A `call.ring` for a contact. Strangers never reach here (`ChatStore.incomingCall` records them as missed).
-    func ring(callID: String, caller: Contact, video: Bool, at: Date = Date()) {
-        guard tracker.ring(callID: callID, at: at) else { return }
+    /// Returns false when the ring is ignored (duplicate, ended, or another call is ringing).
+    @discardableResult
+    func ring(callID: String, caller: Contact, video: Bool, at: Date = Date()) -> Bool {
+        guard tracker.ring(callID: callID, at: at) else { return false }
         ringing = Ringing(callID: callID, caller: caller, video: video, at: at)
         handler?.macRingSetCaller(caller)
         post(callID: callID, name: caller.displayName, video: video, ringAge: 0, at: at)
-        guard plays else { return }
+        guard plays else { return true }
         NSApp.dockTile.badgeLabel = "1"
         startSound()
         if !NSApp.isActive { showPanelIfRinging() }
@@ -89,6 +91,7 @@ final class MacRinger: NSObject, UNUserNotificationCenterDelegate {
             guard !Task.isCancelled else { return }
             self?.capFired(callID: callID)
         }
+        return true
     }
 
     private func showPanelIfRinging() {
