@@ -127,6 +127,7 @@ class AppLogsWiring private constructor(
                 policy.collect(raw)
                 if (!policy.uploadDue(trigger)) return
                 val client = graph().openSession()?.client ?: return
+                CallRecordsOutbox.flush(app, client) // call records that did not go out at the call's end
                 val api = AppLogsApi(client)
                 val info = DeviceInfo(Build.MODEL, Build.VERSION.RELEASE, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString())
                 while (true) {

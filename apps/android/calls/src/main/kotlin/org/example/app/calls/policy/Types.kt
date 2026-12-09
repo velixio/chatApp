@@ -33,4 +33,13 @@ data class MediaStats(
     val usingRelay: Boolean = false,              // local candidate type == relay
     val audioCodec: String? = null,               // log only
     val bweCeiling: Double? = null,               // bps, the estimator ceiling the session set (the estimate cannot pass it)
+    // For the call quality record only (candidate types and counters, never addresses or ports):
+    val pathLocal: String? = null,                // selected pair, local candidate type
+    val pathRemote: String? = null,               // selected pair, remote candidate type
+    val relayProto: String? = null,               // local relay candidate: udp, tcp or tls
+    val selectedPairChanges: Int? = null,         // transport.selectedCandidatePairChanges, the first selection included
+    val videoFreezeCount: Int = 0,                // incoming video freezes, running total
+    val videoFreezeSeconds: Double = 0.0,         // their total duration, running total
+    val videoLimit: String? = null,               // outbound video qualityLimitationReason; null when no video is sent
+    val captureStarts: Int = 0,                   // camera starts so far, the first included
 )

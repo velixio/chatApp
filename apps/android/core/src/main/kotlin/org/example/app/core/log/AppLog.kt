@@ -14,9 +14,9 @@ enum class LogArea(val area: String) {
     Crypto("crypto"),
     Push("push"),
     Media("media"),
-    Calls("calls"),
     Db("db"),
-    App("app");
+    App("app"),
+    Calls("calls");
 
     /** The Android log tag. */
     val tag: String get() = "Yapp.$area"
@@ -95,6 +95,8 @@ enum class LogOp(val area: LogArea, val op: String) {
     AppMemoryWarning(LogArea.App, "memory_warning"),
     AppVersion(LogArea.App, "version"),
     AppTask(LogArea.App, "task"),
+
+    CallsRecord(LogArea.Calls, "record"),
 }
 
 /** A fixed vocabulary for the `kind` and `reason` keys. */

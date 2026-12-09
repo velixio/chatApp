@@ -14,6 +14,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.example.app.calls.session.CallContext
+import org.example.app.calls.quality.CallEndWhy
+import org.example.app.calls.quality.CallOutcome
+import org.example.app.calls.quality.CallQualityRecord
+import org.example.app.calls.quality.CallQualityTracker
+import org.example.app.calls.quality.CallRole
+import org.example.app.core.calls.DataModePolicy
 import org.example.app.calls.session.CallEffect
 import org.example.app.calls.session.CallEvent
 import org.example.app.calls.session.CallFrame
@@ -84,6 +90,10 @@ class LiveCallEngine(
     private val beforePlace: suspend (contactId: String) -> Unit = {},
     /** Phase-timing lines (`call.phase <name> call=<id> role=<role> t=<ms>`); the app routes them to its log, which is uploaded. */
     private val log: (String) -> Unit = {},
+    /** Wall-clock milliseconds, for the start time of the call quality record. */
+    private val wallClock: () -> Long = System::currentTimeMillis,
+    /** Receives the one call quality record of each call, when it ends. */
+    private val onQualityRecord: (CallQualityRecord) -> Unit = {},
 ) : CallEngine, IncomingCallSink {
     companion object {
         const val TICK_MS = 1_000L
@@ -215,6 +225,7 @@ class LiveCallEngine(
             preflightIce = null // the call never started: its servers must not be used by another call
             val net = callContext(isContact).network
             _state.value = CallState(contactId, CallPhase.Ended(CallEndReason.Failed), video, false, DataMode.entries.first(), net)
+            onQualityRecord(neverRang(CallOutcome.Failed, video, CallRole.Caller, CallEndWhy.LocalError))
             return@enqueue
         }
         startAudio(id, video)
@@ -357,7 +368,12 @@ class LiveCallEngine(
     }
 
     private suspend fun incoming(id: String, who: Contact, device: String, ring: CallSignalPayload) {
-        if (live || id in recorded) return
+        if (live) {
+            // Another call is on: this ring is busy for us. Once per call ID (a push ring and a socket ring can both arrive).
+            if (id != callId && remember("busy:$id")) onQualityRecord(neverRang(CallOutcome.Busy, ring.video == true))
+            return
+        }
+        if (id in recorded) return
         begin(id, who, isOutgoing = false, contact = true)
         run(handle(CallEvent.Incoming(id, who, device, ring)))
     }
@@ -374,6 +390,7 @@ class LiveCallEngine(
 
     private fun missed(call: CallInfo) {
         if (!remember(call.callId)) return
+        onQualityRecord(neverRang(CallOutcome.Missed, call.video))
         history.record(if (call.video) CallSummary.MissedVideo else CallSummary.MissedAudio, call.contact.id, outgoing = false)
         safely { controller.reportMissed(call) }
     }
@@ -381,6 +398,7 @@ class LiveCallEngine(
     // The queue
 
     @Volatile private var phases: CallPhaseTimer? = null
+    @Volatile private var quality: CallQualityTracker? = null
     @Volatile private var pendingTapMs: Long? = null
     /** Awaited by the invite just before it is sent (the callee's device reconcile); never by the media setup. */
     @Volatile private var pendingBeforeInvite: (suspend () -> Unit)? = null
@@ -407,11 +425,16 @@ class LiveCallEngine(
     private fun handle(event: CallEvent): List<CallEffect> {
         when (event) {
             is CallEvent.Start -> {
+                quality = CallQualityTracker(CallRole.Caller, event.callID, clock, wallClock(), pendingTapMs ?: clock.nowMs(), onQualityRecord)
                 phases = CallPhaseTimer(event.callID, caller = true, clock)
                 phase("call.tap", pendingTapMs)
                 pendingTapMs = null
             }
-            is CallEvent.Incoming -> { phases = CallPhaseTimer(event.callID, caller = false, clock); phase("ring.received") }
+            is CallEvent.Incoming -> {
+                quality = CallQualityTracker(CallRole.Callee, event.callID, clock, wallClock(), null, onQualityRecord)
+                phases = CallPhaseTimer(event.callID, caller = false, clock)
+                phase("ring.received")
+            }
             is CallEvent.Answer -> phase("answer.tapped")
             is CallEvent.LocalOffer -> phase("offer.ready")
             is CallEvent.Media -> when (val m = event.event) {
@@ -425,6 +448,7 @@ class LiveCallEngine(
             }
             else -> {}
         }
+        quality?.event(event)
         return machine.handle(event)
     }
 
@@ -450,7 +474,12 @@ class LiveCallEngine(
         }
     }
 
-    private suspend fun perform(effect: CallEffect): CallEvent? = when (effect) {
+    private suspend fun perform(effect: CallEffect): CallEvent? {
+        quality?.effect(effect)
+        return performEffect(effect)
+    }
+
+    private suspend fun performEffect(effect: CallEffect): CallEvent? = when (effect) {
         is CallEffect.SendFrame -> when (effect.type) {
             CallFrame.INVITE -> sendInviteBesideMedia(effect)
             CallFrame.SIGNAL, CallFrame.HANGUP, CallFrame.DECLINE -> { queueFrame(effect); null }
@@ -842,6 +871,17 @@ class LiveCallEngine(
         if (stats.bytesReceived > 0) phase("audio.first_packet")
         run(handle(CallEvent.Stats(stats)))
     }
+
+    /** The record of a ring that never reached the call machine. */
+    private fun neverRang(
+        outcome: CallOutcome, video: Boolean, role: CallRole = CallRole.Callee, why: CallEndWhy = CallEndWhy.Other,
+    ): CallQualityRecord =
+        callContext(false).let { c ->
+            CallQualityTracker.neverRang(
+                role, wallClock(), video, outcome, CallQualityTracker.netKind(c.network),
+                CallQualityTracker.dataModeWord(DataModePolicy.ceiling(c.server, c.settings.call, c.network, null)), why,
+            )
+        }
 
     private fun callContext(contact: Boolean): CallContext {
         val c = context(contact).copy(canShowPreview = previewVisible && unlockedAndOn())

@@ -57,6 +57,7 @@ class LocalData(private val context: Context, private val platform: LivePlatform
         fun step(body: () -> Unit) = try { body() } catch (e: Exception) { failure = failure ?: e }
         step { VoiceKeep.clear() } // kept voice previews (plain files) go with the rest
         step { platform.cancelNotifications() }
+        step { CallRecordsOutbox.clear(context) } // unsent call records belong to the account being wiped
         step { if (!context.deleteDatabase(platform.databaseName) && databaseFile().exists()) error("database not deleted") }
         for (dir in dirs()) step { if (dir.exists() && !dir.deleteRecursively()) error("${dir.name} not deleted") }
         step { if (owner.exists() && !owner.delete()) error("owner not deleted") }
