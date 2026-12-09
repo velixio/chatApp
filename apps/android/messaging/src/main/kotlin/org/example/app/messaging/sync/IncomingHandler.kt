@@ -227,6 +227,12 @@ class IncomingHandler(
             log("item_dropped reason=sender_not_listed conversation=${conversation.serverId} cursor=${raw.cursor}")
             return AppliedResult.Ignored
         }
+        // A one-to-one chat takes application messages only from its peer (its chat ID is the peer's account) and from my own
+        // other devices. Any other member of the underlying MLS group is dropped before anything is stored, answered or shown.
+        if (!isGroupChat(chatId, repo) && account != chatId && account != me.accountId) {
+            log("item_dropped reason=sender_not_peer conversation=${conversation.serverId} cursor=${raw.cursor}")
+            return AppliedResult.Ignored
+        }
         val envelope = ContentCodec.decode(plaintext)
 
         // A message whose `at + ttl` has passed (the device was offline) is dropped before anything is stored or downloaded.
