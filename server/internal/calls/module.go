@@ -14,6 +14,7 @@ import (
 
 	"github.com/drag0n-flyer/myApp/server/internal/core"
 	"github.com/drag0n-flyer/myApp/server/internal/httpx"
+	"github.com/drag0n-flyer/myApp/server/internal/ratelimit"
 	"github.com/drag0n-flyer/myApp/server/internal/realtime"
 )
 
@@ -24,6 +25,14 @@ const (
 	answeredKeep = 4 * time.Hour    // an answered call is forgotten after this
 	pushTimeout  = 10 * time.Second
 	maxIDLen     = 128
+
+	// Invite limits, to stop one socket flooding a person or the server with
+	// rings and pushes: per calling device, and per (caller, callee) account
+	// pair, each per minute.
+	invitesPerDevicePerMinute = 10
+	invitesPerPairPerMinute   = 4
+	// maxRingPushes bounds ring pushes in flight; extra ones are dropped.
+	maxRingPushes = 64
 )
 
 // entry is a call plus the facts the machine does not hold.
@@ -47,6 +56,10 @@ type Module struct {
 	calls map[string]*entry
 
 	bg sync.WaitGroup // detached ring pushes, drained by WaitBackground
+
+	inviteDevice *ratelimit.Limiter // call.invite per calling device
+	invitePair   *ratelimit.Limiter // call.invite per caller and callee account
+	pushSem      chan struct{}      // bounds concurrent ring pushes
 }
 
 // WaitBackground waits for ring pushes still being sent. App calls it at
@@ -55,7 +68,10 @@ func (m *Module) WaitBackground() { m.bg.Wait() }
 
 // New returns the calls module, which registers its frames on frames.
 func New(d core.Deps, frames realtime.FrameRouter) *Module {
-	m := &Module{d: d, frames: frames, calls: map[string]*entry{}}
+	m := &Module{d: d, frames: frames, calls: map[string]*entry{},
+		inviteDevice: ratelimit.New(invitesPerDevicePerMinute, time.Minute, d.Now),
+		invitePair:   ratelimit.New(invitesPerPairPerMinute, time.Minute, d.Now),
+		pushSem:      make(chan struct{}, maxRingPushes)}
 	frames.HandleFrame("call.invite", m.invite)
 	frames.HandleFrame("call.answer", m.answer)
 	frames.HandleFrame("call.signal", m.signal)
@@ -152,6 +168,21 @@ func (m *Module) invite(ctx context.Context, from core.Principal, data json.RawM
 		return nil, httpx.Err("bad_request", "bad call invite")
 	}
 	f.To = strings.ToLower(f.To)
+	// A repeat of a known call ID is refused below and must not use up the
+	// caller's allowance.
+	m.mu.Lock()
+	_, dup := m.calls[f.CallID]
+	m.mu.Unlock()
+	if dup {
+		return nil, httpx.Err("bad_request", "duplicate callID")
+	}
+	if ok, _ := m.inviteDevice.Allow(from.DeviceID); !ok {
+		return nil, httpx.Err("rate_limited", "too many calls; try again later")
+	}
+	if ok, _ := m.invitePair.Allow(strings.ToLower(from.AccountID) + "/" + f.To); !ok {
+		m.inviteDevice.Refund(from.DeviceID, 1)
+		return nil, httpx.Err("rate_limited", "too many calls; try again later")
+	}
 	devs, err := m.d.Directory.DeviceIDs(ctx, f.To)
 	if err != nil {
 		return nil, err
@@ -199,9 +230,16 @@ func (m *Module) invite(ctx context.Context, from core.Principal, data json.RawM
 // pushRing sends the PushCall push off the caller's goroutine: frame handlers
 // run in the WebSocket read loop and a push can take seconds.
 func (m *Module) pushRing(dev string, payload []byte) {
+	select {
+	case m.pushSem <- struct{}{}:
+	default:
+		m.d.Log.Warn("push dropped: too many in flight", "kind", int(core.PushCall))
+		return
+	}
 	m.bg.Add(1)
 	go func() {
 		defer m.bg.Done()
+		defer func() { <-m.pushSem }()
 		ctx, cancel := context.WithTimeout(context.Background(), pushTimeout)
 		defer cancel()
 		if err := m.d.Push.Push(ctx, dev, core.PushCall, payload); err != nil {
