@@ -1,6 +1,7 @@
 package org.example.app.calls.android
 
 import java.util.UUID
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -768,14 +769,15 @@ class LiveCallEngine(
     /**
      * The ring UI of a verified incoming call is up: tell the caller's device once (`call.ringing`). A low-priority frame
      * on its own coroutine, so it never waits for or delays the answer, decline or hang-up (they go through the outbox).
-     * A push-woken device waits, passively, for the socket (no retry, no wake-up); it is dropped when the call leaves
+     * A push-woken device waits, passively, for the socket (no retry, no wake-up); it is cancelled (by `publish`, on the queue) when the call leaves
      * the ringing state. A failed send (an older server may refuse the frame) is only logged.
      */
     private fun announceRinging(id: String) {
         ringingJob = scope.launch {
             try {
                 signaling.connected.first { it }
-                if (!live || callId != id || machine.state?.phase != CallPhase.Incoming) return@launch
+                // No engine state is read here (this is off the queue): publish cancels this job when the call leaves ringing.
+                kotlin.coroutines.coroutineContext.ensureActive()
                 signaling.ringing(id)
             } catch (e: CancellationException) {
                 throw e

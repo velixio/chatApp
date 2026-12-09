@@ -799,7 +799,7 @@ class LiveCallEngineTest {
     }
 
     @Test
-    fun aRingThatEndsBeforeTheSocketIsUpIsNeverAnnounced() = runTest(UnconfinedTestDispatcher()) {
+    fun declineWhileTheRingingSendWaitsForTheSocketSendsNothing() = runTest(UnconfinedTestDispatcher()) {
         val h = harness()
         h.signaling.connectedFlow.value = false
         h.engine.ring(ring())
