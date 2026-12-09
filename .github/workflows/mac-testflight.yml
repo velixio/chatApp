@@ -254,6 +254,34 @@ jobs:
             test "$(plutil -extract PushGatewayKey raw "$APP/Contents/Info.plist")" = "$PUSH_GATEWAY_KEY"
           fi
 
+      - name: Include matching WebRTC debug symbols in the Mac archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source tools/webrtc/VERSION
+          symbols="$RUNNER_TEMP/webrtc-symbols"
+          mkdir -p "$symbols"
+          gh release download "webrtc-m${WEBRTC_MILESTONE}.${RELEASE}" --repo "$GITHUB_REPOSITORY" \
+            --pattern WebRTC.dSYMs.zip --dir "$symbols"
+          unzip -q "$symbols/WebRTC.dSYMs.zip" 'dSYMs/mac-*/*' -d "$symbols"
+
+          archive="$RUNNER_TEMP/AppMac.xcarchive"
+          binary="$archive/Products/Applications/App.app/Contents/Frameworks/WebRTC.framework/WebRTC"
+          dsym="$archive/dSYMs/WebRTC.framework.dSYM"
+          arm="$symbols/dSYMs/mac-arm64/WebRTC.dSYM"
+          intel="$symbols/dSYMs/mac-x64/WebRTC.dSYM"
+          ditto "$arm" "$dsym"
+          dwarf=Contents/Resources/DWARF/WebRTC
+          lipo -create "$arm/$dwarf" "$intel/$dwarf" -output "$dsym/$dwarf"
+
+          # Match UUID and architecture for every slice before sending symbols to Apple.
+          uuids() { dwarfdump --uuid "$1" | awk '/^UUID:/ {print $2, $3}' | sort; }
+          uuids "$binary" > "$symbols/framework.uuids"
+          uuids "$dsym/$dwarf" > "$symbols/dsym.uuids"
+          test -s "$symbols/framework.uuids"
+          diff -u "$symbols/framework.uuids" "$symbols/dsym.uuids"
+
       - name: Export and upload to TestFlight
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
