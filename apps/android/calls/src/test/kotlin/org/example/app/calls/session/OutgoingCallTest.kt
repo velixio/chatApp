@@ -186,6 +186,57 @@ class OutgoingCallTest {
         assertEquals(CallPhase.Ended(CallEndReason.Declined), s.m.state?.phase)
     }
 
+    private suspend fun CallMachine.ringing(id: String = "c1") = ingest(CallServerEvent.Ringing(id))
+
+    @Test fun callingThenRingingThenConnecting() = runTest {
+        val s = started()
+        assertEquals(CallPhase.Ringing, s.m.state?.phase)
+        assertFalse(s.m.state!!.calleeRinging)
+        val fx = s.m.ringing()
+        assertTrue(s.m.state!!.calleeRinging)
+        assertEquals(CallPhase.Ringing, s.m.state?.phase)
+        assertEquals(listOf(CallEffect.Publish(s.m.state)), fx)
+        s.m.answered()
+        s.m.handle(RemoteSignal(offer(), "d1"))
+        s.m.handle(CallEvent.LocalAnswer(sdp(FP)))
+        assertEquals(CallPhase.Connecting, s.m.state?.phase)
+    }
+
+    @Test fun aRingingNoticeForAnotherCallChangesNothing() = runTest {
+        val s = started()
+        assertTrue(s.m.ringing("other").isEmpty())
+        assertFalse(s.m.state!!.calleeRinging)
+    }
+
+    @Test fun aLateRingingNoticeIsIgnored() = runTest {
+        val s = started()
+        s.m.answered()
+        val before = s.m.state
+        assertTrue(s.m.ringing().isEmpty())
+        assertEquals(before, s.m.state)
+        s.m.handle(CallEvent.Hangup)
+        val ended = s.m.state
+        assertTrue(s.m.ringing().isEmpty())
+        assertEquals(ended, s.m.state)
+    }
+
+    @Test fun aRepeatedRingingNoticeChangesNothing() = runTest {
+        val s = started()
+        s.m.ringing()
+        assertTrue(s.m.ringing().isEmpty())
+    }
+
+    @Test fun noNoticeStaysCallingUntilTheNoAnswerEnd() {
+        val s = started()
+        s.clock.advance(44.0)
+        s.m.handle(CallEvent.Tick)
+        assertEquals(CallPhase.Ringing, s.m.state?.phase)
+        assertFalse(s.m.state!!.calleeRinging)
+        s.clock.advance(10.0)
+        s.m.handle(CallEvent.Tick)
+        assertTrue(s.m.state?.phase is CallPhase.Ended)
+    }
+
     @Test fun endedForOtherCallIsIgnored() {
         val s = started()
         assertTrue(s.m.handle(CallEvent.Server(CallServerEvent.Ended("other", "missed"))).isEmpty())

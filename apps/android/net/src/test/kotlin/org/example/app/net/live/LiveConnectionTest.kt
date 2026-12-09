@@ -189,8 +189,9 @@ class LiveConnectionTest {
         ws.send("""{"type":"mystery","data":{}}""")
         ws.send("""{"type":"call.ended","data":{"callID":1}}""")
         ws.send("""{"type":"call.ring","data":{"callID":"k","fromAccountID":"a","fromDeviceID":"d","video":false,"payload":"!!"}}""")
-        ws.send("""{"type":"call.ended","data":{"callID":"k2","reason":"missed"}}""")
-        assertEquals("k2", (ev.await() as ServerEvent.CallEnded).callId)
+        ws.send("""{"type":"call.ringing","data":{}}""")
+        ws.send("""{"type":"call.ringing","data":{"callID":"k3"}}""")
+        assertEquals("k3", (ev.await() as ServerEvent.CallRinging).callId)
     }
 
     @Test

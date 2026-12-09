@@ -1,6 +1,7 @@
 package org.example.app.calls.android
 
 import java.util.UUID
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -764,6 +765,29 @@ class LiveCallEngine(
         }
     }
 
+    @Volatile private var ringingJob: Job? = null
+
+    /**
+     * The ring UI of a verified incoming call is up: tell the caller's device once (`call.ringing`). A low-priority frame
+     * on its own coroutine, so it never waits for or delays the answer, decline or hang-up (they go through the outbox).
+     * A push-woken device waits, passively, for the socket (no retry, no wake-up); it is cancelled (by `publish`, on the queue) when the call leaves
+     * the ringing state. A failed send (an older server may refuse the frame) is only logged.
+     */
+    private fun announceRinging(id: String) {
+        ringingJob = scope.launch {
+            try {
+                signaling.connected.first { it }
+                // No engine state is read here (this is off the queue): publish cancels this job when the call leaves ringing.
+                kotlin.coroutines.coroutineContext.ensureActive()
+                signaling.ringing(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                safely { AppLog.fail(LogOp.CallsRinging, LogField.err(e)) }
+            }
+        }
+    }
+
     /** Publishes the state and tells the phone about each new phase once. A phone that refuses a ring fails the call. */
     private fun publish(s: CallState?): CallEvent? {
         _state.value = s
@@ -773,12 +797,14 @@ class LiveCallEngine(
         val before = shownPhase
         if (phase == before) return null
         shownPhase = phase
+        if (phase != CallPhase.Incoming) ringingJob?.cancel()
         shownCall = if (phase is CallPhase.Ended) null else id
         if (phase is CallPhase.Ended) stopAudio()
         if (!phase.isEnded() && ticker == null) startTicker()
         val call = CallInfo(id, contact, s.isVideoCall)
         return when (phase) {
-            CallPhase.Incoming -> if (before == null) refused { controller.reportIncoming(call) } else null
+            CallPhase.Incoming ->
+                if (before == null) refused { controller.reportIncoming(call) }.also { if (it == null) announceRinging(id) } else null
             // Reported by start(), before the invite.
             CallPhase.Ringing -> null
             // The call service starts here; a phone that refuses it (ForegroundServiceStartNotAllowedException) fails the call.

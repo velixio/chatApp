@@ -66,6 +66,7 @@ internal fun decodeFrame(text: String): IncomingFrame? {
                 val c = d.str("callID"); val dev = d.str("fromDeviceID"); val p = d.bytes("payload")
                 if (c == null || dev == null || p == null) null else ServerEvent.CallSignal(c, dev, p)
             })
+            "call.ringing" -> event(data?.str("callID")?.let { ServerEvent.CallRinging(it) })
             "call.ended" -> event(data?.let { d ->
                 val c = d.str("callID"); val r = d.str("reason")
                 if (c == null || r == null) null else ServerEvent.CallEnded(c, r)

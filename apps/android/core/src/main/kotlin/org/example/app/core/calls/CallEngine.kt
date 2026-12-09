@@ -50,6 +50,8 @@ data class CallState(
     val isPreviewing: Boolean = false,
     /** A video call whose camera did not start because this device's mode is Data saver or Ultra-low, and the person has not touched video since. */
     val videoOffForData: Boolean = false,
+    /** Caller, before the answer: the callee's phone is ringing (the server said so). The label only; no transition depends on it. */
+    val calleeRinging: Boolean = false,
 ) {
     val isEnded: Boolean get() = phase is CallPhase.Ended
 

@@ -24,6 +24,9 @@ interface CallSignaling {
     suspend fun decline(callID: String)
     suspend fun hangup(callID: String)
 
+    /** `call.ringing`: this device's ring UI is showing. Plain ack; an old server may refuse it, which callers ignore. */
+    suspend fun ringing(callID: String)
+
     /** Where the call stands on the server (`call.status`). Throws when the server cannot be asked. */
     suspend fun status(callID: String): CallStatus
     suspend fun iceServers(): List<IceServer>
@@ -44,6 +47,7 @@ class LiveCallSignaling(
             is ServerEvent.CallAnswered -> CallServerEvent.Answered(e.callId, e.deviceId, e.payload)
             is ServerEvent.CallSignal -> CallServerEvent.Signal(e.callId, e.fromDeviceId, e.payload)
             is ServerEvent.CallEnded -> CallServerEvent.Ended(e.callId, e.reason)
+            is ServerEvent.CallRinging -> CallServerEvent.Ringing(e.callId)
             is ServerEvent.Inbox, is ServerEvent.DeviceRevoked, is ServerEvent.ConvEphemeral -> null
         }
     }
@@ -68,6 +72,10 @@ class LiveCallSignaling(
 
     override suspend fun hangup(callID: String) {
         socket.send(CallFrame.HANGUP, buildJsonObject { put("callID", callID) })
+    }
+
+    override suspend fun ringing(callID: String) {
+        socket.send(RINGING, buildJsonObject { put("callID", callID) })
     }
 
     /**
@@ -96,5 +104,6 @@ class LiveCallSignaling(
 
     private companion object {
         const val STATUS = "call.status"
+        const val RINGING = "call.ringing"
     }
 }

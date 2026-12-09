@@ -180,6 +180,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
                 }
             }
             is CallServerEvent.Signal -> open(event.callID, event.fromDeviceID, event.payload, signalKinds)
+            is CallServerEvent.Ringing -> handle(CallEvent.Server(event))
             is CallServerEvent.Ring -> emptyList()
         }
     }
@@ -394,6 +395,13 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         }
         is CallServerEvent.Ended ->
             if (e.callID == callID && isLive) end(reason(e.reason), notifyServer = false) else emptyList()
+        is CallServerEvent.Ringing -> {
+            // Label only: no timer, effect or transition depends on it.
+            val s = state
+            if (outgoing && e.callID == callID && isLive && s != null && s.phase == CallPhase.Ringing &&
+                answeringDevice == null && setupSince == null && !s.calleeRinging
+            ) live { it.copy(calleeRinging = true) } ?: emptyList() else emptyList()
+        }
         is CallServerEvent.Ring, is CallServerEvent.Signal -> emptyList()   // payloads arrive as Remote after opening
     }
 

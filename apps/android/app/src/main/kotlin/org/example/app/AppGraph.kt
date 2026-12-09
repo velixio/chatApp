@@ -617,7 +617,8 @@ class AppGraph(
         val events = live.events.onEach {
             when (it) {
                 is ServerEvent.Inbox -> quietly("sync") { session.chatStore.syncInbox() }
-                is ServerEvent.CallRing, is ServerEvent.CallAnswered, is ServerEvent.CallSignal, is ServerEvent.CallEnded ->
+                is ServerEvent.CallRing, is ServerEvent.CallAnswered, is ServerEvent.CallSignal, is ServerEvent.CallEnded,
+                is ServerEvent.CallRinging ->
                     session.callEvents.emit(it)
                 is ServerEvent.ConvEphemeral -> session.ephemeral.onFrame(it)
                 is ServerEvent.DeviceRevoked -> Unit

@@ -281,7 +281,7 @@ private fun modeText(viewModel: CallViewModel, call: CallState): String {
 @Composable
 private fun statusText(call: CallState): String = when (val phase = call.phase) {
     CallPhase.Connecting -> stringResource(R.string.call_connecting)
-    CallPhase.Ringing -> stringResource(R.string.call_ringing)
+    CallPhase.Ringing -> stringResource(if (call.calleeRinging) R.string.call_ringing else R.string.call_calling)
     CallPhase.Incoming -> stringResource(R.string.call_incoming)
     CallPhase.Active, CallPhase.Reconnecting -> DataText.clock(call.elapsed)
     is CallPhase.Ended -> when (phase.reason) {
