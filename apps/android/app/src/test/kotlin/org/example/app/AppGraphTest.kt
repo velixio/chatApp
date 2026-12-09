@@ -192,33 +192,70 @@ class AppGraphTest {
         assertNull(vault.key, "Keystore key")
     }
 
+    /** One process start: a new graph over the same files. */
+    private fun processStart() = AppGraph(context, sampleData = false, scope = scope, platform = platform())
+
+    private fun secretsLeft() = File(root, "secrets").listFiles().orEmpty().isNotEmpty()
+
     @Test
-    fun aLostKeyHoldsOnTheRetryScreen_andTheKeyComingBackBeforeTheSecondCheckWipesNothing() = runBlocking {
+    fun lostKey_firstStartOnlyRetries_secondStartOffersEraseButNeverWipesUntilConfirmed() = runBlocking {
         saveSession()
-        val key = vault.key
         vault.key = null // the Keystore reports the key gone while the secret files exist
-        val graph = AppGraph(context, sampleData = false, scope = scope, platform = platform())
-        assertEquals(AccountState.Unavailable, graph.accountState)
-        assertTrue(graph.sessionLost)
-        assertNull(graph.openSession())
-        assertTrue(File(root, "secrets").listFiles().orEmpty().isNotEmpty(), "nothing wiped by a read or a push-style open")
-        val check = async(Dispatchers.Default) { graph.confirmSessionLoss(recheckMs = 400) }
-        Thread.sleep(100)
-        vault.key = key // a transient error: the key answers again
-        assertFalse(check.await())
-        assertEquals(AccountState.SignedIn, graph.accountState)
-        assertTrue(File(root, "secrets").listFiles().orEmpty().isNotEmpty())
+        val first = processStart()
+        assertEquals(AccountState.Unavailable, first.accountState)
+        assertFalse(first.canEraseAndSignIn, "first sighting: retry only")
+        assertNull(first.openSession())
+        assertTrue(secretsLeft())
+        val second = processStart()
+        assertEquals(AccountState.Unavailable, second.accountState)
+        assertTrue(second.canEraseAndSignIn, "seen in an earlier start: erase is offered")
+        assertTrue(secretsLeft(), "offering is not erasing")
+        second.eraseAndSignIn() // the dialog's destructive button
+        assertEquals(AccountState.SignedOut, second.accountState)
+        assertFalse(second.canEraseAndSignIn)
+        assertTrue(File(root, "secrets").listFiles().isNullOrEmpty(), "secrets/")
+        assertFalse(db.exists())
     }
 
     @Test
-    fun aKeyThatIsStillGoneAtTheSecondCheckWipesAndGoesToSignIn() = runBlocking {
+    fun keyComingBackOnAnyStartClearsTheMarkerAndWipesNothing() = runBlocking {
+        saveSession()
+        val key = vault.key
+        vault.key = null
+        assertEquals(AccountState.Unavailable, processStart().accountState) // marker written
+        vault.key = key
+        val second = processStart()
+        assertEquals(AccountState.SignedIn, second.accountState)
+        assertFalse(second.canEraseAndSignIn)
+        assertTrue(secretsLeft())
+        vault.key = null // fails again later: that is a first sighting again
+        val third = processStart()
+        assertEquals(AccountState.Unavailable, third.accountState)
+        assertFalse(third.canEraseAndSignIn)
+    }
+
+    @Test
+    fun corruptSessionFileAcrossTwoStartsOffersErase() {
+        saveSession()
+        val file = File(root, "secrets/${SecretNames.SESSION}")
+        file.writeBytes(file.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() })
+        val first = processStart()
+        assertEquals(AccountState.Unavailable, first.accountState)
+        assertFalse(first.canEraseAndSignIn)
+        val second = processStart()
+        assertEquals(AccountState.Unavailable, second.accountState)
+        assertTrue(second.canEraseAndSignIn)
+        assertTrue(file.exists(), "nothing wiped")
+    }
+
+    @Test
+    fun aGraphThatNeverReadsTheAccountStateLeavesNoMarker() {
         saveSession()
         vault.key = null
-        val graph = AppGraph(context, sampleData = false, scope = scope, platform = platform())
-        assertEquals(AccountState.Unavailable, graph.accountState)
-        assertTrue(graph.confirmSessionLoss(recheckMs = 0))
-        assertEquals(AccountState.SignedOut, graph.accountState)
-        assertTrue(File(root, "secrets").listFiles().isNullOrEmpty(), "secrets/")
+        val push = processStart()
+        assertNull(runBlocking { push.openSession() }) // a push wake: no marker, no wipe
+        assertFalse(processStart().canEraseAndSignIn)
+        assertTrue(secretsLeft())
     }
 
     @Test

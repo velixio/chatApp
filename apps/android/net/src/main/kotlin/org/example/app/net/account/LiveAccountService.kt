@@ -137,9 +137,6 @@ class LiveAccountService(
     /** Absent, present or unavailable (the secret store was busy); the UI maps `Unavailable` to a retry screen. */
     val sessionState: SessionState get() = sessionStore.state
 
-    /** True while the secret store reports its key gone (one signal; see `SecretsLost`). */
-    val sessionLost: Boolean get() = sessionStore.isLost
-
     /**
      * The client bound to the stored session's host, for the app's messaging stack and live socket (task I1); a
      * 401 on it signs out like any other call. Null when signed out or when the session cannot be read.
