@@ -1,5 +1,6 @@
 package org.example.app.calls.android.media
 
+import org.example.app.calls.policy.MediaStats
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -15,6 +16,17 @@ class CallDiagnosticsTest {
         RawStat("L", "local-candidate", strings = mapOf("candidateType" to "srflx", "protocol" to "udp", "ip" to "203.0.113.7")),
         RawStat("R", "remote-candidate", strings = mapOf("candidateType" to "relay", "protocol" to "udp", "address" to "198.51.100.2")),
     )
+
+    @Test
+    fun videoStatsLineCarriesTheQualityFigures() {
+        val report = listOf(RawStat("VO", "outbound-rtp", strings = mapOf("kind" to "video")))
+        val m = MediaStats(
+            videoLossFraction = 0.0123, jitter = 0.0042, roundTripTime = 0.0426, videoTargetBitrate = 812_345.0, videoSentBitrate = 401_500.0,
+        )
+        val line = CallDiagnostics.videoStatsLine(report, m)!!
+        assertTrue("loss=1.2 jitterMs=4.2 rttMs=43 targetKbps=812 sentKbps=402" in line, line)
+        assertTrue("loss=nil jitterMs=nil rttMs=nil targetKbps=nil sentKbps=nil" in CallDiagnostics.videoStatsLine(report)!!)
+    }
 
     @Test
     fun icePathNamesTypesProtocolAndRttOnly() {
@@ -81,7 +93,7 @@ class CallDiagnosticsTest {
         assertEquals(
             "videoStats out[bytesSent=1000 framesEncoded=5 framesSent=4 encoder=MediaCodec limit=bandwidth target=90000 size=320x180 " +
                 "fps=15 limitChanges=2] in[bytesReceived=2000 framesReceived=9 framesDecoded=8 pli=1 decoder=libvpx fps=24 freezes=3 " +
-                "freezeSecs=1.235 dropped=2 nack=7] availableOutgoing=75000",
+                "freezeSecs=1.235 dropped=2 nack=7] availableOutgoing=75000 loss=nil jitterMs=nil rttMs=nil targetKbps=nil sentKbps=nil",
             line,
         )
     }
@@ -90,6 +102,6 @@ class CallDiagnosticsTest {
     fun videoStatsMissingFieldsReadNil() {
         val line = CallDiagnostics.videoStatsLine(listOf(RawStat("i", "inbound-rtp", strings = mapOf("kind" to "video"))))!!
         assertTrue("freezes=nil freezeSecs=nil dropped=nil nack=nil" in line)
-        assertTrue(line.endsWith("availableOutgoing=nil"))
+        assertTrue("availableOutgoing=nil loss=nil" in line)
     }
 }
