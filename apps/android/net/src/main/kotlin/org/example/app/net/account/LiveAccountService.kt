@@ -128,7 +128,7 @@ class LiveAccountService(
     override val isSignedIn: Boolean get() = !forcedOut && sessionStore.current != null
     override val accountState: AccountState
         get() = when (sessionState) {
-            SessionState.Unavailable -> AccountState.Unavailable
+            SessionState.Unavailable, SessionState.Lost -> AccountState.Unavailable
             is SessionState.Present -> if (forcedOut) AccountState.SignedOut else AccountState.SignedIn
             SessionState.Absent -> AccountState.SignedOut
         }
@@ -136,6 +136,9 @@ class LiveAccountService(
 
     /** Absent, present or unavailable (the secret store was busy); the UI maps `Unavailable` to a retry screen. */
     val sessionState: SessionState get() = sessionStore.state
+
+    /** True while the secret store reports its key gone (one signal; see `SecretsLost`). */
+    val sessionLost: Boolean get() = sessionStore.isLost
 
     /**
      * The client bound to the stored session's host, for the app's messaging stack and live socket (task I1); a
@@ -382,7 +385,7 @@ class LiveAccountService(
     private fun ready(): ServerClient {
         if (updateRequired) throw AccountError.Server
         when (val s = sessionStore.state) {
-            SessionState.Unavailable -> throw AccountError.Server
+            SessionState.Unavailable, SessionState.Lost -> throw AccountError.Server
             is SessionState.Present -> bindTo(s.session)
             SessionState.Absent -> {}
         }

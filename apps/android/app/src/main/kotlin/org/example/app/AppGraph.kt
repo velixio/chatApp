@@ -10,6 +10,7 @@ import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -137,6 +138,9 @@ internal const val SETTINGS_PREFS = "settings"
 
 /** Most a leaving app waits for `away` to go out before it closes the socket. */
 private const val AWAY_WAIT_MS = 2_000L
+
+/** The pause before the second check that confirms a lost Keystore key (see [AppGraph.confirmSessionLoss]). */
+internal const val LOSS_RECHECK_MS = 5_000L
 
 /** Sample data only. */
 private val SAMPLE_POLICY = ServerPolicy(ModePreference.Auto, DataMode.High, IPHiding.NonContacts, true, "home.example.org")
@@ -476,6 +480,22 @@ class AppGraph(
             local.pending == LocalData.FULL -> AccountState.SignedOut
             else -> accountService.accountState
         }
+
+    /** True while the secret store reports its key gone: one signal, not proof. See [confirmSessionLoss]. */
+    val sessionLost: Boolean get() = !sampleData && liveAccount.sessionLost
+
+    /**
+     * Rule 2 of `SecretsLost`: never wipe on the first signal (the Keystore can report a key missing during a transient
+     * error). Checks again after [recheckMs]; only if the key is still reported gone, runs the full wipe, after which the
+     * UI goes to sign-in. Returns true when it wiped. Called from the foreground UI only, never from a push wake.
+     */
+    suspend fun confirmSessionLoss(recheckMs: Long = LOSS_RECHECK_MS): Boolean {
+        if (!sessionLost) return false
+        delay(recheckMs)
+        if (!sessionLost) return false
+        quietly("lost secrets wipe") { wipeAfterRevocation() }
+        return true
+    }
 
     // ---- Signed-in services
 

@@ -191,7 +191,15 @@ fun AppRoot(
         // An account that cannot be read right now is not a signed-out one: ask again, never onboard over it.
         var accountState by remember { mutableStateOf(graph.accountState) }
         if (startWithOnboarding == null && accountState == AccountState.Unavailable) {
-            AccountUnavailableScreen(onTryAgain = { accountState = graph.accountState })
+            // A reported key loss is checked once more after a pause; only a confirmed loss wipes and goes to sign-in.
+            var tries by remember { mutableIntStateOf(0) }
+            LaunchedEffect(tries) {
+                if (graph.sessionLost) {
+                    graph.confirmSessionLoss()
+                    accountState = graph.accountState
+                }
+            }
+            AccountUnavailableScreen(onTryAgain = { accountState = graph.accountState; tries++ })
             return@AppTheme
         }
         // Onboarding is shown on its own, before anything reads the chat store (the live one needs a signed-in account).

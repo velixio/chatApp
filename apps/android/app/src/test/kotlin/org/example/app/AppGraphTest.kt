@@ -103,8 +103,10 @@ class AppGraphTest {
         var deletes = 0
         override val backing = "tee"
         override fun encryptCipher(): Cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key!!) }
-        override fun decryptCipher(nonce: ByteArray): Cipher =
-            Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key!!, GCMParameterSpec(128, nonce)) }
+        override fun decryptCipher(nonce: ByteArray): Cipher {
+            val k = key ?: throw org.example.app.contracts.SecretsLost("Key missing") // like the Keystore vault
+            return Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, nonce)) }
+        }
         override fun hasKey() = key != null
         override fun createKey() { if (key == null) key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey() }
         override fun deleteKey() { key = null; deletes++ }
@@ -188,6 +190,35 @@ class AppGraphTest {
         assertFalse(File(root, "media").exists(), "media/")
         assertTrue(File(root, "secrets").listFiles().isNullOrEmpty(), "secrets/")
         assertNull(vault.key, "Keystore key")
+    }
+
+    @Test
+    fun aLostKeyHoldsOnTheRetryScreen_andTheKeyComingBackBeforeTheSecondCheckWipesNothing() = runBlocking {
+        saveSession()
+        val key = vault.key
+        vault.key = null // the Keystore reports the key gone while the secret files exist
+        val graph = AppGraph(context, sampleData = false, scope = scope, platform = platform())
+        assertEquals(AccountState.Unavailable, graph.accountState)
+        assertTrue(graph.sessionLost)
+        assertNull(graph.openSession())
+        assertTrue(File(root, "secrets").listFiles().orEmpty().isNotEmpty(), "nothing wiped by a read or a push-style open")
+        val check = async(Dispatchers.Default) { graph.confirmSessionLoss(recheckMs = 400) }
+        Thread.sleep(100)
+        vault.key = key // a transient error: the key answers again
+        assertFalse(check.await())
+        assertEquals(AccountState.SignedIn, graph.accountState)
+        assertTrue(File(root, "secrets").listFiles().orEmpty().isNotEmpty())
+    }
+
+    @Test
+    fun aKeyThatIsStillGoneAtTheSecondCheckWipesAndGoesToSignIn() = runBlocking {
+        saveSession()
+        vault.key = null
+        val graph = AppGraph(context, sampleData = false, scope = scope, platform = platform())
+        assertEquals(AccountState.Unavailable, graph.accountState)
+        assertTrue(graph.confirmSessionLoss(recheckMs = 0))
+        assertEquals(AccountState.SignedOut, graph.accountState)
+        assertTrue(File(root, "secrets").listFiles().isNullOrEmpty(), "secrets/")
     }
 
     @Test
