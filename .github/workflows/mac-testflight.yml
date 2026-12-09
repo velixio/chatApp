@@ -244,10 +244,10 @@ jobs:
           test -d "$NSE"
           for bundle in "$APP" "$NSE"; do
             codesign -d --entitlements - --xml "$bundle" > "$RUNNER_TEMP/ent.plist" 2>/dev/null
-            test "$(plutil -extract com.apple.security.app-sandbox raw "$RUNNER_TEMP/ent.plist")" = true
+            test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/ent.plist")" = true
           done
           codesign -d --entitlements - --xml "$APP" > "$RUNNER_TEMP/ent.plist" 2>/dev/null
-          test "$(plutil -extract com.apple.developer.aps-environment raw "$RUNNER_TEMP/ent.plist")" = production
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.aps-environment' "$RUNNER_TEMP/ent.plist")" = production
           rm -f "$RUNNER_TEMP/ent.plist"
           if [[ -n "$PUSH_GATEWAY_KEY" ]]; then
             test "$(plutil -extract PushGatewayURL raw "$APP/Contents/Info.plist")" = "$PUSH_GATEWAY_URL"
