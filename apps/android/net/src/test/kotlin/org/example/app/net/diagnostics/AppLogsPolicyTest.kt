@@ -148,4 +148,23 @@ class AppLogsPolicyTest {
         assertEquals("Yapp.socket", line["cat"]!!.jsonPrimitive.content)
         assertEquals("boom", line["msg"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun bodyFollowsServerLimits() {
+        val p = AppLogsPolicy(clock = { now })
+        val odd = listOf(LogLine(base, "info", "", "a\u0000b"), LogLine(base, "info", "x".repeat(300), "m"))
+        val lines = p.body(DeviceInfo("m", "o", "0.4.9", "49"), odd)["lines"]!!.jsonArray
+        assertEquals("unknown", lines[0].jsonObject["cat"]!!.jsonPrimitive.content)
+        assertEquals("ab", lines[0].jsonObject["msg"]!!.jsonPrimitive.content)
+        assertEquals(200, lines[1].jsonObject["cat"]!!.jsonPrimitive.content.length)
+    }
+
+    @Test
+    fun noisyQueueIsSplitToFitTheBodyLimit() {
+        val p = AppLogsPolicy(clock = { now })
+        p.enqueue((1..2_000).map { LogLine(base + it, "info", "Yapp.call", "v".repeat(2000)) })
+        val b = p.nextBatch()
+        assertTrue(b.size in 1 until 2000)
+        assertTrue(p.body(DeviceInfo("m", "o", "0.4.9", "49"), b).toString().length <= AppLogsPolicy.MAX_BODY_BYTES)
+    }
 }

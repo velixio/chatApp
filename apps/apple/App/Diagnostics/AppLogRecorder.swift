@@ -124,9 +124,9 @@ final class AppLogRecorder {
         // Batches of 2,000 until the queue is empty or one fails.
         while let batch = queue.nextBatch() {
             do {
-                let body = try AppLogsBody.encode(batch, info: info)
+                let (body, count) = try AppLogsBody.encodeFitting(batch, info: info)
                 try await client.uploadLogs(body)
-                queue.sent(batch)
+                queue.sent(Array(batch.prefix(count)))
                 queue.uploadSucceeded(at: Date())
             } catch let error as ServerError where error.status == 400 || error.status == 413 {
                 // Rejected for good; retrying would loop forever, so drop the batch.

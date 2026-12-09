@@ -110,4 +110,30 @@ import Testing
         #expect(lines[0]["cat"] == "s/c")
         #expect(lines[0]["msg"] == "hi")
     }
+
+    private let limitsInfo = AppLogsInfo(platform: "iphone", appVersion: "0.5.0", appBuild: "12")
+
+    @Test func bodyFollowsServerLimits() throws {
+        let odd = [
+            AppLogLine(at: t0, level: .fault, cat: "", msg: "a\0b"),
+            AppLogLine(at: t0, level: .info, cat: String(repeating: "x", count: 300), msg: "m"),
+        ]
+        let o = try #require(JSONSerialization.jsonObject(with: AppLogsBody.encode(odd, info: limitsInfo)) as? [String: Any])
+        let lines = try #require(o["lines"] as? [[String: String]])
+        #expect(lines[0]["cat"] == "unknown")
+        #expect(lines[0]["msg"] == "ab")
+        #expect(lines[1]["cat"]?.count == 200)
+    }
+
+    @Test func noisyBatchIsSplitToFitTheBodyLimit() throws {
+        // 2,000 lines of 2,000 characters is about 4 MB: over the server's 2 MiB.
+        let big = (0..<2000).map { _ in AppLogLine(at: t0, level: .info, cat: "c", msg: String(repeating: "v", count: 2000)) }
+        let (body, count) = try AppLogsBody.encodeFitting(big, info: limitsInfo)
+        #expect(body.count <= AppLogsBody.maxBodyBytes)
+        #expect(count > 0 && count < big.count)
+        let o = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect((o["lines"] as? [Any])?.count == count)
+        // A small batch goes whole.
+        #expect(try AppLogsBody.encodeFitting([line(1), line(2)], info: limitsInfo).count == 2)
+    }
 }

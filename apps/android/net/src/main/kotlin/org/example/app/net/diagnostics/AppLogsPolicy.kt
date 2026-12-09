@@ -89,7 +89,18 @@ class AppLogsPolicy(
 
     /** The next batch (the oldest [batchSize]); it stays queued until [uploaded]. */
     @Synchronized
-    fun nextBatch(): List<LogLine> = queue.take(batchSize)
+    fun nextBatch(): List<LogLine> {
+        // Also bounded by size: the server refuses a body over 2 MiB, so a noisy call is sent in several batches.
+        val out = ArrayList<LogLine>()
+        var bytes = 0
+        for (l in queue) {
+            if (out.size >= batchSize) break
+            bytes += 80 + l.cat.encodeToByteArray().size + l.msg.encodeToByteArray().size
+            if (out.isNotEmpty() && bytes > MAX_BODY_BYTES) break
+            out.add(l)
+        }
+        return out
+    }
 
     @Synchronized
     fun uploaded(batch: List<LogLine>) {
@@ -124,8 +135,9 @@ class AppLogsPolicy(
                     buildJsonObject {
                         put("at", Instant.ofEpochMilli(it.atMs).toString())
                         put("level", it.level)
-                        put("cat", it.cat)
-                        put("msg", it.msg.take(if (it.cat == CrashLines.CAT) CrashLines.MAX_MSG else LogcatParser.MAX_MSG))
+                        // The server's limits: no NUL characters, cat 1 to 200 characters.
+                        put("cat", it.cat.replace("\u0000", "").ifEmpty { "unknown" }.take(MAX_CAT))
+                        put("msg", it.msg.replace("\u0000", "").take(if (it.cat == CrashLines.CAT) CrashLines.MAX_MSG else LogcatParser.MAX_MSG))
                     }
                 },
             ),
@@ -141,6 +153,8 @@ class AppLogsPolicy(
 
         const val CAP = 20_000
         const val BATCH = 2_000
+        const val MAX_CAT = 200
+        const val MAX_BODY_BYTES = 1_500_000
         const val FOREGROUND_MS = 2 * 60_000L
         const val RETRY_MS = 60_000L
         const val CALL_END_DELAY_MS = 10_000L
