@@ -77,4 +77,17 @@ class LiveCallSignalingTest {
         assertEquals("d2", assertIs<CallServerEvent.Signal>(got[1]).fromDeviceID)
         assertEquals(2, got.size)
     }
+
+    @Test
+    fun ringingNoticeBecomesAnEventAndTheFrameIsSent() = runTest(UnconfinedTestDispatcher()) {
+        val socket = FakeSocket()
+        val signaling = LiveCallSignaling(socket) { emptyList() }
+        val got = mutableListOf<CallServerEvent>()
+        val job = launch { signaling.events.collect { got += it } }
+        socket.events.emit(ServerEvent.CallRinging("c1"))
+        job.cancel()
+        assertEquals(listOf<CallServerEvent>(CallServerEvent.Ringing("c1")), got)
+        signaling.ringing("c1")
+        assertEquals("call.ringing", socket.sent.last().first)
+    }
 }

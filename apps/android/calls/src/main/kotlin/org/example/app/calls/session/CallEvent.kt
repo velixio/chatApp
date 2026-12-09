@@ -46,6 +46,9 @@ sealed interface CallServerEvent {
     class Signal(override val callID: String, val fromDeviceID: String, val payload: ByteArray) : CallServerEvent
 
     data class Ended(override val callID: String, val reason: String) : CallServerEvent
+
+    /** `call.ringing`: a callee device's ring UI is showing (caller side). Changes the label only. */
+    data class Ringing(override val callID: String) : CallServerEvent
 }
 
 /** The answer to `call.status`, used by a device woken by a call push. */

@@ -105,6 +105,9 @@ class LiveCallEngineTest {
             hangupGate?.await()
             frames += CallFrame.HANGUP
         }
+        val ringingSent = mutableListOf<String>()
+        var ringingError: Exception? = null
+        override suspend fun ringing(callID: String) { ringingError?.let { throw it }; ringingSent += callID }
         override suspend fun status(callID: String): CallStatus = status()
         var iceError: Exception? = null
         val iceFetches = java.util.concurrent.atomic.AtomicInteger()
@@ -769,6 +772,85 @@ class LiveCallEngineTest {
         runCurrent()
         assertEquals("answered:c1", h.controller.log.last())
         assertTrue(CallFrame.ANSWER in h.signaling.frames)
+    }
+
+    @Test
+    fun aShownRingTellsTheCallerOnceFromTheSocketPath() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        val e = CallServerEvent.Ring("c1", "bob", "d1", false, PlainSealer().from("bob", "d1", ringPayload))
+        h.signaling.events.emit(e)
+        runCurrent()
+        h.signaling.events.emit(e) // a duplicate ring is not shown again
+        runCurrent()
+        assertEquals(listOf("c1"), h.signaling.ringingSent)
+    }
+
+    @Test
+    fun aPushRingTellsTheCallerOnceTheSocketIsUp() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.signaling.connectedFlow.value = false
+        h.engine.ring(ring())
+        runCurrent()
+        assertEquals(listOf("incoming:c1"), h.controller.log)
+        assertTrue(h.signaling.ringingSent.isEmpty())
+        h.signaling.connectedFlow.value = true
+        runCurrent()
+        assertEquals(listOf("c1"), h.signaling.ringingSent)
+    }
+
+    @Test
+    fun aRingThatEndsBeforeTheSocketIsUpIsNeverAnnounced() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.signaling.connectedFlow.value = false
+        h.engine.ring(ring())
+        runCurrent()
+        h.engine.decline()
+        runCurrent()
+        h.signaling.connectedFlow.value = true
+        runCurrent()
+        assertTrue(h.signaling.ringingSent.isEmpty())
+    }
+
+    @Test
+    fun anIgnoredRingIsNeverAnnounced() = runTest(UnconfinedTestDispatcher()) {
+        val sealer = PlainSealer()
+        val s = harness(CallPeer(bob, isContact = false, isBlocked = false))
+        s.signaling.events.emit(CallServerEvent.Ring("c1", "bob", "d1", false, sealer.from("bob", "d1", ringPayload)))
+        val b = harness(CallPeer(bob, isContact = true, isBlocked = true))
+        b.signaling.events.emit(CallServerEvent.Ring("c1", "bob", "d1", false, sealer.from("bob", "d1", ringPayload)))
+        val busy = harness()
+        busy.engine.start("bob", video = false)
+        runCurrent()
+        busy.signaling.events.emit(CallServerEvent.Ring("c9", "bob", "d1", false, sealer.from("bob", "d1", ringPayload.copy(callID = "c9"))))
+        runCurrent()
+        assertTrue(s.signaling.ringingSent.isEmpty() && b.signaling.ringingSent.isEmpty() && busy.signaling.ringingSent.isEmpty())
+    }
+
+    @Test
+    fun aRefusedRingingFrameChangesNothingAndIsNotRetried() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.signaling.ringingError = org.example.app.contracts.ServerException(0, "bad_request", null, null)
+        h.engine.ring(ring())
+        runCurrent()
+        assertEquals(CallPhase.Incoming, h.engine.state.value?.phase)
+        h.signaling.ringingError = null
+        runCurrent()
+        assertTrue(h.signaling.ringingSent.isEmpty())
+        h.engine.answer(video = false)
+        runCurrent()
+        assertTrue(CallFrame.ANSWER in h.signaling.frames)
+    }
+
+    @Test
+    fun aRingingNoticeReachesTheCallersState() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.engine.start("bob", video = false)
+        runCurrent()
+        assertEquals(false, h.engine.state.value?.calleeRinging)
+        val id = h.controller.log.first { it.startsWith("outgoing:") }.substringAfter(":")
+        h.signaling.events.emit(CallServerEvent.Ringing(id))
+        runCurrent()
+        assertEquals(true, h.engine.state.value?.calleeRinging)
     }
 
     @Test

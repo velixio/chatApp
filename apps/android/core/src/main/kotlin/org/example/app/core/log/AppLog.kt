@@ -82,6 +82,7 @@ enum class LogOp(val area: LogArea, val op: String) {
 
     CallsEnd(LogArea.Calls, "end"),
     CallsHangup(LogArea.Calls, "hangup"),
+    CallsRinging(LogArea.Calls, "ringing"),
     CallsReconnect(LogArea.Calls, "reconnect"),
 
     DbOpen(LogArea.Db, "open"),

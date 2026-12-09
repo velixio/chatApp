@@ -48,6 +48,8 @@ data class CallState(
     val inCallPreference: ModePreference? = null,
     /** Incoming video call: the caller's video is arriving before the answer (early video). */
     val isPreviewing: Boolean = false,
+    /** Caller, before the answer: the callee's phone is ringing (the server said so). The label only; no transition depends on it. */
+    val calleeRinging: Boolean = false,
 ) {
     val isEnded: Boolean get() = phase is CallPhase.Ended
 

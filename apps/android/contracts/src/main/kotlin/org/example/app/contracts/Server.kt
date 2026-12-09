@@ -55,6 +55,7 @@ sealed interface ServerEvent {
     class CallRing(val callId: String, val fromAccountId: String, val fromDeviceId: String, val video: Boolean, val payload: ByteArray) : ServerEvent
     class CallAnswered(val callId: String, val deviceId: String, val payload: ByteArray) : ServerEvent
     class CallSignal(val callId: String, val fromDeviceId: String, val payload: ByteArray) : ServerEvent
+    class CallRinging(val callId: String) : ServerEvent
     class CallEnded(val callId: String, val reason: String) : ServerEvent
     /** A typing or presence signal: an MLS application message the server cannot read, never stored. */
     class ConvEphemeral(
