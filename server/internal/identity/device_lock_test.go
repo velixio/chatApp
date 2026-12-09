@@ -1,11 +1,57 @@
 package identity_test
 
 import (
+	"bytes"
 	"context"
 	"regexp"
+	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/drag0n-flyer/myApp/server/internal/testkit"
 )
+
+// Two sign-ins at the same moment for an account with 9 devices must not both
+// get in. The lab command signs in through the same issueSession as the
+// public routes.
+func TestConcurrentSignInsRespectDeviceLimit(t *testing.T) {
+	d, _, cmd := labCmd(t, true)
+	ctx := context.Background()
+	args := []string{"--username", "ana", "--device", "d", "--platform", "iphone"}
+	var out bytes.Buffer
+	if err := cmd(ctx, args, &out); err != nil {
+		t.Fatal(err)
+	}
+	account, _, _ := strings.Cut(out.String(), " ")
+	for round := 0; round < 20; round++ {
+		if _, err := d.DB.Exec(ctx, `delete from devices where account_id = $1`, account); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 9; i++ {
+			testkit.Device(t, d, account, "mac")
+		}
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i := 0; i < 2; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				_ = cmd(ctx, args, &bytes.Buffer{}) // one may be refused
+			}()
+		}
+		close(start)
+		wg.Wait()
+		var n int
+		if err := d.DB.QueryRow(ctx, `select count(*) from devices where account_id = $1`, account).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 10 {
+			t.Fatalf("round %d: account ended with %d devices", round, n)
+		}
+	}
+}
 
 // Issuing a session must lock the account row exclusively: with a shared lock
 // two sign-ins can both count 9 devices and both insert. A transaction that
