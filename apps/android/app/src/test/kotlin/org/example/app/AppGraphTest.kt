@@ -193,28 +193,66 @@ class AppGraphTest {
     }
 
     /** One process start: a new graph over the same files. */
-    private fun processStart() = AppGraph(context, sampleData = false, scope = scope, platform = platform())
+    private var now = 1_700_000_000_000L
+    private fun processStart() = AppGraph(context, sampleData = false, scope = scope, platform = platform(), nowMs = { now })
+    private val unreadableMarker get() = File(root, "session.unreadable")
 
     private fun secretsLeft() = File(root, "secrets").listFiles().orEmpty().isNotEmpty()
 
     @Test
-    fun lostKey_firstStartOnlyRetries_secondStartOffersEraseButNeverWipesUntilConfirmed() = runBlocking {
+    fun lostKey_eraseNeedsARestartAndTenMinutes_andNothingGoesUntilConfirmed() = runBlocking {
         saveSession()
         vault.key = null // the Keystore reports the key gone while the secret files exist
+        db.parentFile!!.mkdirs(); db.writeText("rows")
+        File(root, "mls").mkdirs(); File(root, "mls/state").writeText("group state")
+        fun assertDataKept() {
+            assertTrue(secretsLeft(), "secrets/")
+            assertTrue(db.exists(), "database")
+            assertTrue(File(root, "mls/state").exists(), "mls/")
+        }
         val first = processStart()
         assertEquals(AccountState.Unavailable, first.accountState)
         assertFalse(first.canEraseAndSignIn, "first sighting: retry only")
+        first.eraseAndSignIn()
         assertNull(first.openSession())
-        assertTrue(secretsLeft())
+        assertDataKept()
+        now += ERASE_MIN_AGE_MS + 1 // same process, long after: still needs a restart
+        assertFalse(first.canEraseAndSignIn)
+        first.eraseAndSignIn()
+        assertDataKept()
+        now -= ERASE_MIN_AGE_MS + 1
+        val early = processStart() // a restart, but too soon
+        assertEquals(AccountState.Unavailable, early.accountState)
+        assertFalse(early.canEraseAndSignIn)
+        early.eraseAndSignIn()
+        assertDataKept()
+        now += ERASE_MIN_AGE_MS
         val second = processStart()
         assertEquals(AccountState.Unavailable, second.accountState)
-        assertTrue(second.canEraseAndSignIn, "seen in an earlier start: erase is offered")
-        assertTrue(secretsLeft(), "offering is not erasing")
+        assertTrue(second.canEraseAndSignIn, "restarted and old enough: erase is offered")
+        assertDataKept() // offering is not erasing
         second.eraseAndSignIn() // the dialog's destructive button
         assertEquals(AccountState.SignedOut, second.accountState)
         assertFalse(second.canEraseAndSignIn)
         assertTrue(File(root, "secrets").listFiles().isNullOrEmpty(), "secrets/")
         assertFalse(db.exists())
+        assertFalse(File(root, "mls").exists())
+        assertFalse(unreadableMarker.exists())
+    }
+
+    @Test
+    fun aFutureOrGarbageMarkerTimeIsResetAndDoesNotOfferErase() = runBlocking {
+        saveSession()
+        vault.key = null
+        for (bad in listOf((now + 5 * ERASE_MIN_AGE_MS).toString(), "garbage", "")) {
+            unreadableMarker.writeText(bad)
+            val g = processStart()
+            assertEquals(AccountState.Unavailable, g.accountState)
+            assertFalse(g.canEraseAndSignIn, "marker '$bad'")
+            assertEquals(now.toString(), unreadableMarker.readText(), "rewritten as first seen now")
+            g.eraseAndSignIn()
+            assertTrue(secretsLeft())
+        }
     }
 
     @Test
@@ -242,6 +280,7 @@ class AppGraphTest {
         val first = processStart()
         assertEquals(AccountState.Unavailable, first.accountState)
         assertFalse(first.canEraseAndSignIn)
+        now += ERASE_MIN_AGE_MS
         val second = processStart()
         assertEquals(AccountState.Unavailable, second.accountState)
         assertTrue(second.canEraseAndSignIn)

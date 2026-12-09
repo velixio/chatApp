@@ -42,12 +42,23 @@ class LocalData(private val context: Context, private val platform: LivePlatform
         if (!temp.renameTo(marker)) error("wipe marker not written")
     }
 
-    /** True when an earlier look found the stored session unreadable (see [setSessionUnreadable]). */
+    /** True when an earlier look found the stored session unreadable (see [sessionUnreadableSince]). */
     val sessionUnreadable: Boolean get() = unreadable.exists()
 
-    fun setSessionUnreadable(value: Boolean) {
-        if (value == unreadable.exists()) return
-        if (value) { platform.filesDir.mkdirs(); unreadable.writeText("1") } else unreadable.delete()
+    /**
+     * When the session was first seen unreadable (wall-clock ms), writing [now] if there is no marker yet. A marker with a
+     * missing, unparsable or future time counts as first seen now and is rewritten.
+     */
+    fun sessionUnreadableSince(now: Long): Long {
+        val seen = runCatching { unreadable.readText().trim().toLong() }.getOrNull()
+        if (seen != null && seen <= now) return seen
+        platform.filesDir.mkdirs()
+        unreadable.writeText(now.toString())
+        return now
+    }
+
+    fun clearSessionUnreadable() {
+        if (unreadable.exists()) unreadable.delete()
     }
 
     /** True when the data on disk belongs to [identity] or to nobody yet. */
