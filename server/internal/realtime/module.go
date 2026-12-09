@@ -118,7 +118,7 @@ func (m *Module) Disconnect(deviceID string, code int, reason string) {
 }
 
 // Routes registers the WebSocket endpoint.
-func (m *Module) Routes(r *httpx.Router) { r.Authed("GET /v1/ws", m.serveWS) }
+func (m *Module) Routes(r *httpx.Router) { r.AuthedStream("GET /v1/ws", m.serveWS) }
 
 // HandleFrame registers h for frames of frameType.
 func (m *Module) HandleFrame(frameType string, h FrameHandler) {
