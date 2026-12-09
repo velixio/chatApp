@@ -702,6 +702,9 @@ final class AppModel {
     /// keeps its data when it records its device; the next sign-in, always a new device, wipes it before opening it
     /// (`LocalAccountData`). Steps and their order: `SignOutPlan`.
     private func resetToWelcome(revoked: Bool = true) {
+        // First, before the slower wipe steps: unsent call quality records belong to the account that is leaving.
+        callQualityUploader?.clear()
+        CallQualityUploader.deleteFile()
         isSuspended = false
         sessionGeneration += 1
         AppLinks.coordinator.clear()
@@ -709,9 +712,6 @@ final class AppModel {
         ChatScreenState.shared.reset()
         // App lock goes back to off with its default delay; a prompt still open changes nothing.
         lock.reset()
-        // Unsent call quality records belong to the account that is leaving.
-        callQualityUploader?.clear()
-        CallQualityUploader.deleteFile()
         settings.appLock = false
         settings.lockAfterSeconds = AppLockPolicy.defaultSeconds
         // Decoded pictures and plaintext copies made for previews and sends belong to it too.

@@ -16,7 +16,13 @@ final class CallQualityUploader {
     init(client: @escaping @MainActor () -> ServerClient?) {
         self.client = client
         fileURL = Self.fileURL
-        queue = fileURL.flatMap { try? Data(contentsOf: $0) }.flatMap(CallQualityQueue.decode) ?? CallQualityQueue()
+        if client() == nil {
+            // Not signed in (the app is at welcome): a file left by a wipe that was cut short is never sent.
+            queue = CallQualityQueue()
+            Self.deleteFile()
+        } else {
+            queue = fileURL.flatMap { try? Data(contentsOf: $0) }.flatMap(CallQualityQueue.decode) ?? CallQualityQueue()
+        }
     }
 
     private nonisolated static var fileURL: URL? {
