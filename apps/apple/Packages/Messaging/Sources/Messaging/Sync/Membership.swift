@@ -105,12 +105,9 @@ struct Membership: Sendable {
     func apply(keys: [MemberKey], conversation: ConversationRecord, db: Repository) throws -> MembershipChange {
         // The epoch in the line IDs is the stored one: callers store the new epoch first.
         let conversation = try db.conversation(serverID: conversation.serverID) ?? conversation
-        // A member whose identity is not `"<account>/<device>"` is never read as some account: nothing is stored from this
-        // list, and the conversation is flagged like an unreadable one (no safety number, with the reason shown).
-        if keys.contains(where: { !MLSIdentity.isValid($0.identity) }) {
-            try Self.markUnreadable(conversationID: conversation.serverID, db: db)
-            return MembershipChange()
-        }
+        // A member whose identity is not `"<account>/<device>"` is skipped here: it is no account, gets no device line and no
+        // notice, and has no rights. It is still stored and still feeds the safety number (by its raw bytes), so the number
+        // changes while it is in the group, and the clean-up (`DeviceSync`, `ContactDeviceReconciler`, group sync) removes it.
         let stored = try db.members(conversationID: conversation.serverID)
         if try Self.isUnreadable(conversationID: conversation.serverID, db: db) {
             try db.set(Self.unreadablePrefix + conversation.serverID, Data())
@@ -130,14 +127,14 @@ struct Membership: Sendable {
                 let name: String? = SafetyNumberCalc.isAccount(identity, me.accountID) ? nil : account
                 return added ? .deviceAdded(name: name) : .deviceRemoved(name: name)
             }
-            for identity in new.subtracting(old).sorted() where identity != myIdentity {
+            for identity in new.subtracting(old).sorted() where identity != myIdentity && MLSIdentity.isValid(identity) {
                 change.added.append(identity)
                 if !isGroup { lines.append(("add-\(identity)", event(identity, added: true))) }
                 if SafetyNumberCalc.isAccount(identity, me.accountID) {
                     if let device = MLSIdentity.device(of: identity) { change.ownDevicesAdded.append(device) }
                 }
             }
-            for identity in old.subtracting(new).sorted() where identity != myIdentity {
+            for identity in old.subtracting(new).sorted() where identity != myIdentity && MLSIdentity.isValid(identity) {
                 change.removed.append(identity)
                 if !isGroup { lines.append(("remove-\(identity)", event(identity, added: false))) }
             }

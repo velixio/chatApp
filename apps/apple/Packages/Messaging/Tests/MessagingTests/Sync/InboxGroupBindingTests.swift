@@ -199,15 +199,16 @@ import MessagingTestKit
         #expect(try rig.repo.message(id: "gm") == nil)
     }
 
-    @Test func aCommitListingAMalformedIdentityStoresNoMembersAndFlagsTheConversation() async throws {
+    @Test func aCommitListingAMalformedIdentityIsProcessedAndTheBadLeafIsOnlyStored() async throws {
         let rig = try await rig()
-        let membersBefore = try rig.repo.members(conversationID: "conv-a").map(\.identity)
         let keys = [MemberKey(identity: "/acc-me", signatureKey: Data(repeating: 7, count: 32)),
                     MemberKey(identity: "acc-ana/d1", signatureKey: Data(repeating: 1, count: 32))]
-        _ = try rig.handler.apply(
+        let result = try rig.handler.apply(
             .commit(group: groupA, newEpoch: 6, removedMe: false), raw: raw("conv-a", kind: "commit"), db: rig.repo, memberKeys: keys)
-        #expect(try rig.repo.members(conversationID: "conv-a").map(\.identity) == membersBefore)
-        #expect(try Membership.isUnreadable(conversationID: "conv-a", db: rig.repo))
-        #expect(try rig.repo.get(ParkedItem.key(cursor: 1)) != nil)
+        #expect(result == .commit(conversationID: "conv-a", newEpoch: 6))
+        #expect(try rig.repo.conversation(serverID: "conv-a")?.epoch == 6)
+        #expect(try rig.repo.members(conversationID: "conv-a").map(\.identity).sorted() == ["/acc-me", "acc-ana/d1"])
+        #expect(!(try Membership.isUnreadable(conversationID: "conv-a", db: rig.repo)))
+        #expect(rig.logs.all.contains { $0.hasPrefix("invalid_member_identity count=1") })
     }
 }

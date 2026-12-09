@@ -123,9 +123,12 @@ public actor ContactDeviceReconciler {
         guard let record = try deps.repo.conversation(serverID: serverID), record.active else { return }
         let group = GroupID(raw: record.groupID)
         let me = "\(deps.me.accountID)/\(deps.me.deviceID)"
-        guard try await deps.mls.members(of: group).contains(me) else { return }   // not in the group: cannot commit
+        let members = try await deps.mls.members(of: group)
+        guard members.contains(me) else { return }   // not in the group: cannot commit
         var info = try await deps.server.conversation(id: serverID)
-        guard !Self.work(info, me: deps.me.deviceID).missing.isEmpty || !Self.work(info, me: deps.me.deviceID).stale.isEmpty else {
+        // A leaf whose identity is not `<account>/<device>` is removable like a stale device (it is in no device list).
+        let hasInvalid = members.contains { !MLSIdentity.isValid($0) }
+        guard !Self.work(info, me: deps.me.deviceID).missing.isEmpty || !Self.work(info, me: deps.me.deviceID).stale.isEmpty || hasInvalid else {
             return
         }
         if randomWait {
@@ -141,7 +144,7 @@ public actor ContactDeviceReconciler {
         if !missing.isEmpty {
             do { try await add(missing, info: info, record: record, announce: announce) } catch { failure = error }
         }
-        if !stale.isEmpty {
+        if !stale.isEmpty || hasInvalid {
             do { try await remove(stale, record: record) } catch { failure = failure ?? error }
         }
         if isGroup { await conversations.releaseGroup() }
@@ -205,9 +208,11 @@ public actor ContactDeviceReconciler {
         let deps = self.deps
         let group = GroupID(raw: record.groupID)
         let serverID = record.serverID
-        @Sendable func present() async throws -> [(identity: String, device: String)] {
+        @Sendable func present() async throws -> [(identity: String, device: String?)] {
             try await Membership.members(of: group, conversationID: serverID, mls: deps.mls, db: deps.repo).compactMap { identity in
-                guard let parsed = MLSIdentity.parse(identity), parsed.account != deps.me.accountID, stale.contains(parsed.device) else { return nil }
+                // An identity that does not parse is removed too (no device ID to report); a parsed one only when stale.
+                guard let parsed = MLSIdentity.parse(identity) else { return (identity, nil) }
+                guard parsed.account != deps.me.accountID, stale.contains(parsed.device) else { return nil }
                 return (identity, parsed.device)
             }
         }
@@ -217,7 +222,7 @@ public actor ContactDeviceReconciler {
             _ = try await conversations.postCommitWithRetry(serverID: serverID, group: group) {
                 let still = try await present()
                 if still.isEmpty { throw AlreadyDone() }
-                return (try await deps.mls.remove(members: still.map(\.identity), from: group), [], still.map(\.device))
+                return (try await deps.mls.remove(members: still.map(\.identity), from: group), [], still.compactMap(\.device))
             }
         } catch is AlreadyDone {
             return

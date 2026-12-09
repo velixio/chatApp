@@ -53,9 +53,12 @@ public struct IncomingHandler: Sendable {
     /// past it, there is nothing left to merge and the item is skipped. Otherwise (a crash between the
     /// server's 200 and `commitAccepted`) it goes to `mls.process`, which merges the pending commit.
     public func isEchoedOwnCommit(_ raw: RawInboxRecord, db: Repository) throws -> Bool {
+        // The group and epoch come from the commit's own MLS framing, never from the server's fields: a server that labels
+        // someone else's commit as my echo must not make this device skip it. Unreadable framing is not an echo.
         guard raw.kind == "commit", raw.senderAccount == me.accountID, raw.senderDevice == me.deviceID,
-              let conversation = try db.conversation(serverID: raw.conversationID) else { return false }
-        return conversation.epoch >= raw.epoch + 1
+              let framing = NotificationProcessor.framing(in: raw.payload),
+              let conversation = try db.conversation(groupID: framing.group) else { return false }
+        return conversation.epoch >= Int64(clamping: framing.epoch) + 1
     }
 
     // MARK: Apply
@@ -145,11 +148,10 @@ public struct IncomingHandler: Sendable {
         _ keys: [MemberKey]?, conversation: ConversationRecord?, raw: RawInboxRecord, db: Repository
     ) throws -> AppliedResult? {
         guard let keys, let conversation else { return nil }
-        // A member list holding an identity that is not `"<account>/<device>"` is never stored or read as accounts:
-        // the item is kept parked and the conversation is flagged (`Membership.apply` does the flagging).
-        if keys.contains(where: { !MLSIdentity.isValid($0.identity) }) {
-            try park(raw, reason: "invalid_member_identity", db: db)
-        }
+        // Members whose identity is not `"<account>/<device>"` are skipped by `Membership.apply` (no account, no line, no rights;
+        // they still change the safety number and are removed by the clean-up). Logged by count only.
+        let invalid = keys.filter { !MLSIdentity.isValid($0.identity) }.count
+        if invalid > 0 { log("invalid_member_identity count=\(invalid) conversation=\(conversation.serverID) cursor=\(raw.cursor)") }
         let change = try membership.apply(keys: keys, conversation: conversation, db: db)
         // Written in the caller's transaction, with the new members and the deleted raw item: the notice
         // survives a kill before it is shown. `InboxProcessor` clears the marker after posting it.
@@ -216,6 +218,18 @@ public struct IncomingHandler: Sendable {
         }
         // A one-to-one chat takes messages only from its peer (the chat ID is the peer's account) or from my own account.
         if !ChatID.isGroup(chatID), account != chatID, account != me.accountID { return .ignored }
+        // A leaf of my own account counts as one of my devices only when its device ID is on the device list this app has
+        // read from the server (`OwnDevices`). Any other (a peer can add `<me>/<anything>`) may still send content, which is
+        // too late to refuse (MLS has consumed the message), but can do nothing that acts on my data: no edit, delete,
+        // profile, receipt, reaction, vote, timer, group info, mode or call.
+        if account == me.accountID, device != me.deviceID, !OwnDevices.isListed(device, repo: db) {
+            switch envelope.body {
+            case .text, .photo, .voice, .file, .poll, .unsupported: break
+            default:
+                log("own_device_unverified conversation=\(conversation.serverID) cursor=\(raw.cursor)")
+                return .ignored
+            }
+        }
         // From the send time, but a sender's `at` in the future never extends the life.
         let expiresAt = Expiry.expiresAt(atMs: min(envelope.at, Self.ms(now())), ttlSeconds: envelope.ttl)
             .map { Date(timeIntervalSince1970: Double($0) / 1000) }

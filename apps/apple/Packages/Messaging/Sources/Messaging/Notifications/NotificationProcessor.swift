@@ -192,6 +192,39 @@ public struct NotificationProcessor: Sendable {
         return out
     }
 
+    /// The group ID and the epoch an MLS PrivateMessage (an application message or a commit) was sent in, read from its
+    /// framing without decrypting: the group ID as in `groupID(in:)`, then the epoch as 8 big-endian bytes. Also the fake
+    /// engine's JSON (`group` hex; a commit's `epoch` is the one it leads to, so one less). `nil` when it cannot be read.
+    static func framing(in payload: Data) -> (group: Data, epoch: UInt64)? {
+        let b = [UInt8](payload.prefix(4096))
+        if b.count >= 5, b[0] == 0, b[1] == 1, b[2] == 0, b[3] == 2 {
+            let first = b[4], kind = first >> 6
+            guard kind < 3 else { return nil }
+            let width = 1 << Int(kind)
+            guard b.count >= 4 + width else { return nil }
+            var length = Int(first & 0x3f)
+            for i in 1..<width { length = length << 8 | Int(b[4 + i]) }
+            let start = 4 + width
+            guard length > 0, start + length + 8 <= b.count else { return nil }
+            let epoch = b[(start + length)..<(start + length + 8)].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+            return (Data(b[start..<start + length]), epoch)
+        }
+        guard let object = try? JSONSerialization.jsonObject(with: payload) as? [String: Any],
+              let kind = object["fake"] as? String, kind == "app" || kind == "commit",
+              let hex = object["group"] as? String, hex.count % 2 == 0, !hex.isEmpty,
+              let wireEpoch = (object["epoch"] as? NSNumber)?.uint64Value else { return nil }
+        let epoch = kind == "commit" ? (wireEpoch >= 1 ? wireEpoch - 1 : nil) : wireEpoch
+        var out = Data(), index = hex.startIndex
+        while index < hex.endIndex {
+            let next = hex.index(index, offsetBy: 2)
+            guard let byte = UInt8(hex[index..<next], radix: 16) else { return nil }
+            out.append(byte)
+            index = next
+        }
+        guard let epoch else { return nil }
+        return (out, epoch)
+    }
+
     static func sniffsAsWelcome(_ payload: Data) -> Bool {
         let b = [UInt8](payload.prefix(4))
         if b == [0, 1, 0, 3] { return true }

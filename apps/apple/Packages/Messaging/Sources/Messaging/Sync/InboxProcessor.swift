@@ -413,6 +413,28 @@ public actor InboxProcessor {
                 }
             }
 
+            // A message that the server says came from one of my own devices, which is not on the device list I have: read the list
+            // once now (before the lock; the item is not processed yet, so it can still wait). A failed read leaves the item for
+            // the next drain, at most `maxOwnDeviceTries` times; after that it is processed and its sender stays unverified
+            // (content only, no action on my data: `IncomingHandler`).
+            if raw.kind == "message", raw.senderAccount == deps.me.accountID, raw.senderDevice != deps.me.deviceID,
+               !raw.senderDevice.isEmpty, !OwnDevices.isListed(raw.senderDevice, repo: repo),
+               !OwnDevices.refreshedRecently(repo: repo, now: deps.now()) {
+                let key = Self.ownDeviceTryPrefix + String(raw.cursor)
+                do {
+                    let ids = Set(try await deps.server.devices().map(\.id))
+                    if ids.contains(deps.me.deviceID) { try OwnDevices.store(Array(ids), repo: repo, now: deps.now()) }
+                    try? repo.set(key, Data())
+                } catch {
+                    let tries = (try? repo.get(key)).flatMap { String(data: $0, encoding: .utf8) }.flatMap(Int.init) ?? 0
+                    if tries + 1 < Self.maxOwnDeviceTries {
+                        try repo.set(key, Data(String(tries + 1).utf8))
+                        return (.stop, nil)
+                    }
+                    try? repo.set(key, Data())
+                }
+            }
+
             await beforeLock?(raw)
             let applied = try await deps.lock.withAsyncLock(timeout: Self.lockTimeout) { () async throws -> AppliedResult? in
                 // Another process (the notification extension) may have handled this payload since the check
@@ -533,6 +555,9 @@ public actor InboxProcessor {
         }
     }
 
+    static let ownDeviceTryPrefix = "ownDevice.refreshTries."
+    static let maxOwnDeviceTries = 3
+
     static let knownKinds: Set<String> = ["message", "commit", "welcome", "members", "delivered"]
 
     private struct DeliveredPayload: Decodable { let clientMsgID: String? }
@@ -565,19 +590,21 @@ public actor InboxProcessor {
     /// no longer in the group) gives an empty list; a temporary failure leaves the item for the next drain. Nothing is
     /// stored here: the member list is changed only by the group sync.
     private func lookAtGroupList(for raw: RawInboxRecord) async -> GroupLook {
-        guard let conversation = (try? deps.repo.conversation(serverID: raw.conversationID)) ?? nil,
+        // The conversation of the group in the message's own framing; the server's label only when the framing cannot be read.
+        let byGroup = NotificationProcessor.framing(in: raw.payload).flatMap { try? deps.repo.conversation(groupID: $0.group) } ?? nil
+        guard let conversation = byGroup ?? ((try? deps.repo.conversation(serverID: raw.conversationID)) ?? nil),
               ChatID.isGroup(conversation.chatID) else { return .notNeeded }
         let stored = (try? deps.repo.groupMembers(chatID: conversation.chatID)) ?? []
         if stored.contains(where: { $0.accountID == raw.senderAccount }) { return .notNeeded }
-        if let cached = groupLists[raw.conversationID] { return .fetched(cached) }
+        if let cached = groupLists[conversation.serverID] { return .fetched(cached) }
         do {
-            let info = try await deps.server.conversation(id: raw.conversationID)
+            let info = try await deps.server.conversation(id: conversation.serverID)
             let accounts = info.members.count <= GroupLimits.maxMembers ? Set(info.members.map(\.account)) : []
-            groupLists[raw.conversationID] = accounts
+            groupLists[conversation.serverID] = accounts
             return .fetched(accounts)
         } catch {
             guard (400..<500).contains(error.status), error.status != 408, error.status != 429 else { return .retryLater }
-            groupLists[raw.conversationID] = []
+            groupLists[conversation.serverID] = []
             return .fetched([])
         }
     }
