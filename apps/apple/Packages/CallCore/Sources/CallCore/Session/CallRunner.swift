@@ -22,6 +22,8 @@ public final class CallRunner {
     private let tickInterval: Duration
     private let statsEveryTicks: Int
     private let hangupRetry: HangupRetry
+    private let signalRetry: HangupRetry
+    private let shutdownLimit: Duration
 
     private var media: MediaSession?
     /// Early video, caller: one preview connection per ringing callee device, with the task that feeds its events in.
@@ -56,7 +58,8 @@ public final class CallRunner {
     public init(context: CallContext, callID: String, contactID: String,
                 signaling: CallSignaling, sealer: CallSignalSealer, clock: Clock,
                 makeMedia: @escaping @MainActor () -> MediaSession,
-                tickInterval: Duration = .milliseconds(500), statsEveryTicks: Int = 4, hangupRetry: HangupRetry = .standard,
+                tickInterval: Duration = .milliseconds(500), statsEveryTicks: Int = 4, hangupRetry: HangupRetry = .standard, signalRetry: HangupRetry = .signal,
+                shutdownLimit: Duration = .seconds(2),
                 publish: @escaping @MainActor (CallState?) -> Void,
                 record: @escaping @MainActor (CallSummary, String, Bool, Date) -> Void,
                 onStats: @escaping @MainActor (MediaStats) -> Void = { _ in },
@@ -67,7 +70,7 @@ public final class CallRunner {
         self.signaling = signaling; self.sealer = sealer; self.clock = clock
         self.makeMedia = makeMedia; self.publish = publish; self.record = record
         self.onStats = onStats; self.log = log
-        self.hangupRetry = hangupRetry
+        self.hangupRetry = hangupRetry; self.signalRetry = signalRetry; self.shutdownLimit = shutdownLimit
         self.tickInterval = tickInterval; self.statsEveryTicks = max(1, statsEveryTicks)
     }
 
@@ -284,7 +287,19 @@ public final class CallRunner {
     /// and returns once every effect has run. Call it before the connection is stopped.
     public func shutdown() async {
         if !isFinished { handle(.hangup) }
-        await settled()
+        // A hang-up that cannot get out (no network) must not hold up sign-out.
+        let gate = Gate()
+        let limit = shutdownLimit
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            Task { await self.settled(); gate.open(cont) }
+            Task { try? await Task.sleep(for: limit); gate.open(cont) }
+        }
+    }
+
+    /// Resumes a continuation once, from whichever of two tasks gets there first.
+    @MainActor private final class Gate {
+        private var done = false
+        func open(_ cont: CheckedContinuation<Void, Never>) { if !done { done = true; cont.resume() } }
     }
 
     private func sameCall(_ id: String) -> Bool { id == callID }
@@ -351,7 +366,7 @@ public final class CallRunner {
             let elapsed = clock.now - started
             do {
                 let signaling = self.signaling, id = callID
-                try await Self.withLimit(hangupRetry.remaining(elapsed: elapsed)) { try await signaling.hangup(callID: id) }
+                try await Self.withLimit(hangupRetry.limit(elapsed: elapsed)) { try await signaling.hangup(callID: id) }
                 AppEvent.log(.calls, "hangup", .ok, .ms(Self.ms(clock.now - started)), .attempt(attempt))
                 return
             } catch is CancellationError {
@@ -360,6 +375,8 @@ public final class CallRunner {
                 let now = clock.now - started
                 let wait = (error is TimedOut || HangupRetry.shouldRetry(error)) ? hangupRetry.wait(elapsed: now) : nil
                 if let wait {
+                    // No reply at all: the socket may be dead without knowing it. Connect afresh before the next try.
+                    if error is TimedOut { await signaling.reconnect() }
                     AppEvent.log(.calls, "hangup", .retry, .attempt(attempt), .err(error))
                     try? await Task.sleep(for: wait)
                     if Task.isCancelled { return }
@@ -397,6 +414,21 @@ public final class CallRunner {
         }
     }
 
+    /// A signal sent while the socket is reconnecting fails at once; during a live call it is tried again every 100 ms for
+    /// up to 5 s (`signalRetry`) instead of being lost (the ICE restart offer after a network change must not be).
+    private func sendSignalWaiting(_ sealed: Data) async throws {
+        let clock = ContinuousClock()
+        let started = clock.now
+        while true {
+            do { return try await signaling.signal(callID: callID, payload: sealed) }
+            catch {
+                guard HangupRetry.shouldRetry(error), !isFinished,
+                      let wait = signalRetry.wait(elapsed: clock.now - started) else { throw error }
+                try await Task.sleep(for: wait)
+            }
+        }
+    }
+
     private func isCritical(_ e: CallEffect) -> Bool {
         switch e {
         case .configureMedia, .makeOffer, .acceptOffer, .acceptAnswer, .sendInvite, .sendAnswer, .previewPromote: true
@@ -430,7 +462,10 @@ public final class CallRunner {
             await inviteTask?.value
             try await signaling.answer(callID: callID, payload: try await sealer.seal(p, to: contactID))
             phase("answer.sent")
-        case .sendSignal(let p): await inviteTask?.value; try await signaling.signal(callID: callID, payload: try await sealer.seal(p, to: contactID))
+        case .sendSignal(let p):
+            await inviteTask?.value
+            let sealed = try await sealer.seal(p, to: contactID)
+            try await sendSignalWaiting(sealed)
         case .sendDecline: await inviteTask?.value; try await signaling.decline(callID: callID)
         case .sendHangup: break   // sent by `startHangup`, outside the queue
         case .makeOffer(let receive, let restart):

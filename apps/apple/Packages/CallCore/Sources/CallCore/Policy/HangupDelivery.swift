@@ -31,10 +31,15 @@ public enum HangupOrdering {
 public struct HangupRetry: Sendable, Equatable {
     public var budget: Duration
     public var interval: Duration
-    public init(budget: Duration = .seconds(10), interval: Duration = .milliseconds(500)) {
-        self.budget = budget; self.interval = interval
+    /// The longest one attempt may wait for the server's reply: a silently dead socket gives no error, so the first
+    /// attempt must not use the whole budget.
+    public var attemptLimit: Duration
+    public init(budget: Duration = .seconds(10), interval: Duration = .milliseconds(500), attemptLimit: Duration = .seconds(3)) {
+        self.budget = budget; self.interval = interval; self.attemptLimit = attemptLimit
     }
     public static let standard = HangupRetry()
+    /// A call signal sent while the socket is reconnecting waits this long for it, trying again every 100 ms.
+    public static let signal = HangupRetry(budget: .seconds(5), interval: .milliseconds(100), attemptLimit: .seconds(5))
 
     /// True for a failure that means the server never got the hang-up (socket down, no reply in time). A `CallError`
     /// is an answer from our own layer or the server's: sending again would not change it.
@@ -47,6 +52,9 @@ public struct HangupRetry: Sendable, Equatable {
 
     /// What is left of the budget for the next attempt itself.
     public func remaining(elapsed: Duration) -> Duration { max(.zero, budget - elapsed) }
+
+    /// How long the next attempt may take: what is left of the budget, at most `attemptLimit`.
+    public func limit(elapsed: Duration) -> Duration { min(remaining(elapsed: elapsed), attemptLimit) }
 }
 
 /// The words of the once-per-call `calls.end` line.

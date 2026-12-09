@@ -21,8 +21,11 @@ public protocol CallSignaling: Sendable {
     /// The last servers fetched, even when their credentials are about to expire or have; nil when none were fetched.
     /// A call whose fetch failed tries these before going on without any.
     func cachedIceServers() async -> [IceServer]?
+    /// Forces the socket to connect afresh. Called after a send got no reply (a silently dead socket); a no-op by default.
+    func reconnect() async
 }
 
 public extension CallSignaling {
     func cachedIceServers() async -> [IceServer]? { nil }
+    func reconnect() async {}
 }

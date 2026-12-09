@@ -21,11 +21,12 @@ private final class Rig {
     var history: [(CallSummary, String, Bool)] = []
     var runner: CallRunner!
 
-    init(callID: String = "c1", tick: Duration = .milliseconds(5), hangupRetry: HangupRetry = .standard) {
+    init(callID: String = "c1", tick: Duration = .milliseconds(5), hangupRetry: HangupRetry = .standard,
+         signalRetry: HangupRetry = .signal, shutdownLimit: Duration = .seconds(2)) {
         media.offerSDP = sdp("sha-256 11:22")
         media.answerSDP = sdp("sha-256 33:44")
         runner = CallRunner(context: ctx(), callID: callID, contactID: "bob", signaling: signaling, sealer: sealer,
-                            clock: clock, makeMedia: { [media] in media }, tickInterval: tick, statsEveryTicks: 2, hangupRetry: hangupRetry,
+                            clock: clock, makeMedia: { [media] in media }, tickInterval: tick, statsEveryTicks: 2, hangupRetry: hangupRetry, signalRetry: signalRetry, shutdownLimit: shutdownLimit,
                             publish: { [unowned self] in published.append($0) },
                             record: { [unowned self] s, c, o, _ in history.append((s, c, o)) })
     }
@@ -458,5 +459,48 @@ private final class FlakyIceSignaling: CallSignaling, @unchecked Sendable {
         await r.runner.settled()
         // at most the signal that was already in flight went out; the queued candidates were dropped
         #expect(r.frames().filter { $0 == "call.signal" }.count <= before + 1)
+    }
+
+    @Test func aSilentlyDeadSocketIsReconnectedAndTheHangupArrivesOnce() async {
+        let r = Rig(hangupRetry: HangupRetry(budget: .milliseconds(600), interval: .milliseconds(5), attemptLimit: .milliseconds(40)))
+        await activeCall(r)
+        r.signaling.socketDead = true
+        r.runner.handle(.hangup)
+        await r.runner.settled()
+        #expect(r.signaling.reconnects == 1)
+        #expect(r.frames().filter { $0 == "call.hangup" }.count == 1)
+    }
+
+    @Test func aSignalWaitsForTheSocketInsteadOfFailingAtOnce() async {
+        let r = Rig(signalRetry: HangupRetry(budget: .seconds(2), interval: .milliseconds(5), attemptLimit: .seconds(2)))
+        await activeCall(r)
+        let before = r.frames().filter { $0 == "call.signal" }.count
+        r.signaling.failSignals(3)
+        r.media.emit(.localCandidate(IceCandidate(sdp: "candidate:1 1 udp 1 10.0.0.1 5000 typ host", sdpMid: "0", sdpMLineIndex: 0)))
+        try? await Task.sleep(for: .milliseconds(100))
+        await r.runner.settled()
+        #expect(r.frames().filter { $0 == "call.signal" }.count == before + 1)
+    }
+
+    @Test func aSignalGivesUpAfterItsBudget() async {
+        let r = Rig(signalRetry: HangupRetry(budget: .milliseconds(30), interval: .milliseconds(5), attemptLimit: .milliseconds(30)))
+        await activeCall(r)
+        let before = r.frames().filter { $0 == "call.signal" }.count
+        r.signaling.failSignals(1_000)
+        r.media.emit(.localCandidate(IceCandidate(sdp: "candidate:1 1 udp 1 10.0.0.1 5000 typ host", sdpMid: "0", sdpMLineIndex: 0)))
+        try? await Task.sleep(for: .milliseconds(150))
+        await r.runner.settled()
+        #expect(r.frames().filter { $0 == "call.signal" }.count == before)
+    }
+
+    @Test func shutdownDoesNotWaitLongForAHangupThatCannotGetOut() async {
+        let r = Rig(hangupRetry: HangupRetry(budget: .seconds(10), interval: .milliseconds(5), attemptLimit: .seconds(10)),
+                    shutdownLimit: .milliseconds(80))
+        await activeCall(r)
+        r.signaling.socketDead = true
+        let t = ContinuousClock.now
+        await r.runner.shutdown()
+        #expect(ContinuousClock.now - t < .seconds(1))
+        r.signaling.socketDead = false
     }
 }

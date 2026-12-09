@@ -35,6 +35,14 @@ import AppCore
         #expect(p.remaining(elapsed: .seconds(12)) == .zero)
     }
 
+    @Test func eachAttemptIsCappedAtThreeSeconds() {
+        let p = HangupRetry.standard
+        #expect(p.limit(elapsed: .zero) == .seconds(3))
+        #expect(p.limit(elapsed: .seconds(8)) == .seconds(2))
+        #expect(p.limit(elapsed: .seconds(12)) == .zero)
+        #expect(HangupRetry.signal.budget == .seconds(5))
+    }
+
     @Test func onlyTransportFailuresAreRetried() {
         struct Net: Error {}
         #expect(HangupRetry.shouldRetry(Net()))

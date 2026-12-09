@@ -24,6 +24,18 @@ public final class FakeCallSignaling: CallSignaling, @unchecked Sendable {
     private var _hangupAttempts = 0
     private var _hangupError: Error?
     private var _holdSignals = false
+    private var _dead = false
+    private var _reconnects = 0
+    private var _signalFailures = 0
+    /// While true, hang-ups and signals get no reply at all (a silently dead socket) until `reconnect()`.
+    public var socketDead: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return _dead }
+        set { lock.lock(); _dead = newValue; lock.unlock() }
+    }
+    public var reconnects: Int { lock.lock(); defer { lock.unlock() }; return _reconnects }
+    /// The next `n` signals fail at once (socket reconnecting).
+    public func failSignals(_ n: Int) { lock.lock(); _signalFailures = n; lock.unlock() }
+    public func reconnect() async { lock.withLock { _reconnects += 1; _dead = false } }
     /// The next `n` hang-ups fail with `error` (default: a transport failure) before one succeeds.
     public func failHangups(_ n: Int, with error: Error? = nil) { lock.lock(); _hangupFailures = n; _hangupError = error; lock.unlock() }
     public var hangupAttempts: Int { lock.lock(); defer { lock.unlock() }; return _hangupAttempts }
@@ -41,11 +53,17 @@ public final class FakeCallSignaling: CallSignaling, @unchecked Sendable {
     public func invite(callID: String, to accountID: String, video: Bool, payload: Data) async throws { record("call.invite", callID, payload) }
     public func answer(callID: String, payload: Data) async throws { record("call.answer", callID, payload) }
     public func signal(callID: String, payload: Data) async throws {
-        while holdSignals { try? await Task.sleep(for: .milliseconds(2)) }
+        while holdSignals || socketDead { try await Task.sleep(for: .milliseconds(2)) }
+        let fail = lock.withLock { () -> Bool in
+            guard _signalFailures > 0 else { return false }
+            _signalFailures -= 1; return true
+        }
+        if fail { throw Unreachable() }
         record("call.signal", callID, payload)
     }
     public func decline(callID: String) async throws { record("call.decline", callID, nil) }
     public func hangup(callID: String) async throws {
+        while socketDead { try await Task.sleep(for: .milliseconds(2)) }
         let failure: Error?? = lock.withLock {
             _hangupAttempts += 1
             guard _hangupFailures > 0 else { return .none }
