@@ -108,6 +108,10 @@ func serve(ctx context.Context, a *app.App, cfg config.Config, pool *pgxpool.Poo
 		log.Warn("LAB MODE: sessions can be created without sign-in; never enable on a real server")
 	}
 
+	if w := config.TURNSecretWarning(cfg.TURNSecret); w != "" {
+		log.Warn(w)
+	}
+
 	if w := serverinfo.SecurityTxtWarning(cfg.DocsDir, time.Now()); w != "" {
 		log.Warn(w, "dir", cfg.DocsDir)
 	}
