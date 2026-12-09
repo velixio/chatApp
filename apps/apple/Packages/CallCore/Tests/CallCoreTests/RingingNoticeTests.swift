@@ -132,3 +132,31 @@ private struct Conn: CallConnection {
         #expect(sig.sent.isEmpty)
     }
 }
+
+@Suite struct RingingReportRuleTests {
+    private let bob = Contact(id: "bob", displayName: "Bob", username: "bob")
+    @Test func acceptedContactReports() {
+        #expect(RingingReportRule.shouldReport(callerID: "bob", blockedIDs: [], savedContact: bob))
+    }
+    @Test func blockedCallerDoesNotReport() {
+        #expect(!RingingReportRule.shouldReport(callerID: "bob", blockedIDs: ["bob"], savedContact: bob))
+    }
+    @Test func strangerOrUnreadyStoreDoesNotReport() {
+        #expect(!RingingReportRule.shouldReport(callerID: "bob", blockedIDs: [], savedContact: nil))
+    }
+    @Test func aDifferentAccountDoesNotReport() {
+        #expect(!RingingReportRule.shouldReport(callerID: "eve", blockedIDs: [], savedContact: bob))
+    }
+}
+
+@Suite struct RingingReporterCancelTests {
+    @Test func cancellingStopsTheWaitAndSendsNothing() async {
+        let sig = FakeCallSignaling()
+        let r = RingingReporter(signaling: sig, connection: Conn(connectedAfter: .max), window: .seconds(30), poll: .milliseconds(5))
+        let t = Task { await r.ringing(callID: "c1") { true } }
+        try? await Task.sleep(for: .milliseconds(20))
+        t.cancel()
+        await t.value   // returns promptly instead of waiting the 30 s window
+        #expect(sig.sent.isEmpty)
+    }
+}

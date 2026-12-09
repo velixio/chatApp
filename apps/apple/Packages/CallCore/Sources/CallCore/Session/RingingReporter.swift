@@ -33,9 +33,21 @@ public final class RingingReporter: @unchecked Sendable {
             guard waited < window, (try? await Task.sleep(for: poll)) != nil else { return }
             waited += poll
         }
-        guard await stillRinging() else { return }
+        guard !Task.isCancelled, await stillRinging() else { return }
         do { try await signaling.ringing(callID: callID) } catch {
             AppEvent.log(.calls, "ringing", .fail, .err(error))
         }
+    }
+}
+
+/// Whether a ringing report may go out for a caller. Shared by the socket and push paths, so both apply the rule
+/// `ChatStore.incomingCall` applies to the socket ring (not blocked, a saved contact), without its side effects
+/// (it records missed calls and creates message requests). It never decides whether the call itself rings.
+public enum RingingReportRule {
+    /// - savedContact: the caller as the store knows them; nil when the store cannot tell yet (not ready) or the
+    ///   caller is a stranger. Both mean no report.
+    public static func shouldReport(callerID: String, blockedIDs: Set<String>, savedContact: Contact?) -> Bool {
+        guard let savedContact, savedContact.id == callerID else { return false }
+        return !blockedIDs.contains(callerID)
     }
 }
