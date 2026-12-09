@@ -119,14 +119,32 @@ class SystemRinger(context: Context) : Ringer {
         }
 }
 
-/** The ringing call on screen and on the speaker, until it is answered, declined or ends. */
-class RingingCall(private val context: Context, private val ringer: Ringer) {
+/**
+ * The ringing call on screen and on the speaker, until it is answered, declined or ends. It rings only when there is
+ * a visible way to answer: the notification, or the app already on screen (its own incoming-call screen shows). With
+ * neither, the call does not ring; it stays open until the caller gives up and then ends as a missed call through
+ * the engine's usual path. The app is not started from the background here: neither Telecom's self-managed path
+ * nor a push wake-up is a documented exemption from Android's background activity start limits.
+ */
+class RingingCall(
+    private val context: Context,
+    private val ringer: Ringer,
+    private val appVisible: () -> Boolean = { appOnScreen(context) },
+) {
+    companion object {
+        /** The app has a visible activity now. */
+        fun appOnScreen(context: Context): Boolean {
+            val info = android.app.ActivityManager.RunningAppProcessInfo()
+            android.app.ActivityManager.getMyMemoryState(info)
+            return info.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        }
+    }
+
     @Volatile private var current: String? = null
 
     fun show(call: CallInfo) {
         current = call.callId
-        CallNotifications.showIncoming(context, call)
-        ringer.start()
+        if (CallNotifications.showIncoming(context, call) || appVisible()) ringer.start()
     }
 
     /** Stops the ringing of [callId]; does nothing when another call is the one ringing (a late end of an older call). */

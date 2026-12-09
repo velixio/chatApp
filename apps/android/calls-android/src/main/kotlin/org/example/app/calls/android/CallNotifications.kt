@@ -49,12 +49,18 @@ object CallNotifications {
         return builder.build()
     }
 
-    /** Posts the ringing call. */
-    fun showIncoming(context: Context, call: CallInfo) {
+    /**
+     * Posts the ringing call. Returns whether it was posted: false when notifications are not allowed (Android 13+
+     * permission denied, or the app's notifications switched off) or the calls channel is switched off.
+     */
+    fun showIncoming(context: Context, call: CallInfo): Boolean {
         val manager = NotificationManagerCompat.from(context)
-        if (!manager.areNotificationsEnabled()) return
+        if (!manager.areNotificationsEnabled()) return false
+        val notification = incoming(context, call) // creates the channel first
+        if (manager.getNotificationChannel(NotificationChannels.CALLS)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         @Suppress("MissingPermission") // checked above
-        manager.notify(TAG_INCOMING, ID, incoming(context, call))
+        manager.notify(TAG_INCOMING, ID, notification)
+        return true
     }
 
     fun cancelIncoming(context: Context) = NotificationManagerCompat.from(context).cancel(TAG_INCOMING, ID)
