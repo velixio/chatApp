@@ -161,4 +161,32 @@ class StatsMapperTest {
         assertEquals(75_000, MediaLogic.bweMaxBitrate(64_000)) // above the highest mode
         assertEquals(171_000, MediaLogic.bweMaxBitrate(10_000, videoBitrate = 150_000))
     }
+
+    @Test
+    fun qualityFieldsComeFromTheSelectedPair() {
+        val s = MediaStatsAggregator().aggregate(listOf(
+            RawStat("T", "transport", numbers = mapOf("selectedCandidatePairChanges" to 2.0), strings = mapOf("selectedCandidatePairId" to "P")),
+            RawStat("P", "candidate-pair", strings = mapOf("localCandidateId" to "L", "remoteCandidateId" to "R")),
+            RawStat("L", "local-candidate", strings = mapOf("candidateType" to "relay", "relayProtocol" to "tls", "ip" to "203.0.113.9")),
+            RawStat("R", "remote-candidate", strings = mapOf("candidateType" to "srflx")),
+            RawStat("IV", "inbound-rtp", numbers = mapOf("freezeCount" to 3.0, "totalFreezesDuration" to 1.25), strings = mapOf("kind" to "video")),
+            RawStat("OV", "outbound-rtp", strings = mapOf("kind" to "video", "qualityLimitationReason" to "cpu")),
+        ))
+        assertEquals("relay", s.pathLocal)
+        assertEquals("srflx", s.pathRemote)
+        assertEquals("tls", s.relayProto)
+        assertEquals(2, s.selectedPairChanges)
+        assertEquals(3, s.videoFreezeCount)
+        assertEquals(1.25, s.videoFreezeSeconds, 0.0001)
+        assertEquals("cpu", s.videoLimit)
+    }
+
+    @Test
+    fun qualityFieldsAreEmptyWithoutVideoOrPair() {
+        val s = MediaStatsAggregator().aggregate(listOf(RawStat("A", "inbound-rtp", strings = mapOf("kind" to "audio"))))
+        assertNull(s.pathLocal)
+        assertNull(s.relayProto)
+        assertNull(s.videoLimit)
+        assertEquals(0, s.videoFreezeCount)
+    }
 }

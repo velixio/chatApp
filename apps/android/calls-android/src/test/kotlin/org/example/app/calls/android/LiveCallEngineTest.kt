@@ -175,6 +175,7 @@ class LiveCallEngineTest {
         val history = mutableListOf<Pair<CallSummary, Boolean>>()
         val strangerMissed = mutableListOf<Pair<String, String>>()
         val session = FakeMedia()
+        val records = java.util.concurrent.CopyOnWriteArrayList<org.example.app.calls.quality.CallQualityRecord>()
         @Volatile var nowMs = 0L
         val engine = LiveCallEngine(
             scope = scope,
@@ -193,6 +194,8 @@ class LiveCallEngineTest {
             clock = Clock { nowMs },
             newCallId = { "c1" },
             beforePlace = beforePlace,
+            wallClock = { 1_700_000_000_000L },
+            onQualityRecord = { records += it },
         )
     }
 
@@ -838,5 +841,85 @@ class LiveCallEngineTest {
         h.engine.shutdown()
         assertEquals("release", h.controller.router.log.last())
         assertEquals(1, h.controller.router.log.count { it == "release" })
+    }
+
+    @Test
+    fun aCallCancelledWhileRingingMakesOneCallerRecord() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.engine.start("bob", video = true)
+        runCurrent()
+        h.engine.hangUp()
+        runCurrent()
+        val r = h.records.single()
+        assertEquals(org.example.app.calls.quality.CallRole.Caller, r.role)
+        assertEquals(org.example.app.calls.quality.CallOutcome.Cancelled, r.outcome)
+        assertEquals(org.example.app.calls.quality.CallEndWhy.Hangup, r.endReason)
+        assertTrue(r.video)
+        assertNull(r.setupMs)
+        assertEquals(0, r.durationS)
+    }
+
+    @Test
+    fun aDeclinedRingMakesOneCalleeRecord() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.engine.ring(ring())
+        runCurrent()
+        h.engine.decline()
+        runCurrent()
+        val r = h.records.single()
+        assertEquals(org.example.app.calls.quality.CallRole.Callee, r.role)
+        assertEquals(org.example.app.calls.quality.CallOutcome.Declined, r.outcome)
+    }
+
+    @Test
+    fun aCallThatConnectsAndEndsMakesOneRecordWithSetupAndDuration() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.engine.ring(ring())
+        runCurrent()
+        h.nowMs = 1_000
+        h.engine.answer(video = false)
+        runCurrent()
+        h.nowMs = 3_000
+        h.session.events.emit(MediaEvent.IceStateChanged(IceState.Connected))
+        runCurrent()
+        h.nowMs = 13_000
+        h.engine.hangUp()
+        runCurrent()
+        val r = h.records.single()
+        assertEquals(org.example.app.calls.quality.CallOutcome.Connected, r.outcome)
+        assertEquals(2_000, r.setupMs)
+        assertEquals(10, r.durationS)
+    }
+
+    @Test
+    fun aMissedCallThatNeverRangStillMakesARecord() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.signaling.status = { CallStatus.Ended("missed") }
+        h.engine.ring(ring())
+        runCurrent()
+        val r = h.records.single()
+        assertEquals(org.example.app.calls.quality.CallOutcome.Missed, r.outcome)
+        assertEquals(org.example.app.calls.quality.CallRole.Callee, r.role)
+    }
+
+    @Test
+    fun aRingDuringACallIsABusyRecordOnce() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.engine.start("bob", video = false)
+        runCurrent()
+        h.engine.ring(RingOutcome.Ring("c2", "bob", "Bob", false))
+        runCurrent()
+        h.engine.ring(RingOutcome.Ring("c2", "bob", "Bob", false))
+        runCurrent()
+        assertEquals(listOf(org.example.app.calls.quality.CallOutcome.Busy), h.records.map { it.outcome })
+    }
+
+    @Test
+    fun aCallThatNeverStartedMakesNoRecord() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.signaling.iceError = org.example.app.contracts.ServerException(403, "calls_disabled", null, null)
+        h.engine.start("bob", video = false)
+        runCurrent()
+        assertTrue(h.records.isEmpty())
     }
 }

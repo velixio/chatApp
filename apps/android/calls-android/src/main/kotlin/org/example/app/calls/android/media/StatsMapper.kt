@@ -73,10 +73,25 @@ class MediaStatsAggregator {
             usingRelay = pair?.strings?.get("localCandidateId")?.let { byId[it] }?.strings?.get("candidateType") == "relay",
         )
 
+        val local = pair?.strings?.get("localCandidateId")?.let { byId[it] }
+        out = out.copy(
+            pathLocal = local?.strings?.get("candidateType"),
+            pathRemote = pair?.strings?.get("remoteCandidateId")?.let { byId[it] }?.strings?.get("candidateType"),
+            relayProto = if (local?.strings?.get("candidateType") == "relay") local.strings["relayProtocol"] else null,
+            selectedPairChanges = transport?.numbers?.get("selectedCandidatePairChanges")?.toInt(),
+        )
+
         var received = 0.0
         var lost = 0.0
         for (s in stats) {
             val kind = s.strings["kind"] ?: s.strings["mediaType"]
+            if (kind == "video") {
+                if (s.type == "inbound-rtp") out = out.copy(
+                    videoFreezeCount = out.videoFreezeCount + (s.numbers["freezeCount"] ?: 0.0).toInt(),
+                    videoFreezeSeconds = out.videoFreezeSeconds + (s.numbers["totalFreezesDuration"] ?: 0.0),
+                )
+                if (s.type == "outbound-rtp") out = out.copy(videoLimit = s.strings["qualityLimitationReason"] ?: out.videoLimit)
+            }
             if (kind != "audio") continue
             val codec = s.strings["codecId"]?.let { byId[it] }?.strings?.get("mimeType")
             when (s.type) {

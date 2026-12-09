@@ -148,11 +148,12 @@ class CallQualityTracker(
         /** A ring that never reached the machine (busy with another call, or already over when this device woke). */
         fun neverRang(
             role: CallRole, startedAtMs: Long, video: Boolean, outcome: CallOutcome, network: NetKind, dataMode: DataModeWord,
+            why: CallEndWhy = CallEndWhy.Other,
         ): CallQualityRecord {
             val r = CallQualityRecorder(role, startedAtMs, setupStartMs = null)
             r.setContext(network, dataMode)
             if (video) r.videoOn()
-            return r.finish(0L, outcome, CallEndWhy.Other)
+            return r.finish(0L, outcome, why)
         }
     }
 }
