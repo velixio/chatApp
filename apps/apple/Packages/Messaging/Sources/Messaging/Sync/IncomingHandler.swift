@@ -221,12 +221,15 @@ public struct IncomingHandler: Sendable {
             if Expiry.isExpired(expiresAt.map(Self.ms), nowMs: Self.ms(now())) { return .ignored }
             // The ID becomes part of a file path when it is downloaded: a message with an unusable one is kept as
             // a message this app cannot show, and no attachment row is made.
-            guard AttachmentID.isValid(att.id) else {
+            // The same goes for an ID that already belongs to another message: the sender chooses it, and the new message
+            // must not take over that row (or its file).
+            let messageID = envelope.id.isEmpty ? "unsupported-\(raw.cursor)" : envelope.id
+            if try !AttachmentID.isValid(att.id) || db.attachment(id: att.id).map({ $0.messageID != messageID }) == true {
                 return try store(content: ContentEnvelope(id: envelope.id, at: envelope.at, body: .unsupported(kind: "attachment")).encoded())
             }
             let result = try store(replyTo: reply, folded: folded)
             if case .stored(let record) = result {
-                try db.upsertAttachment(AttachmentRecord(
+                try db.insertAttachmentIfAbsent(AttachmentRecord(
                     id: att.id, messageID: record.id, kind: kind, key: att.key, digest: att.dg, size: att.sz,
                     cipherSize: att.csz, state: "remote", downloaded: 0, localPath: nil))
             }

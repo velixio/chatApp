@@ -588,6 +588,15 @@ public final class Repository: @unchecked Sendable {
                   .int(a.cipherSize), .text(a.state), .int(a.downloaded), opt(a.localPath)])
     }
 
+    /// For a received attachment: the sender chooses the ID, so an existing row (of any message) is never changed.
+    public func insertAttachmentIfAbsent(_ a: AttachmentRecord) throws {
+        try db.execute("""
+            INSERT INTO attachments(\(attCols)) VALUES (?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO NOTHING
+            """, [.text(a.id), .text(a.messageID), .text(a.kind), .blob(a.key), .blob(a.digest), .int(a.size),
+                  .int(a.cipherSize), .text(a.state), .int(a.downloaded), opt(a.localPath)])
+    }
+
     public func attachment(id: String) throws -> AttachmentRecord? {
         try db.query("SELECT \(attCols) FROM attachments WHERE id=?", [.text(id)], row: attRow).first
     }
