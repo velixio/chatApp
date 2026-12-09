@@ -35,9 +35,9 @@ class SettingsReachConsumersTest {
     fun settingsChangeReachesTheCallEngine() {
         val graph = AppGraph(context, sampleData = true, scope = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined))
         val engine = graph.callEngine as org.example.app.core.calls.SimulatedCallEngine
-        assertEquals(true, engine.settings.videoOffOnMobile)
-        graph.settingsStore.update { it.copy(call = it.call.copy(videoOffOnMobile = false, callDataMode = ModePreference.Auto)) }
         assertEquals(false, engine.settings.videoOffOnMobile)
+        graph.settingsStore.update { it.copy(call = it.call.copy(videoOffOnMobile = true, callDataMode = ModePreference.Auto)) }
+        assertEquals(true, engine.settings.videoOffOnMobile)
     }
 
     @Test

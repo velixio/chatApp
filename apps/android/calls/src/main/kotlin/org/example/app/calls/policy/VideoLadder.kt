@@ -21,8 +21,11 @@ object VideoLadder {
         DataMode.DataSaver, DataMode.UltraLow -> VideoTier.P180
     }
 
+    /** Data saver and Ultra-low keep the camera off until the person turns it on (the call screen says why). */
+    fun dataModeKeepsVideoOff(ownCeiling: DataMode): Boolean = ownCeiling <= DataMode.DataSaver
+
     fun startsOff(ceiling: DataMode, onMobile: Boolean, videoOffOnMobile: Boolean): Boolean =
-        ceiling <= DataMode.DataSaver || (onMobile && videoOffOnMobile)
+        dataModeKeepsVideoOff(ceiling) || (onMobile && videoOffOnMobile)
 
     /**
      * The video part of the bandwidth estimator ceiling: 0 when video is off, else enough for the highest tier the

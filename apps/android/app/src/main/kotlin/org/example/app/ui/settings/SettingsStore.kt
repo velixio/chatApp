@@ -32,7 +32,11 @@ class SettingsStore(
 ) {
     private val state = MutableStateFlow(prefs?.let { load(it, initial) } ?: initial)
 
-    init { lockSwitch?.set(state.value.appLock) }
+    init {
+        lockSwitch?.set(state.value.appLock)
+        // One-time reset of the call data defaults: write the migrated blob (with its marker) so it is not redone.
+        if (prefs != null && storedNeedsCallDefaultsReset(prefs)) save(prefs, state.value)
+    }
     val settings: StateFlow<UserSettings> = state.asStateFlow()
 
     private val appearanceState = MutableStateFlow(Appearance.fromName(prefs?.getString(APPEARANCE_KEY, null)))
@@ -97,6 +101,18 @@ class SettingsStore(
 
     companion object {
         private const val KEY = "settings"
+        private const val CALL_DEFAULTS_KEY = "callDefaults"
+
+        /** Version of the call data defaults. A stored blob with a lower (or no) marker gets them once; a later choice is kept. */
+        const val CALL_DEFAULTS_VERSION = 2
+
+        /** True when a stored blob predates [CALL_DEFAULTS_VERSION]: its mobile limit and video-off values were not chosen under the current defaults. */
+        internal fun needsCallDefaultsReset(o: JSONObject): Boolean =
+            ((if (o.has(CALL_DEFAULTS_KEY)) o.opt(CALL_DEFAULTS_KEY) else null) as? Int ?: 0) < CALL_DEFAULTS_VERSION
+
+        private fun storedNeedsCallDefaultsReset(prefs: SharedPreferences): Boolean = try {
+            prefs.getString(KEY, null)?.let { needsCallDefaultsReset(JSONObject(it)) } ?: false
+        } catch (_: Exception) { false }
         private const val APPEARANCE_KEY = "appearance"
         private const val CRASH_REPORTS_KEY = "crashReports"
         const val NOTIFICATION_PREVIEW_KEY = "notificationPreview"
@@ -126,6 +142,7 @@ class SettingsStore(
 
         private fun encode(s: UserSettings) = JSONObject()
             .put("callDataMode", when (val m = s.call.callDataMode) { ModePreference.Auto -> "Auto"; is ModePreference.Fixed -> m.mode.name })
+            .put(CALL_DEFAULTS_KEY, CALL_DEFAULTS_VERSION)
             .put("mobileDataLimit", s.call.mobileDataLimit.name)
             .put("videoOffOnMobile", s.call.videoOffOnMobile)
             .put("onWiFi", s.autoDownload.onWiFi.name)
@@ -150,8 +167,17 @@ class SettingsStore(
             val callMode = text("callDataMode")?.let { v ->
                 if (v == "Auto") ModePreference.Auto else DataMode.entries.firstOrNull { it.name == v }?.let { ModePreference.Fixed(it) }
             } ?: d.call.callDataMode
+            // The one-time reset moves only the two old defaults (Data saver, video off); anything else stored was a choice.
+            val reset = needsCallDefaultsReset(o)
+            val fresh = CallSettings()
+            val storedLimit = mode("mobileDataLimit", d.call.mobileDataLimit)
+            val storedVideoOff = bool("videoOffOnMobile", d.call.videoOffOnMobile)
             return d.copy(
-                call = CallSettings(callMode, mode("mobileDataLimit", d.call.mobileDataLimit), bool("videoOffOnMobile", d.call.videoOffOnMobile)),
+                call = CallSettings(
+                    callMode,
+                    if (reset && storedLimit == DataMode.DataSaver) fresh.mobileDataLimit else storedLimit,
+                    if (reset && storedVideoOff) fresh.videoOffOnMobile else storedVideoOff,
+                ),
                 autoDownload = AutoDownloadSettings(
                     scope("onWiFi", d.autoDownload.onWiFi), scope("onMobile", d.autoDownload.onMobile), bool("voiceAlways", d.autoDownload.voiceAlways),
                 ),

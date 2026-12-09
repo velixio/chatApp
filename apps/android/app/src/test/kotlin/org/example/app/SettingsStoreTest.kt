@@ -158,4 +158,56 @@ class SettingsStoreTest {
         store.update(store.generation) { it.copy(findByEmail = true) }
         assertEquals(true, store.settings.value.findByEmail)
     }
+
+    @Test
+    fun oldBlobWithDataSaverBecomesBalancedOnceAndLaterChoiceIsKept() {
+        prefs.edit().clear().commit()
+        prefs.edit().putString("settings", """{"mobileDataLimit":"DataSaver","videoOffOnMobile":true,"readReceipts":false}""").commit()
+        val first = SettingsStore(prefs)
+        assertEquals(DataMode.Balanced, first.settings.value.call.mobileDataLimit)
+        assertEquals(false, first.settings.value.call.videoOffOnMobile)
+        assertEquals(false, first.settings.value.readReceipts)
+        first.update { it.copy(call = it.call.copy(mobileDataLimit = DataMode.DataSaver, videoOffOnMobile = true)) }
+        val second = SettingsStore(prefs).settings.value
+        assertEquals(DataMode.DataSaver, second.call.mobileDataLimit)
+        assertEquals(true, second.call.videoOffOnMobile)
+    }
+
+    @Test
+    fun migratedBlobIsWrittenWithTheMarkerWithoutAnUpdate() {
+        prefs.edit().clear().commit()
+        prefs.edit().putString("settings", """{"mobileDataLimit":"DataSaver"}""").commit()
+        SettingsStore(prefs)
+        assertEquals(false, SettingsStore.needsCallDefaultsReset(org.json.JSONObject(prefs.getString("settings", "")!!)))
+    }
+
+    @Test
+    fun freshInstallGetsTheDefaultsAndMarkedBlob() {
+        prefs.edit().clear().commit()
+        val s = SettingsStore(prefs)
+        assertEquals(DataMode.Balanced, s.settings.value.call.mobileDataLimit)
+        s.update { it.copy(readReceipts = false) }
+        assertEquals(false, SettingsStore.needsCallDefaultsReset(org.json.JSONObject(prefs.getString("settings", "")!!)))
+        assertEquals(DataMode.Balanced, SettingsStore(prefs).settings.value.call.mobileDataLimit)
+    }
+
+    @Test
+    fun resetKeepsRealChoicesInAnOldBlob() {
+        prefs.edit().clear().commit()
+        prefs.edit().putString("settings", """{"mobileDataLimit":"High","videoOffOnMobile":false}""").commit()
+        assertEquals(DataMode.High, SettingsStore(prefs).settings.value.call.mobileDataLimit)
+        prefs.edit().putString("settings", """{"mobileDataLimit":"UltraLow"}""").commit()
+        assertEquals(DataMode.UltraLow, SettingsStore(prefs).settings.value.call.mobileDataLimit)
+    }
+
+    @Test
+    fun resetChangesVideoOffOnlyWhenItIsTheOldDefaultTrue() {
+        prefs.edit().clear().commit()
+        prefs.edit().putString("settings", """{"mobileDataLimit":"Balanced","videoOffOnMobile":true}""").commit()
+        assertEquals(false, SettingsStore(prefs).settings.value.call.videoOffOnMobile)
+        prefs.edit().putString("settings", """{"videoOffOnMobile":false,"mobileDataLimit":"DataSaver"}""").commit()
+        val s = SettingsStore(prefs).settings.value.call
+        assertEquals(false, s.videoOffOnMobile)
+        assertEquals(DataMode.Balanced, s.mobileDataLimit)
+    }
 }

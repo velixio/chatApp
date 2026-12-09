@@ -225,6 +225,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         state = CallState(
             contactId = contact.id, phase = CallPhase.Ringing, isVideoCall = video, isVideoOn = videoOn,
             effectiveMode = ceiling.core(), network = context.network, isSpeakerOn = video,
+            videoOffForData = video && VideoLadder.dataModeKeepsVideoOff(ceiling),
         )
         // Ring first: the invite goes out as soon as the call id exists. The engine sends it beside the media setup
         // (TURN fetch, peer connection, camera), not behind it; ICE candidates still wait for the peer connection.
@@ -270,7 +271,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         val video = ring.video ?: false
         ringPreview = ring.preview == true && video
         val ceiling = ownCeiling
-        videoStartsOff = startsOff(effectiveCeiling)
+        videoStartsOff = startsOff(ceiling)   // own limit only: the peer's ceiling clamps the tier, it does not decide the camera
         adaptor = QualityAdaptor(effectiveCeiling, videoWanted = false)
         lastSentMode = adaptor.currentMode
         lastSentTier = null
@@ -294,7 +295,12 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         adaptor = QualityAdaptor(effectiveCeiling, on)   // fresh start with the answer's video choice
         val tier = adaptor.currentTier
         lastSentTier = tier
-        update { it.copy(phase = CallPhase.Connecting, isVideoOn = tier != null, isSpeakerOn = on, isPreviewing = false) }
+        update {
+            it.copy(
+                phase = CallPhase.Connecting, isVideoOn = tier != null, isSpeakerOn = on, isPreviewing = false,
+                videoOffForData = video && it.isVideoCall && VideoLadder.dataModeKeepsVideoOff(ownCeiling),
+            )
+        }
         val fx = mutableListOf<CallEffect>()
         localOfferSDP?.let { fx += sendAnswer(it) }
         if (!isLive) return fx
@@ -856,7 +862,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         val ceiling = effectiveCeiling
         lastSentTier = tier
         lastSentCeiling = ceiling
-        update { it.copy(isVideoOn = tier != null) }
+        update { it.copy(isVideoOn = tier != null, videoOffForData = false) }   // the person decided: the hint is done
         val fx = mutableListOf<CallEffect>(CallEffect.SetVideo(tier, ceiling), CallEffect.Publish(state))
         if (outgoing && answeringDevice == null) {   // ringing: every preview follows the camera, except a device that stopped
             for ((d, p) in previews) if (p.answered && !p.stopped) fx += CallEffect.PreviewVideo(d, on)
@@ -906,7 +912,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
     private fun ceilingChanged(before: DataMode): List<CallEffect> {
         adaptor.setCeiling(effectiveCeiling)
         val mode = adaptor.currentMode
-        update { it.copy(effectiveMode = mode.core()) }
+        update { it.copy(effectiveMode = mode.core(), videoOffForData = it.videoOffForData && VideoLadder.dataModeKeepsVideoOff(ownCeiling)) }
         val fx = syncMedia().toMutableList()
         if (ownCeiling != before) fx += modeChangeSignal()
         fx += CallEffect.Publish(state)

@@ -34,6 +34,9 @@
     <!-- Call quality and banners (:core CallEngine) -->
     <string name="call_quality_good">Good</string>
     <string name="call_quality_weak">Weak</string>
+    <string name="call_hint_video_off_data">Video is off to save mobile data. Tap Video to turn it on.</string>
+    <string name="call_hint_video_off_data_any">Video is off to save data. Tap Video to turn it on.</string>
+    <string name="call_hint_video_paused">Video paused: the connection is too slow.</string>
     <string name="call_banner_video_lowered">Weak network. Video lowered.</string>
     <string name="call_banner_audio_only">Switched to audio only</string>
     <string name="call_banner_reconnecting">Reconnecting…</string>

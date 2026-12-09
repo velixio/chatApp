@@ -56,10 +56,19 @@ class CallEngineTest {
     }
 
     @Test fun mobileDataKeepsVideoOffWhenSettingSaysSo() {
-        val e = engine(NetworkType.Mobile)
+        val e = engine(NetworkType.Mobile, CallSettings(videoOffOnMobile = true))
         e.start("riya", video = true)
         assertEquals(false, e.state.value!!.isVideoOn)
         assertEquals(true, e.state.value!!.isVideoCall)
+    }
+
+    @Test fun demoModeShowsTheHintForOwnDataSaverAndClearsOnVideo() {
+        val e = engine(NetworkType.Wifi, CallSettings(callDataMode = ModePreference.Fixed(DataMode.DataSaver)))
+        e.start("riya", video = true)
+        assertEquals(false, e.state.value!!.isVideoOn)
+        assertEquals(VideoHint.OffForDataModeNotMobile, VideoHint.of(e.state.value!!))
+        e.setVideo(true)
+        assertNull(VideoHint.of(e.state.value!!))
     }
 
     @Test fun elapsedAndDataUsedGrowWhileActive() {

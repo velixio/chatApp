@@ -6,6 +6,7 @@ import org.example.app.contracts.CallSignalPayload.Kind
 import org.example.app.core.calls.CallEndReason
 import org.example.app.core.calls.CallPhase
 import org.example.app.core.calls.NetworkType
+import org.example.app.core.settings.CallSettings
 import org.example.app.core.settings.UserSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -158,7 +159,8 @@ class EarlyVideoTest {
         assertNull(ringPayload(calling(previewCtx(isContact = false)).fx).preview)
         assertNull(ringPayload(calling(video = false).fx).preview)
         // Video that starts off (mobile data) offers no preview either.
-        assertNull(ringPayload(calling(previewCtx(network = NetworkType.Mobile)).fx).preview)
+        val off = previewCtx(network = NetworkType.Mobile).let { it.copy(settings = it.settings.copy(call = CallSettings(videoOffOnMobile = true))) }
+        assertNull(ringPayload(calling(off).fx).preview)
     }
 
     private fun CallMachine.offerFrom(device: String, p: CallSignalPayload = previewOffer()) = handle(RemoteSignal(p, device))

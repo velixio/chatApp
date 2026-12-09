@@ -37,8 +37,8 @@ class DataStorageScreenTest {
         rule.onNodeWithText("Call data mode").assertIsDisplayed()
         rule.onNodeWithText("Auto").assertIsDisplayed()
         rule.onNodeWithText("Limit on mobile data").assertIsDisplayed()
-        rule.onNodeWithText("Data saver").assertIsDisplayed()
-        rule.onNodeWithText("Start video calls with video off on mobile").assertIsOn()
+        rule.onNodeWithText("Balanced").assertIsDisplayed()
+        rule.onNodeWithText("Start video calls with video off on mobile").assertIsOff()
         rule.onNodeWithText("On Wi-Fi").assertIsDisplayed()
         rule.onNodeWithText("All").assertIsDisplayed()
         rule.onNodeWithText("On mobile data").assertIsDisplayed()
@@ -51,10 +51,10 @@ class DataStorageScreenTest {
     fun theDefaultsMatchTheSettingsModel() {
         val s = settings.settings.value
         assertEquals(ModePreference.Auto, s.call.callDataMode)
-        assertEquals(DataMode.DataSaver, s.call.mobileDataLimit)
+        assertEquals(DataMode.Balanced, s.call.mobileDataLimit)
         assertEquals(DownloadScope.All, s.autoDownload.onWiFi)
         assertEquals(DownloadScope.None, s.autoDownload.onMobile)
-        assertTrue(s.autoDownload.voiceAlways && s.call.videoOffOnMobile)
+        assertTrue(s.autoDownload.voiceAlways && !s.call.videoOffOnMobile)
     }
 
     @Test
@@ -72,7 +72,7 @@ class DataStorageScreenTest {
         rule.onNodeWithText("Start video calls with video off on mobile").performClick()
         rule.onNodeWithText("Voice messages always").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Start video calls with video off on mobile").assertIsOff()
-        assertTrue(!settings.settings.value.call.videoOffOnMobile && !settings.settings.value.autoDownload.voiceAlways)
+        rule.onNodeWithText("Start video calls with video off on mobile").assertIsOn()
+        assertTrue(settings.settings.value.call.videoOffOnMobile && !settings.settings.value.autoDownload.voiceAlways)
     }
 }

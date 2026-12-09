@@ -34,7 +34,7 @@ class DataModeSheetTest {
 
     private fun launch(max: DataMode, network: NetworkType, inCall: ModePreference? = null) {
         val server = ServerPolicy(ModePreference.Auto, max, IPHiding.NonContacts, true, "home.example.org")
-        val options = DataModePolicy.sheetOptions(server, CallSettings(), network, inCall)
+        val options = DataModePolicy.sheetOptions(server, CallSettings(mobileDataLimit = DataMode.DataSaver), network, inCall)
         rule.setContent { AppTheme { DataModeSheetContent(options, onSelect = { picked += it }) } }
     }
 
