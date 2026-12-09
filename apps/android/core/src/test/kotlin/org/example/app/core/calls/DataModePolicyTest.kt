@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 class DataModePolicyTest {
     private val server = ServerPolicy(ModePreference.Auto, DataMode.High, IPHiding.NonContacts, true, "home.example.org")
-    private val s = CallSettings()
+    private val s = CallSettings(mobileDataLimit = DataMode.DataSaver)
 
     private fun ceiling(sv: ServerPolicy = server, st: CallSettings = s, n: NetworkType, inCall: ModePreference? = null) =
         DataModePolicy.ceiling(sv, st, n, inCall)

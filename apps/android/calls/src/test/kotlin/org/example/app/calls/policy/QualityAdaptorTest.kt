@@ -51,6 +51,8 @@ class QualityAdaptorTest {
         assertTrue(!VideoLadder.startsOff(DataMode.High, onMobile = true, videoOffOnMobile = false))
         assertTrue(VideoLadder.startsOff(DataMode.DataSaver, onMobile = false, videoOffOnMobile = false))
         assertTrue(VideoLadder.startsOff(DataMode.UltraLow, onMobile = false, videoOffOnMobile = false))
+        assertTrue(!VideoLadder.startsOff(DataMode.Balanced, onMobile = true, videoOffOnMobile = false))
+        assertTrue(VideoLadder.dataModeKeepsVideoOff(DataMode.DataSaver) && !VideoLadder.dataModeKeepsVideoOff(DataMode.Balanced))
     }
 
     @Test fun clampsTierToCeiling() {

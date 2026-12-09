@@ -63,6 +63,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -75,6 +77,7 @@ import org.example.app.core.calls.CallEndReason
 import org.example.app.core.calls.CallPhase
 import org.example.app.core.calls.CallQuality
 import org.example.app.core.calls.CallState
+import org.example.app.core.calls.VideoHint
 import org.example.app.calls.android.media.CallVideo
 import org.example.app.core.calls.SimulatedNetwork
 import org.example.app.ui.Avatar
@@ -234,6 +237,7 @@ fun CallScreen(
                         Column(Modifier.align(Alignment.TopCenter).padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(viewModel.contactName(current), style = MaterialTheme.typography.titleLarge, color = Color.White, textAlign = TextAlign.Center)
                             StatusLine(current.phase, statusText(current), MaterialTheme.typography.titleSmall, Color.White.copy(alpha = 0.8f))
+                            VideoHintLine(current, MaterialTheme.typography.bodyMedium, Color.White.copy(alpha = 0.8f))
                         }
                     } else {
                         AudioStage(current, viewModel.contactName(current), modeText(viewModel, current), compact = landscape)
@@ -289,6 +293,16 @@ private fun statusText(call: CallState): String = when (val phase = call.phase) 
     }
 }
 
+/** Why the camera is off, under the name; nothing when no hint applies. */
+@Composable
+private fun VideoHintLine(call: CallState, style: androidx.compose.ui.text.TextStyle, color: Color) {
+    val hint = VideoHint.of(call) ?: return
+    Text(
+        keyString(hint.textKey), Modifier.padding(horizontal = 24.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        style = style, color = color, textAlign = TextAlign.Center,
+    )
+}
+
 @Composable
 private fun AudioStage(call: CallState, name: String, modeText: String, compact: Boolean = false) {
     val colorKey = call.contactId
@@ -300,6 +314,7 @@ private fun AudioStage(call: CallState, name: String, modeText: String, compact:
         Box(Modifier.padding(bottom = 8.dp).ringingRings(call.phase == CallPhase.Ringing)) { Avatar(name, size = 144.dp, colorKey = colorKey) }
         Text(name, style = MaterialTheme.typography.headlineMedium, color = Color.White, textAlign = TextAlign.Center)
         StatusLine(call.phase, statusText(call), MaterialTheme.typography.titleMedium, Color.White.copy(alpha = 0.7f))
+        VideoHintLine(call, MaterialTheme.typography.bodyMedium, Color.White.copy(alpha = 0.7f))
         Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val quality = keyString(call.quality.titleKey)
             val a11y = stringResource(R.string.call_network_a11y, quality)

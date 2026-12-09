@@ -48,6 +48,8 @@ data class CallState(
     val inCallPreference: ModePreference? = null,
     /** Incoming video call: the caller's video is arriving before the answer (early video). */
     val isPreviewing: Boolean = false,
+    /** A video call whose camera did not start because this device's mode is Data saver or Ultra-low, and the person has not touched video since. */
+    val videoOffForData: Boolean = false,
 ) {
     val isEnded: Boolean get() = phase is CallPhase.Ended
 

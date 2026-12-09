@@ -2,6 +2,12 @@ package org.example.app.calls.session
 
 import org.example.app.calls.policy.IceState
 import org.example.app.calls.policy.IceTransportPolicy
+import org.example.app.calls.policy.MediaStats
+import org.example.app.calls.policy.VideoTier
+import org.example.app.core.calls.ModePreference
+import org.example.app.core.settings.CallSettings
+import org.example.app.core.settings.UserSettings
+import org.example.app.core.calls.DataMode as CoreMode
 import org.example.app.contracts.CallSignalPayload
 import org.example.app.contracts.CallSignalPayload.Kind
 import org.example.app.contracts.DataMode
@@ -93,8 +99,9 @@ class IncomingCallTest {
         )
     }
 
-    @Test fun mobileDataStartsVideoOff() {
-        val r = ringing(video = true, context = ctx(network = NetworkType.Mobile))
+    @Test fun mobileDataStartsVideoOffWhenTheSettingIsOn() {
+        val c = CallContext(server, UserSettings(call = CallSettings(videoOffOnMobile = true)), NetworkType.Mobile, true)
+        val r = ringing(video = true, context = c)
         assertTrue(CallEffect.ConfigureMedia(IceTransportPolicy.All, video = false) in r.fx)
     }
 
@@ -377,9 +384,55 @@ class IncomingCallTest {
 
     // Fix round 1 (iPhone)
 
-    @Test fun calleeVideoStartOffUsesEffectiveCeiling() {
+    @Test fun calleeCameraStartDoesNotDependOnTheCallersCeiling() {
         val r = ringing(video = true, ceiling = DataMode.DataSaver)
+        assertTrue(CallEffect.ConfigureMedia(IceTransportPolicy.All, video = true) in r.fx)
+        r.m.handle(CallEvent.LocalOffer(sdp(MY_FP)))
+        r.m.handle(CallEvent.Answer(true))
+        assertTrue(r.m.state?.isVideoOn == true)
+    }
+
+    @Test fun calleeCeilingStillRespectsTheCaller() {
+        val r = ringing(video = true, ceiling = DataMode.DataSaver)
+        r.m.handle(CallEvent.LocalOffer(sdp(MY_FP)))
+        val fx = r.m.handle(CallEvent.Answer(true)) +
+            r.m.handle(RemoteSignal(answerPayload(), "dA")) +
+            r.m.handle(CallEvent.Media(MediaEvent.IceStateChanged(IceState.Connected))) +
+            (0 until 20).flatMap { r.m.handle(CallEvent.Stats(MediaStats(availableOutgoingBitrate = 6_000_000.0, roundTripTime = 0.05))) }
+        val v = fx.videoEffects()
+        assertTrue(v.isNotEmpty())
+        assertTrue(v.all { it.ceiling == DataMode.DataSaver && (it.tier ?: VideoTier.P180) <= VideoTier.P180 })
+    }
+
+    @Test fun calleeOwnDataSaverStartsWithCameraOff() {
+        val c = CallContext(server, UserSettings(call = CallSettings(callDataMode = ModePreference.Fixed(CoreMode.DataSaver))), NetworkType.Wifi, true)
+        val r = ringing(video = true, context = c, ceiling = DataMode.High)
         assertTrue(CallEffect.ConfigureMedia(IceTransportPolicy.All, video = false) in r.fx)
+        r.m.handle(CallEvent.LocalOffer(sdp(MY_FP)))
+        r.m.handle(CallEvent.Answer(true))
+        assertTrue(r.m.state?.isVideoOn == false)
+    }
+
+    @Test fun calleeOnMobileWithDefaultSettingsStartsWithVideo() {
+        val c = CallContext(server, UserSettings(), NetworkType.Mobile, true)
+        val r = ringing(video = true, context = c, ceiling = DataMode.High)
+        r.m.handle(CallEvent.LocalOffer(sdp(MY_FP)))
+        r.m.handle(CallEvent.Answer(true))
+        assertTrue(r.m.state?.isVideoOn == true)
+    }
+
+    @Test fun hintFlagSetOnlyForOwnDataModeAndClearedWhenThePersonActs() {
+        val c = CallContext(server, UserSettings(call = CallSettings(callDataMode = ModePreference.Fixed(CoreMode.DataSaver))), NetworkType.Wifi, true)
+        val r = ringing(video = true, context = c)
+        r.m.handle(CallEvent.LocalOffer(sdp(MY_FP)))
+        r.m.handle(CallEvent.Answer(true))
+        assertTrue(r.m.state?.videoOffForData == true)
+        r.m.handle(CallEvent.SetVideo(true))
+        assertTrue(r.m.state?.videoOffForData == false)
+        val d = ringing(video = true, ceiling = DataMode.DataSaver)   // only the caller is on Data saver
+        d.m.handle(CallEvent.LocalOffer(sdp(MY_FP)))
+        d.m.handle(CallEvent.Answer(true))
+        assertTrue(d.m.state?.videoOffForData == false)
     }
 
     private fun callerConnected(clock: ManualClock = ManualClock()): CallMachine {

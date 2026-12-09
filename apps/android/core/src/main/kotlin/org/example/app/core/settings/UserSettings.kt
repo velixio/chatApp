@@ -7,8 +7,8 @@ import org.example.app.core.lock.AppLockPolicy
 /** The user's call data settings. */
 data class CallSettings(
     val callDataMode: ModePreference = ModePreference.Auto,
-    val mobileDataLimit: DataMode = DataMode.DataSaver,
-    val videoOffOnMobile: Boolean = true,
+    val mobileDataLimit: DataMode = DataMode.Balanced,
+    val videoOffOnMobile: Boolean = false,
 )
 
 enum class NoiseSuppression { Standard, Enhanced, Off }

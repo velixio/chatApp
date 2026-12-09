@@ -37,8 +37,8 @@ class SettingsPolicyTest {
         val s = UserSettings.initial(server)
         assertEquals(ModePreference.Fixed(DataMode.Balanced), s.call.callDataMode)
         assertEquals(IPHiding.Always, s.ipHiding)
-        assertEquals(DataMode.DataSaver, s.call.mobileDataLimit)
-        assertTrue(s.call.videoOffOnMobile)
+        assertEquals(DataMode.Balanced, s.call.mobileDataLimit)
+        assertFalse(s.call.videoOffOnMobile)
         assertFalse(s.findByEmail)
     }
 

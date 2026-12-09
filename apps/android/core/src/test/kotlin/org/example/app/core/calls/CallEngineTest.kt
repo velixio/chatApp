@@ -56,7 +56,7 @@ class CallEngineTest {
     }
 
     @Test fun mobileDataKeepsVideoOffWhenSettingSaysSo() {
-        val e = engine(NetworkType.Mobile)
+        val e = engine(NetworkType.Mobile, CallSettings(videoOffOnMobile = true))
         e.start("riya", video = true)
         assertEquals(false, e.state.value!!.isVideoOn)
         assertEquals(true, e.state.value!!.isVideoCall)
