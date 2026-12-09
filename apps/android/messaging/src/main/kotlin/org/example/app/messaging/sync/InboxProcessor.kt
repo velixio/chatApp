@@ -101,6 +101,11 @@ class InboxProcessor(
         data class Done(val applied: AppliedResult?) : Step
         /** Not processed and not dropped (a busy engine, a failed write, a network error): the raw row stays. */
         data object Stop : Step
+        /**
+         * Not processed and not dropped, and waiting for something that failed (the list of my own devices): the raw row stays, and
+         * so do the later items of the same conversation (they may depend on it); other conversations go on.
+         */
+        data object Hold : Step
     }
 
     /**
@@ -238,16 +243,26 @@ class InboxProcessor(
         val results = mutableListOf<AppliedResult>()
         val drainStartedAt = System.currentTimeMillis()
         onDrainStart?.invoke()
+        releaseHeldOwn()?.let { results += it }
         drainSection.withLock {
+            ownDevicesFailed = false
+            // Conversations with an item held back this drain: nothing later from them is processed (a later message or commit may
+            // depend on the held one), while every other conversation goes on.
+            val held = HashSet<String>()
             scan@ while (true) {
                 val items = repo.rawItems(PAGE_SIZE)
                 if (items.isEmpty()) break
+                var progressed = false
                 for (raw in items) {
+                    if (raw.conversationId in held) continue
                     when (val step = process(raw)) {
                         Step.Stop -> break@scan
-                        is Step.Done -> step.applied?.let { results += it }
+                        Step.Hold -> held += raw.conversationId
+                        is Step.Done -> { progressed = true; step.applied?.let { results += it } }
                     }
                 }
+                // Only held rows are left in this page: they wait for the next drain.
+                if (!progressed) break
             }
             // One summary line for the whole drain: successes are never logged per message (failures are).
             if (batchStored > 0 || batchDuplicates > 0) {
@@ -340,7 +355,10 @@ class InboxProcessor(
                 // A message from a leaf of my own account that is not on the stored list of my devices: read the list once, with the
                 // lock released. If that fails the raw row stays and the item is tried again by the next drain (nothing is dropped
                 // on a stale list); once the list was read, a device still not on it is dropped.
-                if (!fetchOwnDevices()) return Step.Stop
+                if (ownDevicesFailed || !fetchOwnDevices()) {
+                    ownDevicesFailed = true
+                    return Step.Hold
+                }
                 ownChecked += raw.cursor
                 lock.withLock { withContext(NonCancellable) { processLocked(raw, hash, serverMode, group) } }
             }
@@ -471,6 +489,41 @@ class InboxProcessor(
 
     /** Thrown before any row is written: the sender is a leaf of my own account on no device of the stored list. */
     private class OwnDevicesNeeded : Exception()
+
+    /** The list of my devices could not be read in this drain: later items that need it are held without asking again (guarded by [drainSection]). */
+    private var ownDevicesFailed = false
+
+    /**
+     * Applies the messages the call path held (see [HeldOwn]) once the device list is read; they stay when it cannot be read.
+     * Never throws. Returns the stored result of the last one, for the callbacks.
+     */
+    private suspend fun releaseHeldOwn(): AppliedResult? {
+        val held = try { HeldOwn.all(repo) } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
+        if (held.isEmpty()) return null
+        if (!fetchOwnDevices()) return null
+        var last: AppliedResult? = null
+        try {
+            lock.withLock {
+                repo.transaction {
+                    for (h in held) {
+                        val raw = RawInboxRecord(
+                            cursor = 0, kind = "message", conversationId = repo.conversationByGroup(h.incoming.group.raw)?.serverId.orEmpty(),
+                            seq = null, epoch = h.incoming.epoch, senderAccount = MlsIdentity.accountOf(h.incoming.sender).orEmpty(),
+                            senderDevice = MlsIdentity.deviceOf(h.incoming.sender).orEmpty(), payload = ByteArray(0), sentAt = clock.now(),
+                        )
+                        val applied = handler.apply(h.incoming, raw, repo)
+                        if (applied is AppliedResult.Stored) last = applied
+                        HeldOwn.clear(repo, h)
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The held entries stay for the next drain.
+        }
+        return last
+    }
 
     /** Cursors whose own-device list was read for them (guarded by [drainSection]). */
     private val ownChecked = HashSet<Long>()

@@ -20,6 +20,7 @@ import org.example.app.messaging.ports.RawInboxRecord
 import org.example.app.messaging.ports.Repository
 import org.example.app.messaging.send.OutboxError
 import org.example.app.messaging.sync.ConversationManager
+import org.example.app.messaging.sync.HeldOwn
 import org.example.app.messaging.sync.IncomingHandler
 import org.example.app.messaging.sync.MlsIdentity
 
@@ -124,7 +125,11 @@ class ChatCallSealer(
             seq = null, epoch = incoming.epoch, senderAccount = account, senderDevice = device, payload = data, sentAt = clock.now(),
         )
         repo.transaction {
-            if (repo.markProcessed(hash, clock.now()) && id != null) handler.apply(incoming, raw, repo)
+            if (!repo.markProcessed(hash, clock.now()) || id == null) return@transaction
+            // The engine has already decrypted it and cannot do so again, so the inbox cannot be left to take it. From a leaf of
+            // my own account that is not on my list of devices (a newly linked device the list does not have yet) it is held,
+            // decrypted, until the inbox has read the list (see [HeldOwn]); nothing is dropped on a stale list.
+            if (handler.ownDeviceUnknown(incoming, repo)) HeldOwn.save(repo, hash, incoming) else handler.apply(incoming, raw, repo)
         }
     }
 }
