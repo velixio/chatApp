@@ -2,6 +2,7 @@ package org.example.app.messaging.sync
 
 import org.example.app.core.log.AppLog
 import org.example.app.core.log.LogField
+import org.example.app.core.log.LogKind
 import org.example.app.core.log.LogOp
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
@@ -101,9 +102,20 @@ class ContactDeviceSync(
     private suspend fun run(serverId: String) {
         val conversation = repo.conversation(serverId)?.takeIf { it.active } ?: return
         val info = server.conversation(serverId)
-        if (info.missingDevices.isEmpty() && info.staleDevices.isEmpty()) return
         val group = GroupId(conversation.groupId)
         var failure: Exception? = null
+        // A leaf that is not exactly `<account>/<device>` is nobody's and is removed whatever the server's lists say.
+        try {
+            removeInvalid(conversation, group)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failure = e
+        }
+        if (info.missingDevices.isEmpty() && info.staleDevices.isEmpty()) {
+            failure?.let { throw it }
+            return
+        }
         try {
             if (info.missingDevices.isNotEmpty()) add(conversation, group, info.missingDevices.filter { it != me.deviceId }.toSet())
         } catch (e: CancellationException) {
@@ -173,6 +185,22 @@ class ContactDeviceSync(
             }
         }
         failure?.let { throw it }
+    }
+
+    private suspend fun removeInvalid(conversation: ConversationRecord, group: GroupId) {
+        fun bad(members: Set<String>) = members.filter { MlsIdentity.parse(it) == null }.sorted()
+        val first = bad(membersOf(group))
+        if (first.isEmpty()) return
+        AppLog.retry(LogOp.SyncContactDevices, LogField.reason(LogKind.BadIdentity), LogField.n(first.size))
+        try {
+            // The server knows no device for such a leaf: `removeDevices` stays empty, the commit itself removes it from MLS.
+            conversations.postCommitWithRetry(conversation.serverId, group, emptyList(), emptyList()) {
+                val now = bad(membersHoldingLock(group))
+                if (now.isEmpty()) throw AlreadyDone()
+                mls.remove(now, group)
+            }
+        } catch (_: AlreadyDone) {
+        }
     }
 
     private suspend fun remove(conversation: ConversationRecord, group: GroupId, stale: Set<String>) {

@@ -199,8 +199,10 @@ class GroupSync(
         val group = GroupId(conversation.groupId)
         val accounts = members.map { it.accountId }.toSet()
         var inGroup = identities(group)
-        // A leaf that is not exactly `<account>/<device>` is nobody's: never removed (that would only invite it back), never counted.
-        val stale = inGroup.filter { id -> MlsIdentity.accountOf(id)?.let { it !in accounts } == true }.sorted()
+        // A leaf that is not exactly `<account>/<device>` is nobody's: it is stale like a departed device (a member could add one
+        // she or an outsider holds, and it would keep decrypting after she is removed). The KeyPackage check means the account
+        // is not re-added with a bad package, so removing it cannot start a loop.
+        val stale = inGroup.filter { isStale(it, accounts) }.sorted()
         if (stale.isNotEmpty()) {
             removeStale(conversation, group, stale, accounts)
             inGroup = identities(group)
@@ -213,13 +215,16 @@ class GroupSync(
         return if (myRole?.canAdd == true) addMissing(chat, conversation, group, missing) else missing
     }
 
+    /** A leaf of an account that is no longer listed, or one whose identity is not exactly `<account>/<device>`. */
+    private fun isStale(identity: String, accounts: Set<String>) = MlsIdentity.accountOf(identity)?.let { it !in accounts } ?: true
+
     private suspend fun removeStale(conversation: ConversationRecord, group: GroupId, stale: List<String>, accounts: Set<String>) {
         try {
             // The server took these devices out of delivery when it removed their account, and refuses a commit that names a
             // device that is no longer in the conversation: `removeDevices` stays empty, the commit itself removes them from MLS.
             conversations.postCommitWithRetry(conversation.serverId, group, emptyList(), emptyList()) {
                 // Under the lock; after a stale epoch the inbox has been read and another member may have done it.
-                val still = mls.members(group).filter { it in stale && MlsIdentity.accountOf(it)?.let { a -> a !in accounts } == true }
+                val still = mls.members(group).filter { it in stale && isStale(it, accounts) }
                 if (still.isEmpty()) throw AlreadyDone()
                 mls.remove(still, group)
             }

@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.example.app.contracts.FakeMlsEngine
 import org.example.app.contracts.GroupId
@@ -37,16 +38,17 @@ class BadLeafTest {
     }
 
     /** ana, bob and cat in a group; ana then adds the two bad leaves by a commit of her own (as a client with no check would). */
-    private suspend fun groupWithBadLeaves(): Triple<GroupWorld, GroupSyncFixture, String> {
+    private suspend fun groupWithBadLeaves(adder: String = "ana1"): Triple<GroupWorld, GroupSyncFixture, String> {
         val w = world().also { it.upload() }
         val f = GroupSyncFixture(w)
         val ana = w.device("ana1")
         val chat = ana.groups.create(listOf("acc-bob", "acc-cat"), "Book club", null).chatId
         ana.outbox.flush()
         for (d in listOf("ana1", "bob1", "cat1")) f.catchUp(w.device(d))
-        val group = GroupId(ana.repo.preferredConversation(chat)!!.groupId)
+        val by = w.device(adder)
+        val group = GroupId(by.repo.preferredConversation(chat)!!.groupId)
         val bad = badKeyPackages()
-        ana.manager.postCommitWithRetry("conv-0001", group, emptyList(), emptyList()) { ana.mls.add(bad, group) }
+        by.manager.postCommitWithRetry("conv-0001", group, emptyList(), emptyList()) { by.mls.add(bad, group) }
         ana.outbox.flush()
         for (d in listOf("ana1", "bob1", "cat1")) f.catchUp(w.device(d))
         return Triple(w, f, chat)
@@ -65,15 +67,36 @@ class BadLeafTest {
         assertEquals("acc-ana", bob.repo.message("m-1")?.senderAccount)
     }
 
+    private val valid = listOf("acc-ana/ana1", "acc-bob/bob1", "acc-cat/cat1")
+
     @Test
-    fun aSyncCycleSendsNoCommitsBecauseOfThem() = runTest {
-        val (w, f, chat) = groupWithBadLeaves()
+    fun aBadLeafIsRemovedByTheNextSyncOfAnyMemberAndNothingReAddsIt() = runTest {
+        val (w, f, _) = groupWithBadLeaves()
+        val bob = w.device("bob1") // a plain member
+        assertTrue(bob.groupIdentities("g:conv-0001").any { it.startsWith("mallory") }, "they are in the group")
         val before = w.server.commitPosts.size
-        for (d in listOf("ana1", "bob1", "cat1")) {
-            f.of(w.device(d)).reconcile("conv-0001")
-            f.catchUp(w.device(d))
+        f.of(bob).reconcile("conv-0001")
+        assertEquals(before + 1, w.server.commitPosts.size, "one commit removes both")
+        for (d in listOf("ana1", "bob1", "cat1")) f.catchUp(w.device(d))
+        for (d in listOf("ana1", "bob1", "cat1")) assertEquals(valid, w.device(d).groupIdentities("g:conv-0001").sorted(), d)
+        // More cycles by every member: nothing removed that parses, nothing added, no more commits.
+        for (round in 1..2) for (d in listOf("ana1", "bob1", "cat1")) { f.of(w.device(d)).reconcile("conv-0001"); f.catchUp(w.device(d)) }
+        assertEquals(before + 1, w.server.commitPosts.size)
+        assertEquals(valid, w.device("ana1").groupIdentities("g:conv-0001").sorted())
+    }
+
+    @Test
+    fun aBadLeafAddedByAMemberIsGoneWhenThatMemberIsRemoved() = runTest {
+        val (w, f, chat) = groupWithBadLeaves(adder = "cat1")
+        val ana = w.device("ana1")
+        f.admin(ana).removeMember(chat, "acc-cat")
+        for (d in listOf("ana1", "bob1")) f.catchUp(w.device(d))
+        for (d in listOf("ana1", "bob1")) {
+            assertEquals(listOf("acc-ana/ana1", "acc-bob/bob1"), w.device(d).groupIdentities("g:conv-0001").sorted(), d)
         }
-        assertEquals(before, w.server.commitPosts.size, "no remove or add commit")
+        val posts = w.server.commitPosts.size
+        for (d in listOf("ana1", "bob1")) { f.of(w.device(d)).reconcile("conv-0001"); f.catchUp(w.device(d)) }
+        assertEquals(posts, w.server.commitPosts.size, "no re-add")
     }
 
     @Test
@@ -118,7 +141,7 @@ class BadLeafTest {
     }
 
     @Test
-    fun aBadLeafLeavesTheOneToOneSafetyNumberAsItWas() = runTest {
+    fun aBadLeafLeavesTheOneToOneSafetyNumberAsItWasAndIsRemovedByCleanUp() = runTest {
         val rig = Rig().start()
         val record = rig.ana1.manager.create("acc-bob")
         val bob = rig.bob1
@@ -130,6 +153,16 @@ class BadLeafTest {
         bob.processor.sync()
         assertEquals(before, bob.repo.safety("acc-ana")?.current, "the number is the same with the bad leaves present")
         assertTrue(bob.repo.members(record.serverId).none { it.identity.startsWith("mallory") })
+        // Clean-up (the contact-device reconcile, which also runs at app start, after a send and on a new device) removes them.
+        val inGroup = { runBlocking { bob.mls.members(group) } }
+        assertTrue(inGroup().any { it.startsWith("mallory") })
+        bob.contactDevices.reconcile(record.serverId)
+        assertEquals(listOf("acc-ana/ana1", "acc-ana/ana2", "acc-bob/bob1", "acc-bob/bob2"), inGroup().sorted(), "nothing that parses is removed")
+        val posts = rig.server.commitPosts.size
+        bob.contactDevices.reconcile(record.serverId)
+        rig.ana1.processor.sync()
+        assertEquals(posts, rig.server.commitPosts.size, "and nothing re-adds them")
+        assertEquals(before, bob.repo.safety("acc-ana")?.current, "the number is still the same")
     }
 
     @Test
