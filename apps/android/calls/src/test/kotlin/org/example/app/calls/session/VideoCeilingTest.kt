@@ -14,6 +14,9 @@ import org.example.app.core.calls.DataMode as CoreMode
 
 private const val CALLEE_FP = "sha-256 11:22:33"
 private fun good() = MediaStats(availableOutgoingBitrate = 6_000_000.0, roundTripTime = 0.05)
+
+/** A healthy link with video going out: p1080 is only earned with these figures (rule 5). */
+private fun goodAndHealthy() = good().copy(videoLimit = "none", videoLossFraction = 0.0, videoSentBitrate = 500_000.0)
 private fun offer(ceiling: DataMode?) =
     CallSignalPayload(Kind.offer, "c1", sdp = sdp(CALLEE_FP), dtlsFingerprint = CALLEE_FP, ceiling = ceiling)
 private fun CallEffect.SetVideo.within(c: DataMode, max: VideoTier) = ceiling == c && (tier ?: VideoTier.P180) <= max
@@ -47,7 +50,7 @@ class VideoCeilingTest {
         m.handle(CallEvent.SetPreference(ModePreference.Fixed(CoreMode.Balanced)))
         val raise = m.handle(CallEvent.SetPreference(ModePreference.Fixed(CoreMode.High))).videoEffects()
         assertTrue(raise.any { it.ceiling == DataMode.High })
-        val all = (0 until 60).flatMap { m.handle(CallEvent.Stats(good())) }
+        val all = (0 until 60).flatMap { m.handle(CallEvent.Stats(goodAndHealthy())) }
         assertTrue(all.videoEffects().any { it.tier == VideoTier.P1080 && it.ceiling == DataMode.High })
     }
 

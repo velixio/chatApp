@@ -42,4 +42,17 @@ data class MediaStats(
     val videoFreezeSeconds: Double = 0.0,         // their total duration, running total
     val videoLimit: String? = null,               // outbound video qualityLimitationReason; null when no video is sent
     val captureStarts: Int = 0,                   // camera starts so far, the first included
+    val videoLossFraction: Double? = null,        // 0..1, our sent video lost, last 10 s (remote-inbound-rtp); null when unknown
+    val videoSending: Boolean? = null,            // video bytes left since the last sample; null when the report has no outbound video
+    val videoSentBitrate: Double? = null,         // bps really sent, from the outbound video bytes delta; null when unknown
+    val videoTargetBitrate: Double? = null,       // bps, the encoder's target (outbound-rtp targetBitrate); log only
 )
+
+/** The one place that knows how often a [MediaStats] sample arrives; rules written in seconds are converted here. */
+object StatsTiming {
+    /** Seconds between two samples (the call engine polls every second and takes stats on every second tick). */
+    const val SAMPLE_PERIOD_SECONDS = 2
+
+    /** Whole samples that cover [seconds], rounded up. */
+    fun samples(seconds: Int): Int = (seconds + SAMPLE_PERIOD_SECONDS - 1) / SAMPLE_PERIOD_SECONDS
+}

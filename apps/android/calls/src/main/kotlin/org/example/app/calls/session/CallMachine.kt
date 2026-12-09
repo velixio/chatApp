@@ -794,6 +794,9 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         return null
     }
 
+    /** The log text of the last video tier change the quality adaptor made (any reason), once. */
+    fun takeTierChange(): String? = adaptor.takeTierChange()
+
     private fun stats(event: CallEvent.Stats): List<CallEffect> {
         val phase = state?.phase
         if (!isLive || !(phase == CallPhase.Active || phase == CallPhase.Reconnecting)) return emptyList()
