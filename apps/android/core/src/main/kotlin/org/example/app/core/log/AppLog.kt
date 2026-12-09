@@ -105,7 +105,7 @@ enum class LogKind(val word: String) {
     Message("message"), Welcome("welcome"), Commit("commit"), Call("call"), Receipt("receipt"), Other("other"),
     Cold("cold"), Warm("warm"),
     Photo("photo"), Voice("voice"), File("file"), Video("video"),
-    SenderNotListed("sender_not_listed"), ListInvalid("list_invalid"), CreateLost("create_lost"), ModeMismatch("mode_mismatch"), Parked("parked"), Network("network"),
+    SenderNotListed("sender_not_listed"), ListInvalid("list_invalid"), CreateLost("create_lost"), ModeMismatch("mode_mismatch"), Parked("parked"), Network("network"), RelayOnly("relayOnly"),
 }
 
 /** Who ended a call (the `by` key). */

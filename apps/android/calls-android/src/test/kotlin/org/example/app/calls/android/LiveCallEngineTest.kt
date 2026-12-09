@@ -86,6 +86,7 @@ class LiveCallEngineTest {
         override suspend fun answer(callID: String, payload: ByteArray) { frames += CallFrame.ANSWER }
         @Volatile var signalGate: CompletableDeferred<Unit>? = null
         override suspend fun signal(callID: String, payload: ByteArray) { signalGate?.await(); frames += CallFrame.SIGNAL }
+        @Volatile var servers: List<IceServer>? = null
         val connectedFlow = kotlinx.coroutines.flow.MutableStateFlow(true)
         override val connected: kotlinx.coroutines.flow.Flow<Boolean> get() = connectedFlow
         /** The socket is down for this many hang-up tries: each fails like a send on a closed socket. */
@@ -114,7 +115,7 @@ class LiveCallEngineTest {
         @Volatile var iceGate: CompletableDeferred<Unit>? = null
         override suspend fun iceServers(): List<IceServer> {
             val n = iceFetches.incrementAndGet(); iceGate?.await(); iceError?.let { throw it }
-            return listOf(IceServer(listOf("turn:fetch$n"), "u", "c"))
+            return servers ?: listOf(IceServer(listOf("turn:fetch$n"), "u", "c"))
         }
     }
 
@@ -131,7 +132,11 @@ class LiveCallEngineTest {
         override suspend fun configure(iceServers: List<IceServer>, policy: IceTransportPolicy, video: Boolean, caller: Boolean) { lastIce = iceServers; lastCaller = caller; configured = true }
         val offers = mutableListOf<Boolean>()
         val offerProfiles = mutableListOf<AudioProfile>()
-        override suspend fun makeOffer(receive: AudioProfile, iceRestart: Boolean): String { offers += iceRestart; offerProfiles += receive; return SDP }
+        /** Media calls in order: "relayOnly", "restart", "offer". */
+        val order = java.util.concurrent.CopyOnWriteArrayList<String>()
+        @Volatile var relayOnlyResult = true
+        override suspend fun setRelayOnly(): Boolean { order += "relayOnly"; return relayOnlyResult }
+        override suspend fun makeOffer(receive: AudioProfile, iceRestart: Boolean): String { order += if (iceRestart) "restart" else "offer"; offers += iceRestart; offerProfiles += receive; return SDP }
         override suspend fun acceptOffer(sdp: String, send: AudioProfile, receive: AudioProfile) = SDP
         override suspend fun acceptAnswer(sdp: String, send: AudioProfile) = Unit
         override suspend fun rollback() = Unit
@@ -1171,5 +1176,85 @@ class LiveCallEngineTest {
         h.engine.start("bob", video = false)
         runCurrent()
         assertTrue(h.records.isEmpty())
+    }
+
+    private suspend fun TestScope.reconnectRestart(h: Harness, afterMs: Long) {
+        h.nowMs += afterMs
+        advanceTimeBy(LiveCallEngine.TICK_MS + 1)
+        runCurrent()
+    }
+
+    @Test
+    fun theRelayOnlySwitchReachesTheMediaSessionBeforeTheThirdRestartOffer() = runTest(UnconfinedTestDispatcher()) {
+        val h = activeCall()
+        h.session.events.emit(MediaEvent.IceStateChanged(IceState.Disconnected))
+        runCurrent()
+        reconnectRestart(h, 2_500)
+        reconnectRestart(h, 5_000)
+        assertEquals(listOf("restart", "restart"), h.session.order.toList())
+        reconnectRestart(h, 5_000)
+        assertEquals(listOf("restart", "restart", "relayOnly", "restart"), h.session.order.toList())
+        reconnectRestart(h, 5_000)
+        assertEquals(1, h.session.order.count { it == "relayOnly" }, "once")
+    }
+
+    @Test
+    fun aRefusedRelayConfigurationDoesNotStopTheRestartAndIsLoggedAsAFailure() = runTest(UnconfinedTestDispatcher()) {
+        val lines = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val before = org.example.app.core.log.AppLog.sink
+        org.example.app.core.log.AppLog.sink = org.example.app.core.log.LogSink { _, _, line -> lines += line }
+        try {
+            val h = activeCall()
+            h.session.relayOnlyResult = false
+            h.session.events.emit(MediaEvent.IceStateChanged(IceState.Disconnected))
+            runCurrent()
+            reconnectRestart(h, 2_500)
+            reconnectRestart(h, 5_000)
+            reconnectRestart(h, 5_000)
+            assertEquals(listOf("restart", "restart", "relayOnly", "restart"), h.session.order.toList())
+            assertEquals(listOf("calls.reconnect fail kind=relayOnly attempt=3"), lines.filter { it.startsWith("calls.reconnect") })
+        } finally {
+            org.example.app.core.log.AppLog.sink = before
+        }
+    }
+
+    @Test
+    fun theSwitchIsLoggedOkOnSuccess() = runTest(UnconfinedTestDispatcher()) {
+        val lines = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val before = org.example.app.core.log.AppLog.sink
+        org.example.app.core.log.AppLog.sink = org.example.app.core.log.LogSink { _, _, line -> lines += line }
+        try {
+            val h = activeCall()
+            h.session.events.emit(MediaEvent.IceStateChanged(IceState.Disconnected))
+            runCurrent()
+            reconnectRestart(h, 2_500)
+            reconnectRestart(h, 5_000)
+            reconnectRestart(h, 5_000)
+            assertEquals(listOf("calls.reconnect ok kind=relayOnly attempt=3"), lines.filter { it.startsWith("calls.reconnect") })
+        } finally {
+            org.example.app.core.log.AppLog.sink = before
+        }
+    }
+
+    @Test
+    fun noRelayServerMeansItNeverSwitches() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.signaling.servers = listOf(IceServer(listOf("stun:s"), "", ""))
+        h.engine.start("bob", video = false)
+        runCurrent()
+        val offer = CallSignalPayload(CallSignalPayload.Kind.offer, "c1", sdp = SDP, dtlsFingerprint = "sha-256 AA:BB")
+        h.signaling.events.emit(CallServerEvent.Answered("c1", "d1", PlainSealer().from("bob", "d1", offer)))
+        runCurrent()
+        h.session.events.emit(MediaEvent.IceStateChanged(IceState.Connected))
+        runCurrent()
+        h.nowMs = 10_000
+        h.session.events.emit(MediaEvent.IceStateChanged(IceState.Disconnected))
+        runCurrent()
+        reconnectRestart(h, 2_500)
+        reconnectRestart(h, 5_000)
+        reconnectRestart(h, 5_000)
+        reconnectRestart(h, 5_000)
+        assertTrue(h.session.order.none { it == "relayOnly" })
+        assertTrue(h.restarts() >= 3)
     }
 }

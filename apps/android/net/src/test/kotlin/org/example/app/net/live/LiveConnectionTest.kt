@@ -366,6 +366,46 @@ class LiveConnectionTest {
     }
 
     @Test
+    fun aCloseThatEndsTheLoopStaysAnErrorAndACloseThatReconnectsIsARetry() = runBlocking {
+        val lines = java.util.concurrent.CopyOnWriteArrayList<Pair<org.example.app.core.log.LogLevel, String>>()
+        val before = org.example.app.core.log.AppLog.sink
+        org.example.app.core.log.AppLog.sink = org.example.app.core.log.LogSink { level, _, line -> lines += level to line }
+        try {
+            upgrade(); upgrade()
+            val c = connection()
+            c.start()
+            eventually("s") { serverSockets.poll() }.close(4500, "other")
+            eventually("retry line") { lines.firstOrNull { it.second.startsWith("socket.disconnect") } }
+            assertEquals(org.example.app.core.log.LogLevel.Warn to "socket.disconnect retry code=4500 clean=false", lines.first { it.second.startsWith("socket.disconnect") })
+            assertEquals(org.example.app.core.log.LogOutcome.Fail, c.closeOutcome(4003))
+            assertEquals(org.example.app.core.log.LogOutcome.Fail, c.closeOutcome(4001))
+            assertEquals(org.example.app.core.log.LogOutcome.Ok, c.closeOutcome(1000))
+            assertEquals(org.example.app.core.log.LogOutcome.Retry, c.closeOutcome(4004))
+        } finally {
+            org.example.app.core.log.AppLog.sink = before
+        }
+    }
+
+    @Test
+    fun revoked4003IsLoggedAsAnError() = runBlocking {
+        val lines = java.util.concurrent.CopyOnWriteArrayList<Pair<org.example.app.core.log.LogLevel, String>>()
+        val before = org.example.app.core.log.AppLog.sink
+        org.example.app.core.log.AppLog.sink = org.example.app.core.log.LogSink { level, _, line -> lines += level to line }
+        try {
+            upgrade(); upgrade()
+            val c = connection()
+            c.start()
+            eventually("s") { serverSockets.poll() }.close(4003, "revoked")
+            awaitState(c, ConnectionState.Revoked)
+            val l = lines.first { it.second.startsWith("socket.disconnect") }
+            assertEquals(org.example.app.core.log.LogLevel.Error, l.first)
+            assertTrue(l.second.startsWith("socket.disconnect fail code=4003"))
+        } finally {
+            org.example.app.core.log.AppLog.sink = before
+        }
+    }
+
+    @Test
     fun revoked4003ReportsRevoked() = runBlocking {
         upgrade(); upgrade()
         val c = connection()
