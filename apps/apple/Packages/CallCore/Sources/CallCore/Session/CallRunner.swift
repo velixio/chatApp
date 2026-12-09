@@ -272,6 +272,7 @@ public final class CallRunner {
     /// The device's network changed while the call runs. `NetworkChange.action` decides. "No connection" is only
     /// recorded; a call that cannot restart yet (ringing, connecting) just gets its new context.
     public func networkChanged(from old: NetworkType, to new: NetworkType, meaningful: Bool, context: CallContext) {
+        if old != new { CallDiagnostics.log(CallDiagnostics.networkLine(from: old.diagnosticName, to: new.diagnosticName)) }
         switch NetworkChange.action(from: old, to: new, meaningful: meaningful) {
         case .nothing, .record: return
         case .contextOnly: update(context: context)
@@ -685,5 +686,15 @@ public final class CallRunner {
         if s.bytesReceived > 0 { phase("audio.first_packet") }
         onStats(s)
         handle(.stats(s))
+    }
+}
+
+private extension NetworkType {
+    var diagnosticName: String {
+        switch self {
+        case .wifi: "wifi"
+        case .mobile: "cellular"
+        case .offline: "offline"
+        }
     }
 }
