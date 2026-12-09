@@ -14,7 +14,10 @@ private func sdp(_ f: String) -> String { "v=0\r\na=fingerprint:\(f)\r\nm=audio 
 private func videoEffects(_ fx: [CallEffect]) -> [(VideoTier?, DataMode)] {
     fx.compactMap { if case .setVideo(let t, let c) = $0 { (t, c) } else { nil } }
 }
-private func good() -> MediaStats { MediaStats(availableOutgoingBitrate: 4_000_000, roundTripTime: 0.05) }
+private func good() -> MediaStats {
+    MediaStats(availableOutgoingBitrate: 4_000_000, roundTripTime: 0.05,
+               videoLimitReason: "none", videoLossFraction: 0, videoSending: true)
+}
 
 @Suite struct VideoCeilingTests {
     /// Outgoing video call, answered with the callee's ceiling (nil = not carried).
@@ -49,7 +52,7 @@ private func good() -> MediaStats { MediaStats(availableOutgoingBitrate: 4_000_0
         let raise = videoEffects(m.handle(.setPreference(.fixed(.high))))
         #expect(raise.contains { $0.1 == .high })   // re-sent at once with the new ceiling
         var all: [CallEffect] = []
-        for _ in 0..<60 { all += m.handle(.stats(good())) }
+        for _ in 0..<80 { all += m.handle(.stats(good())) }   // p720 after 10 s, p1080 after 20 s more
         #expect(videoEffects(all).contains { $0.0 == .p1080 && $0.1 == .high })
     }
 

@@ -3,13 +3,17 @@ import Foundation
 import AppCore
 @testable import CallCore
 
-private func sample(_ avail: Double?, loss: Double = 0) -> MediaStats {
-    MediaStats(availableOutgoingBitrate: avail, inboundLossFraction: loss)
+private func sample(_ avail: Double?, loss: Double = 0, healthy: Bool = false) -> MediaStats {
+    MediaStats(availableOutgoingBitrate: avail, roundTripTime: healthy ? 0.03 : nil, inboundLossFraction: loss,
+               videoLimitReason: healthy ? "none" : nil, videoLossFraction: healthy ? 0 : nil, videoSending: healthy ? true : nil)
 }
 
 /// The estimate WebRTC reports while the session caps it at `cap` (the current level's ceiling): it sits at the cap.
-private func capped(_ cap: Int, loss: Double = 0) -> MediaStats {
-    MediaStats(availableOutgoingBitrate: Double(cap), inboundLossFraction: loss, bweCeiling: Double(cap))
+/// A healthy link (no limit, no video loss, steady rtt) unless `healthy` is false: only a healthy link steps up from it.
+private func capped(_ cap: Int, loss: Double = 0, healthy: Bool = true) -> MediaStats {
+    MediaStats(availableOutgoingBitrate: Double(cap), roundTripTime: healthy ? 0.03 : nil, inboundLossFraction: loss,
+               bweCeiling: Double(cap), videoLimitReason: healthy ? "none" : nil,
+               videoLossFraction: healthy ? 0 : nil, videoSending: healthy ? true : nil)
 }
 
 /// The session's estimator ceiling for the adaptor's current level (`MediaLogic.bweMaxBitrate`).
@@ -354,11 +358,12 @@ private struct SeededRNG: RandomNumberGenerator {
         }
     }
 
-    @Test func risingEstimateJumpsToTheTopTierWithinTheGrace() {
-        // 300k to 3.5M over 10 s (five samples, 2 s apart): the top tier is reached by the end of the grace.
+    @Test func risingEstimateJumpsOneTierWithinTheGrace() {
+        // 300k to 3.5M over 10 s (five samples, 2 s apart): after 3 s of sent video the jump is one tier (rule 1), then
+        // the 10 s hold-off (rule 4) and the 20 s for p1080 (rule 5) apply.
         var a = QualityAdaptor(ceiling: .high, videoWanted: true)
-        for e in [300_000.0, 700_000, 1_500_000, 2_800_000, 3_500_000] { _ = a.ingest(sample(e)) }
-        #expect(a.currentTier == .p1080)
+        for e in [300_000.0, 700_000, 1_500_000, 2_800_000, 3_500_000] { _ = a.ingest(sample(e, healthy: true)) }
+        #expect(a.currentTier == .p720)
     }
 
     @Test func afterTheGraceStepUpsAreOneRungAtATime() {
@@ -396,7 +401,7 @@ private struct SeededRNG: RandomNumberGenerator {
         let total = Double(cap(a))
         let need = Double(AudioProfile.for(.high).wireBudget + VideoLadder.spec(.p1080).minBps)
         #expect(total * QualityAdaptor.stepDownMargin >= need)
-        for _ in 0..<20 { _ = a.ingest(capped(Int(total))) }
+        for _ in 0..<40 { _ = a.ingest(capped(Int(total))) }
         #expect(a.currentTier == .p1080)
     }
 
@@ -405,7 +410,7 @@ private struct SeededRNG: RandomNumberGenerator {
         settle(&a)
         for _ in 0..<3 { _ = a.ingest(sample(200_000)) }   // a bad start: down to a low tier
         #expect(a.currentTier != .p1080)
-        for _ in 0..<80 { _ = a.ingest(sample(3_500_000)) }
+        for _ in 0..<80 { _ = a.ingest(sample(3_500_000, healthy: true)) }
         #expect(a.currentTier == .p1080)
     }
 
@@ -427,7 +432,7 @@ private struct SeededRNG: RandomNumberGenerator {
         settle(&a)
         for _ in 0..<4 { _ = a.ingest(sample(200_000)) }
         #expect(a.currentTier == .p270 || a.currentTier == .p180)
-        for _ in 0..<80 { _ = a.ingest(sample(Double(cap(a)))) }
+        for _ in 0..<80 { _ = a.ingest(capped(cap(a))) }   // a capped estimate steps up only on a healthy link
         #expect(a.currentTier == .p1080)
     }
 
