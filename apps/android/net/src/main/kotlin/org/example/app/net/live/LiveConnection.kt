@@ -230,7 +230,7 @@ class LiveConnection internal constructor(
         fun logClose(code: Int) {
             if (!closeLogged.compareAndSet(false, true)) return
             val clean = code == 1000 || code == 1001
-            AppLog.event(LogOp.SocketDisconnect, if (clean) org.example.app.core.log.LogOutcome.Ok else org.example.app.core.log.LogOutcome.Fail, LogField.code(code), LogField.clean(clean))
+            AppLog.event(LogOp.SocketDisconnect, if (clean) org.example.app.core.log.LogOutcome.Ok else org.example.app.core.log.LogOutcome.Retry, LogField.code(code), LogField.clean(clean))
         }
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -288,7 +288,7 @@ class LiveConnection internal constructor(
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (opened.get()) {
-                    if (closeLogged.compareAndSet(false, true)) AppLog.fail(LogOp.SocketDisconnect, LogField.clean(false), LogField.err(t))
+                    if (closeLogged.compareAndSet(false, true)) AppLog.retry(LogOp.SocketDisconnect, LogField.clean(false), LogField.err(t))
                 } else {
                     val status = response?.code
                     if (status != null) AppLog.fail(LogOp.SocketConnect, LogField.code(status), LogField.err(t)) else AppLog.fail(LogOp.SocketConnect, LogField.err(t))

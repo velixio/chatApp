@@ -5,6 +5,7 @@ import org.example.app.calls.policy.AudioProfile
 import org.example.app.calls.policy.IceState
 import org.example.app.calls.policy.QualityAdaptor
 import org.example.app.calls.policy.ReconnectAction
+import org.example.app.calls.policy.RelayEscalation
 import org.example.app.calls.policy.ReconnectPolicy
 import org.example.app.calls.policy.RelayDecision
 import org.example.app.calls.policy.VideoLadder
@@ -89,6 +90,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
     private var outgoing = true
     private var adaptor = QualityAdaptor(DataMode.UltraLow, videoWanted = false)
     private var reconnect = ReconnectPolicy(isCaller = true)
+    private var escalation = RelayEscalation()
     private var peerCeiling: DataMode? = null
 
     private var answeringDevice: String? = null
@@ -157,6 +159,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         is CallEvent.LocalAnswer -> localAnswer(event.sdp)
         is CallEvent.LocalPreviewAnswer -> localPreviewAnswer(event.device, event.sdp)
         is CallEvent.Stats -> stats(event)
+        is CallEvent.RelayAvailable -> { escalation.setRelayAvailable(event.on); emptyList() }
         CallEvent.PathChanged -> reconnectActions(reconnect.pathChanged(clock.nowMs()))
         CallEvent.LocalFailure -> localFailure()
         CallEvent.Tick -> tick()
@@ -260,6 +263,7 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         previews.clear(); previewDevicesSeen.clear()
         promoted = false; promotedOfferChecked = false; promotedIceUp = false
         reconnect = ReconnectPolicy(isCaller = isOutgoing)
+        escalation = RelayEscalation()
     }
 
     private fun incoming(id: String, contact: Contact, device: String, ring: CallSignalPayload): List<CallEffect> {
@@ -730,6 +734,13 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         return emptyList()
     }
 
+    /** A restart during a reconnect counts as an attempt; a path change while connected does not. */
+    private fun relayOnlyBeforeRestart(): List<CallEffect> {
+        if (state?.phase != CallPhase.Reconnecting) return emptyList()
+        val n = escalation.restartStarted() ?: return emptyList()
+        return listOf(CallEffect.SetRelayOnly(n))
+    }
+
     private fun reconnectActions(actions: List<ReconnectAction>): List<CallEffect> {
         if (!isLive) return emptyList()
         val fx = mutableListOf<CallEffect>()
@@ -743,15 +754,18 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
                     val now = clock.nowMs()
                     // Nothing to restart before the first offer and answer; never offer while we owe an answer.
                     if (!negotiated() || owesAnswer(now) || offerOutstanding(now)) continue
+                    fx += relayOnlyBeforeRestart()
                     renegotiateOutstanding = true
                     outstandingSince = now
                     fx += CallEffect.RestartIce(AudioProfile.forMode(ownCeiling))
                 }
                 ReconnectAction.RequestRestart -> {
                     if (!negotiated() || owesAnswer(clock.nowMs())) continue
+                    fx += relayOnlyBeforeRestart()
                     fx += CallEffect.SendFrame(CallFrame.SIGNAL, CallSignalPayload(Kind.renegotiate, callID))   // callee asks; no SDP
                 }
                 ReconnectAction.Recovered -> {
+                    escalation.recovered()
                     markActive()
                     update { it.copy(phase = CallPhase.Active, banner = null) }
                     fx += CallEffect.Publish(state)

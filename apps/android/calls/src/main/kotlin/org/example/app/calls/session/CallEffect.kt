@@ -28,6 +28,9 @@ sealed interface CallEffect {
     /** Fetch ICE servers, then set up the peer connection. */
     data class ConfigureMedia(val policy: IceTransportPolicy, val video: Boolean) : CallEffect
 
+    /** Reconnect: from now on this call uses relay candidates only (ICE transport policy relay), before the restart offer. */
+    data class SetRelayOnly(val attempt: Int) : CallEffect
+
     /** Make a local offer; the engine replies with [CallEvent.LocalOffer]. */
     sealed interface MakeOffer : CallEffect {
         val receive: AudioProfile

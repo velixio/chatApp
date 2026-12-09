@@ -131,6 +131,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     private var mainObserver: Observer? = null
     private var iceServers: List<IceServer> = emptyList()
     private var icePolicy = IceTransportPolicy.All
+    @Volatile private var configuredAsCaller = false
     private var muted = false
     private var audioOpen = false
     private val previews = LinkedHashMap<String, PreviewConnection>() // early video, caller: one connection per ringing callee device
@@ -212,6 +213,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         synchronized(lock) {
             this.iceServers = iceServers
             icePolicy = policy
+            configuredAsCaller = caller
         }
         val observer = Observer(null)
         val peer = f.createPeerConnection(rtcConfig(iceServers, policy, caller), observer) ?: throw MediaSessionException("no peer connection")
@@ -349,6 +351,16 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
 
     private fun remoteAudioOf(peer: PeerConnection, sender: RtpSender): MediaStreamTrack? =
         peer.transceivers.firstOrNull { it.sender.id() == sender.id() }?.receiver?.track()
+
+    override suspend fun setRelayOnly(): Boolean {
+        val peer = synchronized(lock) { pc } ?: return false
+        return try {
+            val config = rtcConfig(synchronized(lock) { iceServers }, IceTransportPolicy.Relay, configuredAsCaller)
+            peer.setConfiguration(config).also { ok -> if (ok) synchronized(lock) { icePolicy = IceTransportPolicy.Relay } }
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     override suspend fun makeOffer(receive: AudioProfile, iceRestart: Boolean): String {
         val peer = requirePc()

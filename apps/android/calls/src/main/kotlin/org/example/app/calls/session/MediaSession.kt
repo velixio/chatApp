@@ -24,6 +24,12 @@ interface MediaSession {
 
     /** Called once, when the camera's first frame reaches the local picture (the call's phase timing). The default never calls it. */
     fun setFirstLocalFrameHandler(handler: () -> Unit) {}
+    /**
+     * Reconnect: from now on this connection uses relay candidates only (ICE transport policy relay); it takes effect with
+     * the next ICE restart and lasts until the call ends. Returns false when the configuration was refused; the normal
+     * restart goes on either way.
+     */
+    suspend fun setRelayOnly(): Boolean = true
     suspend fun makeOffer(receive: AudioProfile, iceRestart: Boolean): String
     suspend fun acceptOffer(sdp: String, send: AudioProfile, receive: AudioProfile): String
     suspend fun acceptAnswer(sdp: String, send: AudioProfile)

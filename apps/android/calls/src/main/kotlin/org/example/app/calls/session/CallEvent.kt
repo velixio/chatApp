@@ -100,6 +100,9 @@ sealed interface CallEvent {
     data class Stats(val stats: MediaStats) : CallEvent
     data object PathChanged : CallEvent
 
+    /** The engine reports whether the server gave a relay for this call (and the call is not already relay-only). */
+    data class RelayAvailable(val on: Boolean) : CallEvent
+
     /** Media, ICE or sealing failed on this device. Ends as failed; a ringing callee does not touch the server. */
     data object LocalFailure : CallEvent
 

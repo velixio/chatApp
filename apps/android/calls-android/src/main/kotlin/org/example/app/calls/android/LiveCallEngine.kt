@@ -56,6 +56,7 @@ import org.example.app.core.chats.Contact
 import org.example.app.core.log.AppLog
 import org.example.app.core.log.LogBy
 import org.example.app.core.log.LogField
+import org.example.app.core.log.LogKind
 import org.example.app.core.log.LogOp
 import org.example.app.push.IncomingCallSink
 import org.example.app.push.MissedCallRecorder
@@ -488,6 +489,7 @@ class LiveCallEngine(
             else -> { inviteJob?.join(); send(effect) }
         }
         is CallEffect.ConfigureMedia -> configure(effect)
+        is CallEffect.SetRelayOnly -> setRelayOnly(effect)
         is CallEffect.MakeOffer -> mediaStep { CallEvent.LocalOffer(it.makeOffer(effect.receive, iceRestart = effect is CallEffect.RestartIce)) }
         is CallEffect.AcceptOffer -> mediaStep { CallEvent.LocalAnswer(it.acceptOffer(effect.sdp, effect.send, effect.receive)) }
         is CallEffect.AcceptAnswer -> mediaStep { it.acceptAnswer(effect.sdp, effect.send); null }
@@ -702,12 +704,27 @@ class LiveCallEngine(
             if (effect.policy == org.example.app.calls.policy.IceTransportPolicy.Relay && !hasTurn(servers)) return CallEvent.LocalFailure
             s.configure(servers, effect.policy, effect.video, caller = outgoing)
             phase("pc.configured")
-            null
+            CallEvent.RelayAvailable(effect.policy == org.example.app.calls.policy.IceTransportPolicy.All && hasTurn(servers))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             CallEvent.LocalFailure
         }
+    }
+
+    /** Reconnect through the relay: a refused configuration is logged and the normal restart goes on. */
+    private suspend fun setRelayOnly(effect: CallEffect.SetRelayOnly): CallEvent? {
+        val s = session ?: return null
+        val ok = try {
+            s.setRelayOnly()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        val fields = arrayOf(LogField.kind(LogKind.RelayOnly), LogField.attempt(effect.attempt))
+        if (ok) AppLog.ok(LogOp.CallsReconnect, *fields) else AppLog.fail(LogOp.CallsReconnect, *fields)
+        return null
     }
 
     /** A preview that cannot be set up is dropped and the call goes on: it never fails the call. */
