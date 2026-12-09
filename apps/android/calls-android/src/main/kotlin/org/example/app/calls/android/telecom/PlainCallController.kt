@@ -32,16 +32,20 @@ class PlainCallController(private val context: Context, ringer: Ringer = SystemR
 
     /** Throws when the call service cannot start (ForegroundServiceStartNotAllowedException): the engine fails the call. */
     override fun reportAnswered(callId: String, video: Boolean) {
-        ringing.dismiss()
+        ringing.dismiss(callId)
         calls[callId]?.let { CallService.answered(context, it, sendVideo = video) }
     }
 
     override fun reportActive(callId: String) = Unit
 
     override fun reportEnded(callId: String, reason: CallEndReason) {
-        ringing.dismiss()
+        ringing.dismiss(callId)
         calls.remove(callId)
-        CallService.stop(context)
+        CallService.stop(context, callId)
+    }
+
+    override fun reportRingEnded(callId: String, reason: CallEndReason) {
+        ringing.dismiss(callId)
     }
 
     override fun reportMissed(call: CallInfo) = CallNotifications.missed(context, call)

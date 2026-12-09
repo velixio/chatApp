@@ -172,6 +172,7 @@ class LiveCallEngineTest {
         }
         override fun reportActive(callId: String) { log += "active:$callId" }
         override fun reportEnded(callId: String, reason: CallEndReason) { log += "ended:$callId:$reason" }
+        override fun reportRingEnded(callId: String, reason: CallEndReason) { log += "ringended:$callId:$reason" }
         override fun reportMissed(call: CallInfo) { log += "missed:${call.callId}" }
     }
 
@@ -568,6 +569,22 @@ class LiveCallEngineTest {
         assertEquals(CallFrame.DECLINE, h.signaling.frames.last())
         assertTrue(!h.engine.hangupPending.value)
         assertEquals("ended:c1:Declined", h.controller.log.last())
+    }
+
+    @Test
+    fun declineEndsTheRingingAtOnceEvenWhenTheDeclineCannotBeSent() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.engine.ring(ring())
+        runCurrent()
+        h.signaling.declineFailures = 1000
+        h.engine.decline()
+        runCurrent()
+        assertTrue(h.engine.hangupPending.value, "the socket is kept for the retry")
+        assertEquals("ringended:c1:Declined", h.controller.log.last(), "ringtone, notification and Telecom end now")
+        advanceTimeBy(HangupDelivery.BUDGET_MS + 100)
+        runCurrent()
+        assertEquals("ended:c1:Declined", h.controller.log.last(), "the rest is released when the decline settles")
+        assertTrue(!h.engine.hangupPending.value)
     }
 
     @Test

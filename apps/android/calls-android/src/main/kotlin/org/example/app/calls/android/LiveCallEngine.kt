@@ -528,7 +528,7 @@ class LiveCallEngine(
         }
         if (isClosing(frame.type)) {
             val stuck = synchronized(hangupLock) {
-                closingInFlight += id
+                closingInFlight += id // from now the pump sends no more signals of this call
                 _hangupPending.value = true
                 signalInFlight?.takeIf { it.first == id }?.second
             }
@@ -546,8 +546,12 @@ class LiveCallEngine(
     }
 
     private suspend fun sendSignal(item: OutFrame) {
-        val job = scope.launch { sendQueued(item) }
-        synchronized(hangupLock) { signalInFlight = item.callID to job }
+        // Checked and registered under the lock the hang-up takes: either the call is already closing (skip), or the hang-up cancels this job.
+        val job = synchronized(hangupLock) {
+            if (item.callID in closingInFlight) return
+            scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { sendQueued(item) }.also { signalInFlight = item.callID to it }
+        }
+        job.start()
         job.join()
         synchronized(hangupLock) { if (signalInFlight?.second === job) signalInFlight = null }
     }
@@ -762,7 +766,10 @@ class LiveCallEngine(
                 val waits = synchronized(hangupLock) {
                     (id in closingInFlight).also { if (it) endReportWaiting[id] = phase.reason }
                 }
+                // A call that never connected (declined, ring cancelled) ends its ringing now; only the service waits for the send.
+                val neverConnected = before == null || before == CallPhase.Incoming || before == CallPhase.Ringing
                 if (!waits) safely { controller.reportEnded(id, phase.reason) }
+                else if (neverConnected) safely { controller.reportRingEnded(id, phase.reason) }
                 null
             }
         }
