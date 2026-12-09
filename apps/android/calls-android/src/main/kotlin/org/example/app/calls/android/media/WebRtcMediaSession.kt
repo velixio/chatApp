@@ -590,7 +590,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     override suspend fun stats(): MediaStats {
         val raw = rawStats()
         // The adaptor reads an estimate at the ceiling as capped.
-        return synchronized(lock) { aggregator.aggregate(raw).copy(bweCeiling = bweMax?.toDouble(), captureStarts = captureStarts) }
+        return synchronized(lock) { aggregator.aggregate(raw, sendingVideo = videoTrack?.enabled() == true).copy(bweCeiling = bweMax?.toDouble(), captureStarts = captureStarts) }
     }
 
     override suspend fun close() {

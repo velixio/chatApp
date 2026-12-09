@@ -78,6 +78,26 @@ class CallRecordOutboxTest {
     }
 
     @Test
+    fun otherClientErrorsDropTheRecordButRetryableOnesKeepIt() = runBlocking {
+        for (status in listOf(400, 403, 404, 413, 422)) assertTrue(CallRecordOutbox.refused(status), "$status")
+        for (status in listOf(401, 408, 429, 0, 500, 503)) assertTrue(!CallRecordOutbox.refused(status), "$status")
+        val o = CallRecordOutbox(MemoryStore())
+        o.submit(rec(1), failWith(ServerException(403, "forbidden", null, null))) { dropped += it }
+        assertEquals(listOf(403), dropped)
+        assertTrue(o.pending().isEmpty())
+    }
+
+    @Test
+    fun clearEmptiesTheQueueAndTheFile() {
+        val store = MemoryStore()
+        val o = CallRecordOutbox(store)
+        o.add(rec(1))
+        o.clear()
+        assertTrue(o.pending().isEmpty())
+        assertTrue(CallRecordOutbox(store).pending().isEmpty())
+    }
+
+    @Test
     fun anUnexpectedErrorKeepsTheRecords() = runBlocking {
         val o = CallRecordOutbox(MemoryStore())
         o.submit(rec(1), failWith(java.io.IOException("x"))) { dropped += it }

@@ -43,6 +43,20 @@ object CallRecordsOutbox {
         box.flush(api::upload) { status -> AppLog.fail(LogOp.CallsRecord, LogField.code(status)) }
     }
 
+    /** Sign-out: forgets every unsent record and deletes the file, so none can upload under another account. */
+    @Synchronized
+    fun clear(context: Context) {
+        outbox?.clear()
+        outbox = null
+        val file = File(context.applicationContext.filesDir, FILE)
+        File(file.parentFile, "$FILE.tmp").delete()
+        if (file.exists() && !file.delete()) error("call records not deleted")
+    }
+
+    internal fun queue(context: Context, record: kotlinx.serialization.json.JsonObject) = outbox(context).add(record)
+
+    internal fun pendingCount(context: Context): Int = outbox(context).pending().size
+
     private const val FILE = "call_records.json"
 
     private class FileStore(private val file: File) : CallRecordStore {

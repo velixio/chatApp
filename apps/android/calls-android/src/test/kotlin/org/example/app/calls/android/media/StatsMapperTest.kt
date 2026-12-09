@@ -182,6 +182,15 @@ class StatsMapperTest {
     }
 
     @Test
+    fun noSendLimitWhileTheCameraIsOff() {
+        val s = MediaStatsAggregator().aggregate(
+            listOf(RawStat("OV", "outbound-rtp", strings = mapOf("kind" to "video", "qualityLimitationReason" to "cpu"))),
+            sendingVideo = false,
+        )
+        assertNull(s.videoLimit)
+    }
+
+    @Test
     fun qualityFieldsAreEmptyWithoutVideoOrPair() {
         val s = MediaStatsAggregator().aggregate(listOf(RawStat("A", "inbound-rtp", strings = mapOf("kind" to "audio"))))
         assertNull(s.pathLocal)

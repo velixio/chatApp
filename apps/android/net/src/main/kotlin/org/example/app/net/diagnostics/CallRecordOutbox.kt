@@ -49,7 +49,7 @@ class CallRecordOutbox(private val store: CallRecordStore, private val cap: Int 
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: ServerException) {
-                    if (e.status != 400) return
+                    if (!refused(e.status)) return
                     onDropped(e.status)
                 } catch (_: Exception) {
                     return
@@ -57,6 +57,13 @@ class CallRecordOutbox(private val store: CallRecordStore, private val cap: Int 
                 remove(next)
             }
         }
+    }
+
+    /** Empties the queue (sign-out): nothing unsent may reach the next account. */
+    @Synchronized
+    fun clear() {
+        items.clear()
+        save()
     }
 
     @Synchronized
@@ -82,5 +89,8 @@ class CallRecordOutbox(private val store: CallRecordStore, private val cap: Int 
 
     companion object {
         const val CAP = 20
+
+        /** A 4xx other than 401, 408 and 429 will be refused again: drop it so one bad record cannot block the queue. */
+        fun refused(status: Int): Boolean = status in 400..499 && status != 401 && status != 408 && status != 429
     }
 }

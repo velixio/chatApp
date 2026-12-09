@@ -59,7 +59,8 @@ class MediaStatsAggregator {
     private var lastReceived = 0.0
     private var lastLost = 0.0
 
-    fun aggregate(stats: List<RawStat>): MediaStats {
+    /** [sendingVideo]: the camera is on; the send limit is only meaningful then. */
+    fun aggregate(stats: List<RawStat>, sendingVideo: Boolean = true): MediaStats {
         val byId = stats.associateBy { it.id }
         val transport = stats.firstOrNull { it.type == "transport" }
 
@@ -90,7 +91,7 @@ class MediaStatsAggregator {
                     videoFreezeCount = out.videoFreezeCount + (s.numbers["freezeCount"] ?: 0.0).toInt(),
                     videoFreezeSeconds = out.videoFreezeSeconds + (s.numbers["totalFreezesDuration"] ?: 0.0),
                 )
-                if (s.type == "outbound-rtp") out = out.copy(videoLimit = s.strings["qualityLimitationReason"] ?: out.videoLimit)
+                if (s.type == "outbound-rtp" && sendingVideo) out = out.copy(videoLimit = s.strings["qualityLimitationReason"] ?: out.videoLimit)
             }
             if (kind != "audio") continue
             val codec = s.strings["codecId"]?.let { byId[it] }?.strings?.get("mimeType")

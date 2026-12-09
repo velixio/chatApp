@@ -18,7 +18,7 @@ import org.example.app.calls.quality.CallOutcome
 import org.example.app.calls.quality.CallQualityRecord
 import org.example.app.calls.quality.CallQualityTracker
 import org.example.app.calls.quality.CallRole
-import org.example.app.calls.quality.DataModeWord
+import org.example.app.core.calls.DataModePolicy
 import org.example.app.calls.session.CallEffect
 import org.example.app.calls.session.CallEvent
 import org.example.app.calls.session.CallFrame
@@ -397,13 +397,13 @@ class LiveCallEngine(
     private fun handle(event: CallEvent): List<CallEffect> {
         when (event) {
             is CallEvent.Start -> {
-                quality = CallQualityTracker(CallRole.Caller, clock, wallClock(), pendingTapMs ?: clock.nowMs(), onQualityRecord)
+                quality = CallQualityTracker(CallRole.Caller, event.callID, clock, wallClock(), pendingTapMs ?: clock.nowMs(), onQualityRecord)
                 phases = CallPhaseTimer(event.callID, caller = true, clock)
                 phase("call.tap", pendingTapMs)
                 pendingTapMs = null
             }
             is CallEvent.Incoming -> {
-                quality = CallQualityTracker(CallRole.Callee, clock, wallClock(), null, onQualityRecord)
+                quality = CallQualityTracker(CallRole.Callee, event.callID, clock, wallClock(), null, onQualityRecord)
                 phases = CallPhaseTimer(event.callID, caller = false, clock)
                 phase("ring.received")
             }
@@ -747,10 +747,12 @@ class LiveCallEngine(
     private fun neverRang(
         outcome: CallOutcome, video: Boolean, role: CallRole = CallRole.Callee, why: CallEndWhy = CallEndWhy.Other,
     ): CallQualityRecord =
-        CallQualityTracker.neverRang(
-            role, wallClock(), video, outcome,
-            CallQualityTracker.netKind(callContext(false).network), DataModeWord.Balanced, why,
-        )
+        callContext(false).let { c ->
+            CallQualityTracker.neverRang(
+                role, wallClock(), video, outcome, CallQualityTracker.netKind(c.network),
+                CallQualityTracker.dataModeWord(DataModePolicy.ceiling(c.server, c.settings.call, c.network, null)), why,
+            )
+        }
 
     private fun callContext(contact: Boolean): CallContext {
         val c = context(contact).copy(canShowPreview = previewVisible && unlockedAndOn())

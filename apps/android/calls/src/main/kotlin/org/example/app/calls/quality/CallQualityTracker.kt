@@ -21,6 +21,8 @@ import kotlin.math.roundToLong
  */
 class CallQualityTracker(
     private val role: CallRole,
+    /** Only to tell this call's server frames from another call's; never put in the record. */
+    private val callId: String,
     private val clock: Clock,
     wallNowMs: Long,
     /** Monotonic time of the tap (caller) or null (callee: the answer sets it). */
@@ -50,7 +52,7 @@ class CallQualityTracker(
             CallEvent.Hangup -> localHangup = true
             CallEvent.Decline -> localDecline = true
             CallEvent.LocalFailure -> localFailure = true
-            is CallEvent.Server -> (e.event as? CallServerEvent.Ended)?.let { remoteReason = it.reason }
+            is CallEvent.Server -> (e.event as? CallServerEvent.Ended)?.takeIf { it.callID == callId }?.let { remoteReason = it.reason }
             is CallEvent.Media -> (e.event as? MediaEvent.IceStateChanged)?.let {
                 recorder.iceState(now, it.state)
                 if (it.state == org.example.app.calls.policy.IceState.Failed) iceFailed = true

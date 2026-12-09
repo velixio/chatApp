@@ -29,7 +29,7 @@ class CallQualityTrackerTest {
     private val records = mutableListOf<CallQualityRecord>()
 
     private fun tracker(role: CallRole = CallRole.Caller) =
-        CallQualityTracker(role, clock, wallNowMs = 1_700_000_000_000L, setupStartMs = clock.nowMs()) { records += it }
+        CallQualityTracker(role, "c", clock, wallNowMs = 1_700_000_000_000L, setupStartMs = clock.nowMs()) { records += it }
 
     private fun state(
         phase: CallPhase = CallPhase.Ringing, videoCall: Boolean = false, videoOn: Boolean = false,
@@ -107,6 +107,14 @@ class CallQualityTrackerTest {
     }
 
     @Test
+    fun aBusyEndForAnotherCallIsIgnored() {
+        val t = tracker()
+        t.event(CallEvent.Server(CallServerEvent.Ended("other-call", "busy")))
+        t.end(CallEndReason.Failed)
+        assertEquals(CallOutcome.Failed, records.single().outcome)
+    }
+
+    @Test
     fun failedAfterIceFailed() {
         val t = tracker()
         t.ice(IceState.Checking)
@@ -176,7 +184,7 @@ class CallQualityTrackerTest {
 
     @Test
     fun calleeSetupStartsAtAnswer() {
-        val t = CallQualityTracker(CallRole.Callee, clock, 1_700_000_000_000L, setupStartMs = null) { records += it }
+        val t = CallQualityTracker(CallRole.Callee, "c", clock, 1_700_000_000_000L, setupStartMs = null) { records += it }
         clock.now += 5_000 // ringing
         t.event(CallEvent.Answer(video = false))
         clock.now += 1_200
