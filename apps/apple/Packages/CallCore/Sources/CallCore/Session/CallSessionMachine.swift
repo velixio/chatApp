@@ -558,6 +558,7 @@ public struct CallSessionMachine: Sendable {
     private mutating func stats(_ s: MediaStats) -> [CallEffect] {
         guard isLive, state?.phase == .active || state?.phase == .reconnecting else { return [] }
         let out = adaptor.ingest(s)
+        if let change = out.change { Self.log(change.logLine) }
         update {
             $0.effectiveMode = out.mode
             $0.quality = out.quality

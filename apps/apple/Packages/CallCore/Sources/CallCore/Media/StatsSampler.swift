@@ -14,8 +14,9 @@ public actor StatsSampler {
 
     public func sample() async -> MediaStats {
         let raw = await source.rawStats()
-        if let line = CallDiagnostics.videoStatsLine(raw) { CallDiagnostics.log(line) }
+        let stats = aggregator.aggregate(raw)
+        if let line = CallDiagnostics.videoStatsLine(raw, derived: stats) { CallDiagnostics.log(line) }
         if let line = icePath.update(raw) { CallDiagnostics.log(line) }
-        return aggregator.aggregate(raw)
+        return stats
     }
 }

@@ -41,7 +41,14 @@ import Testing
         #expect(line == "videoStats out[bytesSent=1000 framesEncoded=5 framesSent=4 encoder=VideoToolbox limit=none target=90000 size=320x180 "
                 + "fps=15 resChanges=2] "
                 + "in[bytesReceived=500 framesReceived=9 framesDecoded=8 pli=1 decoder=VideoToolbox fps=30 freezes=3 freezeSecs=1.25 "
-                + "dropped=4 nack=7] availableOutgoing=75000")
+                + "dropped=4 nack=7] availableOutgoing=75000 "
+                + "loss=nil jitterMs=nil rttMs=nil targetKbps=nil sentKbps=nil")
+        let withStats = CallDiagnostics.videoStatsLine(
+            [RawStat(id: "o", type: "outbound-rtp", strings: ["kind": "video"])],
+            derived: MediaStats(roundTripTime: 0.0324, jitter: 0.0071, videoLossFraction: 0.0134, videoSentBps: 412_000, videoTargetBps: 650_000))
+        #expect(withStats?.hasSuffix("loss=1.3 jitterMs=7 rttMs=32 targetKbps=650 sentKbps=412") == true)
+        #expect(TierChange(from: .p540, to: .p720, reason: .healthy).logLine == "tier p540->p720 reason=healthy")
+        #expect(TierChange(from: .p180, to: nil, reason: .estimate).logLine == "tier p180->off reason=estimate")
     }
 
     @Test func videoStatsMissingFieldsReadNil() {
