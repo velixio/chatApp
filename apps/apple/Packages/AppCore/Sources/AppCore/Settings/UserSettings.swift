@@ -1,8 +1,8 @@
 /// The user's call data settings.
 public struct CallSettings: Equatable, Codable, Sendable {
     public var callDataMode: ModePreference = .auto
-    public var mobileDataLimit: DataMode = .dataSaver
-    public var videoOffOnMobile = true
+    public var mobileDataLimit: DataMode = .balanced
+    public var videoOffOnMobile = false
 
     public init() {}
 }

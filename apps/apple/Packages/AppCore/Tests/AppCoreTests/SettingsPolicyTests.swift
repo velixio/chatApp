@@ -27,7 +27,7 @@ import Testing
     let server = ServerPolicy(defaultPreference: .fixed(.balanced), maximum: .high, defaultIPHiding: .always, requiresInvite: false, host: "x.org")
     let s = UserSettings.initial(from: server)
     #expect(s.call.callDataMode == .fixed(.balanced) && s.ipHiding == .always)
-    #expect(s.call.mobileDataLimit == .dataSaver && s.call.videoOffOnMobile && !s.findByEmail)
+    #expect(s.call.mobileDataLimit == .balanced && !s.call.videoOffOnMobile && !s.findByEmail)
 }
 
 @Test func syncScopes() {

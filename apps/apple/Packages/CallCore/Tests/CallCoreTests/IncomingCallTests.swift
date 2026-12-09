@@ -80,8 +80,11 @@ private func active(video: Bool = false) -> (CallSessionMachine, ManualClock) {
         #expect(cfg < fx.firstIndex(of: .makeOffer(receive: .for(ceiling), iceRestart: false))!)
     }
 
-    @Test func mobileDataStartsVideoOff() {
-        let (_, _, fx) = ringing(video: true, context: ctx(network: .mobile))
+    @Test func mobileDataStartsVideoOffWhenThePersonChoseThat() {
+        var s = UserSettings(ipHiding: .nonContacts)
+        s.call.videoOffOnMobile = true
+        let c = CallContext(server: server, settings: s, network: .mobile, isContact: true)
+        let (_, _, fx) = ringing(video: true, context: c)
         #expect(fx.contains(.configureMedia(policy: .all, video: false)))
     }
 
@@ -93,6 +96,36 @@ private func active(video: Bool = false) -> (CallSessionMachine, ManualClock) {
         #expect(m.state?.isVideoOn == true)
     }
 
+    /// The camera start depends only on this device: a caller in data saver does not turn off the camera of a callee on
+    /// Wi-Fi. The quality ceiling still uses both sides, so the video starts at the lowest tier.
+    @Test func calleeOnWifiStartsVideoWhenCallerIsInDataSaver() {
+        var (m, _, _) = ringing(video: true, ceiling: .dataSaver)
+        _ = m.handle(.localOffer(sdp(myFP)))
+        let fx = m.handle(.answer(video: true))
+        #expect(m.state?.isVideoOn == true)
+        #expect(fx.contains { if case .setVideo(let t, _) = $0 { t == .p180 } else { false } })
+    }
+
+    @Test func calleeInOwnDataSaverStartsVideoOffWhateverTheCallerSends() {
+        var s = UserSettings(ipHiding: .nonContacts)
+        s.call.mobileDataLimit = .dataSaver
+        let c = CallContext(server: server, settings: s, network: .mobile, isContact: true)
+        var (m, _, _) = ringing(video: true, context: c, ceiling: .high)
+        _ = m.handle(.localOffer(sdp(myFP)))
+        let fx = m.handle(.answer(video: true))
+        #expect(m.state?.isVideoOn == false)
+        #expect(!fx.contains { if case .setVideo = $0 { true } else { false } })
+    }
+
+    /// New defaults: Balanced on mobile data and video not switched off, so a mobile callee gets video at 360p at most.
+    @Test func calleeOnMobileDataWithDefaultsStartsVideoCappedByTheCaller() {
+        var (m, _, _) = ringing(video: true, context: ctx(network: .mobile), ceiling: .dataSaver)
+        _ = m.handle(.localOffer(sdp(myFP)))
+        let fx = m.handle(.answer(video: true))
+        #expect(m.state?.isVideoOn == true)
+        #expect(fx.contains { if case .setVideo(let t, _) = $0 { t == .p180 } else { false } })
+    }
+
     @Test func calleeAnswerAsAudioStartsNoVideo() {
         var (m, _, _) = ringing(video: true)
         _ = m.handle(.localOffer(sdp(myFP)))
@@ -100,8 +133,17 @@ private func active(video: Bool = false) -> (CallSessionMachine, ManualClock) {
         #expect(!fx.contains { if case .setVideo = $0 { true } else { false } })
     }
 
-    @Test func callerOnExpensiveNetworkStartsVideoOff() {
+    @Test func callerOnMobileDataStartsVideoByDefault() {
         var m = CallSessionMachine(context: ctx(network: .mobile), clock: ManualClock())
+        let fx = m.handle(.start(contact: bob, video: true, callID: "c1"))
+        #expect(fx.contains { if case .setVideo(let t, _) = $0 { t == .p360 } else { false } })
+        #expect(m.state?.isVideoOn == true)
+    }
+
+    @Test func callerOnExpensiveNetworkStartsVideoOff() {
+        var s = UserSettings(ipHiding: .nonContacts)
+        s.call.videoOffOnMobile = true
+        var m = CallSessionMachine(context: CallContext(server: server, settings: s, network: .mobile, isContact: true), clock: ManualClock())
         let fx = m.handle(.start(contact: bob, video: true, callID: "c1"))
         #expect(fx.contains(.configureMedia(policy: .all, video: true)))   // invite still says video
         #expect(!fx.contains { if case .setVideo = $0 { true } else { false } })
@@ -341,9 +383,9 @@ private func active(video: Bool = false) -> (CallSessionMachine, ManualClock) {
 
     // MARK: Fix round 1
 
-    @Test func calleeVideoStartOffUsesEffectiveCeiling() {
+    @Test func calleeVideoStartIgnoresTheCallersCeiling() {
         let (_, _, fx) = ringing(video: true, ceiling: .dataSaver)
-        #expect(fx.contains(.configureMedia(policy: .all, video: false)))
+        #expect(fx.contains(.configureMedia(policy: .all, video: true)))
     }
 
     @Test func callerIgnoresRestartRequestWhileOfferOutstanding() {

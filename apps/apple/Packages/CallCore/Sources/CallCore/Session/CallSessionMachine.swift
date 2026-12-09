@@ -194,7 +194,8 @@ public struct CallSessionMachine: Sendable {
         ringHadPreview = ring.preview == true
         let video = ring.video ?? false
         let ceiling = ownCeiling
-        videoStartsOff = VideoLadder.startsOff(ceiling: effectiveCeiling, network: context.network, settings: context.settings.call)
+        // The camera start depends on this device only; the quality ceiling below still uses both sides.
+        videoStartsOff = VideoLadder.startsOff(ceiling: ownCeiling, network: context.network, settings: context.settings.call)
         adaptor = QualityAdaptor(ceiling: effectiveCeiling, videoWanted: false)
         lastSentMode = adaptor.currentMode
         lastSentTier = nil
