@@ -243,13 +243,11 @@ final class LiveCallEngine {
 
     private func handleRing(callID: String, from account: String, device: String, video: Bool, payload: Data) async {
         if let runner, runner.callID == callID { return }   // the push path already has it
-        // The ring must come from the device the server names: the MLS credential's device binds the call to it.
-        guard let opened = try? await sealer.open(payload, from: account), opened.senderDeviceID == device,
-              opened.payload.kind == .ring, opened.payload.callID == callID else { return }
         guard !hasLiveCall else {
             log.debug("ring ignored: already in a call")
-            // Busy: this device was rung while in another call, by a ring that passed the checks above. One quality
-            // record per ringing call.
+            // Busy: this device was rung while in another call. The ring is not verified at this point (it is not
+            // opened while busy), so a forged one can make a record; the one-record-per-call-ID dedup, the queue cap
+            // of 20 and the server's rate limit bound that.
             if lastBusyCallID != callID {
                 lastBusyCallID = callID
                 let mode = DataModePolicy.ceiling(server: server, settings: settings.call, network: network, inCall: nil)
@@ -257,6 +255,9 @@ final class LiveCallEngine {
             }
             return
         }
+        // The ring must come from the device the server names: the MLS credential's device binds the call to it.
+        guard let opened = try? await sealer.open(payload, from: account), opened.senderDeviceID == device,
+              opened.payload.kind == .ring, opened.payload.callID == callID else { return }
         let ring = opened.payload
         let contact = chat.contact(id: account)
             ?? Contact(id: account, displayName: String(localized: "Unknown"), username: "")
