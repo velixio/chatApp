@@ -387,6 +387,7 @@ class RoomRepository(
         )
     }
     override fun attachment(id: String) = messages.attachment(id, clock())?.toRecord()
+    override fun attachmentOwner(id: String): String? = messages.attachmentOwner(id)
     override fun attachmentForMessage(messageId: String) = messages.attachmentForMessage(messageId, clock())?.toRecord()
     override fun setAttachmentState(id: String, state: String, downloaded: Long, localPath: String?) {
         requireState(state)

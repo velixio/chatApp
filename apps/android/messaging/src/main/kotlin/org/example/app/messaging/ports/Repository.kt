@@ -424,6 +424,8 @@ interface Repository {
     // attachments
     fun upsertAttachment(a: AttachmentRecord)
     fun attachment(id: String): AttachmentRecord?
+    /** The message that holds an attachment ID, whatever its state, expired or not; null when no row has the ID. */
+    fun attachmentOwner(id: String): String?
     fun attachmentForMessage(messageId: String): AttachmentRecord?
     fun setAttachmentState(id: String, state: String, downloaded: Long, localPath: String?)
 
