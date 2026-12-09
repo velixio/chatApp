@@ -302,10 +302,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Fetch the RNNoise model (checksum verified)
         run: scripts/android-fetch-rnnoise-model.sh
+      - name: Set the default server
+        env:
+          SERVER_HOST: ${{ vars.SERVER_HOST }}
+        run: bash scripts/android-set-server.sh
       - name: Build the unsigned release bundle (no signing properties are set on CI)
         working-directory: apps/android
         env:
           APP_ID: ${{ vars.APP_ID }}
+          PUSH_GATEWAY_URL: ${{ vars.PUSH_GATEWAY_URL }}
+          PUSH_GATEWAY_KEY: ${{ vars.PUSH_GATEWAY_KEY }}
+          FCM_PROJECT_ID: ${{ vars.FCM_PROJECT_ID }}
+          FCM_APP_ID: ${{ vars.FCM_APP_ID }}
+          FCM_API_KEY: ${{ vars.FCM_API_KEY }}
+          FCM_SENDER_ID: ${{ vars.FCM_SENDER_ID }}
+          # Optional: where opt-in crash reports go. Empty (a fork, or the variable not set) builds an app without reporting.
+          CRASH_REPORT_DSN: ${{ vars.CRASH_REPORT_DSN }}
         run: ./gradlew --no-daemon :app:bundleRelease :app:exportRuntimeDependencies
       - name: Bundle ABIs are exactly arm64-v8a, armeabi-v7a, x86_64; 16 KB alignment of 64-bit libraries
         run: scripts/check-android-bundle.sh --require libmlsffi.so apps/android/app/build/outputs/bundle/release/app-release.aab
