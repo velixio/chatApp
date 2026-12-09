@@ -1,5 +1,8 @@
 package org.example.app.push
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +25,7 @@ class AppFirebaseService : FirebaseMessagingService() {
     // callback for a new token.
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onNewToken(token: String) {
+        AppLog.ok(LogOp.PushToken)
         val sink = PushRuntime.registrationSink ?: return
         runBlocking(Dispatchers.Default) {
             kotlinx.coroutines.withTimeoutOrNull(PushDispatcher.BUDGET_MS) {
@@ -29,7 +33,8 @@ class AppFirebaseService : FirebaseMessagingService() {
                     sink.onFcmToken(token)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    AppLog.fail(LogOp.PushRegister, LogField.err(e))
                     // The app registers again at its next start.
                 }
             }

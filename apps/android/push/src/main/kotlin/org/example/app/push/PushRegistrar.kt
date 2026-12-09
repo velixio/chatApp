@@ -1,5 +1,7 @@
 package org.example.app.push
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogOp
 import java.net.URI
 import java.util.Locale
 import org.example.app.contracts.Hpke
@@ -46,6 +48,7 @@ class PushRegistrar(
         transport == PushTransport.Fcm && registration is PushRegistration.Fcm -> registerFcm(registration.token)
         transport == PushTransport.UnifiedPush && registration is PushRegistration.UnifiedPush -> {
             api.putUnifiedPush(registration.endpoint, registration.p256dh, registration.auth)
+            AppLog.ok(LogOp.PushRegister)
             deleteQuietly("fcm")
             true
         }
@@ -66,6 +69,7 @@ class PushRegistrar(
         if (normalise(named) != expected) return false
         val sealed = hpke.seal(gatewayKey, HpkeInfo.PUSH_HANDLE, FcmHandle.plaintext(token, appId))
         api.putFcm(sealed)
+        AppLog.ok(LogOp.PushRegister)
         deleteQuietly("unifiedpush")
         return true
     }

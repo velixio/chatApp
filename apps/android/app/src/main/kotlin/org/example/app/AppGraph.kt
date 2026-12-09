@@ -1,8 +1,10 @@
 package org.example.app
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 import android.content.Context
 import android.content.pm.PackageManager
-import android.util.Log
 import androidx.fragment.app.FragmentActivity
 import java.io.File
 import java.security.MessageDigest
@@ -120,7 +122,6 @@ import org.example.app.core.chats.LinkPreviewMaker
 import org.example.app.ui.lock.LockSwitch
 import org.example.app.ui.settings.SettingsStore
 
-private const val TAG = "AppGraph"
 private const val SHUTDOWN_MS = 10_000L
 /**
  * The status from the socket state, whether the session is gone and the network. A replaced or revoked socket, or a
@@ -290,7 +291,7 @@ class AppGraph(
                 },
             )
         } catch (e: Exception) {
-            Log.w(TAG, "connectivity callback failed: ${e.javaClass.simpleName}")
+            AppLog.fail(LogOp.AppTask, LogField.err(e))
         }
     }
 
@@ -340,7 +341,6 @@ class AppGraph(
         handleRevoked = deviceSync::handleRevoked,
         refreshDevices = { deviceListChanged.emit(Unit) },
         wipe = wipe,
-        log = { Log.w("OwnDevices", it) },
     ).start(socket.states, socket.events)
 
     /**
@@ -371,7 +371,7 @@ class AppGraph(
             try {
                 if (live) watcher.start() else watcher.stop()
             } catch (e: RuntimeException) {
-                Log.w(TAG, "network watcher: ${e.javaClass.simpleName}")
+                AppLog.fail(LogOp.AppTask, LogField.err(e))
             }
         }.launchIn(scope)
     }
@@ -553,15 +553,22 @@ class AppGraph(
             local.recordOwner(device.identity)
             accountActions.clearError() // a failure from the last account's sign-out must not show for this one
             val sessionScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
-            val session = LiveSession(
-                device, client, secrets, platform, appContext, hpke, sessionScope,
-                readReceiptsEnabled = { settingsStore.settings.value.readReceipts },
-                callContext = ::callContext,
-                callController = callController,
-                callSettings = { settingsStore.settings.value },
-                callMedia = callMedia,
-                callSealer = callSealer,
-            )
+            val openedAt = android.os.SystemClock.elapsedRealtime()
+            val session = try {
+                LiveSession(
+                    device, client, secrets, platform, appContext, hpke, sessionScope,
+                    readReceiptsEnabled = { settingsStore.settings.value.readReceipts },
+                    callContext = ::callContext,
+                    callController = callController,
+                    callSettings = { settingsStore.settings.value },
+                    callMedia = callMedia,
+                    callSealer = callSealer,
+                )
+            } catch (e: Exception) {
+                AppLog.fail(LogOp.SigninRestore, LogField.err(e), LogField.ms(android.os.SystemClock.elapsedRealtime() - openedAt))
+                throw e
+            }
+            AppLog.ok(LogOp.SigninRestore, LogField.ms(android.os.SystemClock.elapsedRealtime() - openedAt))
             liveSession = session
             liveSignals = makeSignals(sessionScope, EphemeralSignalChannel(session.ephemeral), session.chatStore, KvWitnessStore(session.repo))
                 .also { it.setForeground(visible) }
@@ -624,7 +631,7 @@ class AppGraph(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "$what failed: ${e.javaClass.simpleName}")
+            AppLog.fail(LogOp.AppTask, LogField.err(e))
             reportCode?.let { CrashReporter.report(it) }
         }
     }
@@ -831,7 +838,7 @@ class AppGraph(
             }
             var failure: Exception? = null
             val step: suspend (suspend () -> Unit) -> Unit = { body ->
-                try { body() } catch (e: Exception) { failure = failure ?: e; Log.w(TAG, "wipe step failed: ${e.javaClass.simpleName}") }
+                try { body() } catch (e: Exception) { failure = failure ?: e; AppLog.fail(LogOp.SigninSignOut, LogField.err(e)) }
             }
             try {
                 step { local.markWipePending(kind) } // durable first

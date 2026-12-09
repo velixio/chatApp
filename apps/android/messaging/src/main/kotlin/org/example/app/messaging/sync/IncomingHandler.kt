@@ -25,6 +25,10 @@ import org.example.app.messaging.ports.ChatRecord
 import org.example.app.messaging.ports.Clock
 import org.example.app.messaging.ports.ConversationRecord
 import org.example.app.messaging.ports.MessageRecord
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogKind
+import org.example.app.core.log.LogOp
 import org.example.app.messaging.ports.RawInboxRecord
 import org.example.app.messaging.ports.Repository
 import org.example.app.messaging.send.SentSeqs
@@ -43,7 +47,7 @@ class IncomingHandler(
     val me: LocalDevice,
     private val clock: Clock,
     private val fold: (String) -> String = { it.lowercase(Locale.ROOT) },
-    private val log: (String) -> Unit = { System.err.println(it) },
+    private val log: (String) -> Unit = {},
     /** True when the bytes of a received profile photo decode as an image. The app passes its image decoder; the default accepts. */
     private val photoDecodable: (ByteArray) -> Boolean = { true },
     /** Where the full-size profile photos are cached: an older version's file goes when a newer profile arrives. */
@@ -148,6 +152,7 @@ class IncomingHandler(
     /** Keeps an item that cannot be applied (see [Parked]) and logs its IDs, never its content. */
     fun park(raw: RawInboxRecord, repo: Repository, reason: String) {
         Parked.save(repo, raw, reason)
+        AppLog.retry(LogOp.SyncParked, LogField.kind(if (raw.kind == "welcome") LogKind.Welcome else LogKind.Parked))
         log("${if (raw.kind == "welcome") "join_parked" else "item_parked"} reason=$reason conversation=${raw.conversationId} cursor=${raw.cursor}")
     }
 
@@ -210,6 +215,7 @@ class IncomingHandler(
         val chatId = conversation.chatId
         // The server's list is the authority for who is in a group: nothing from anyone else is shown, counted or applied.
         if (unlisted(account, conversation, repo)) {
+            AppLog.retry(LogOp.SyncParked, LogField.reason(LogKind.SenderNotListed))
             log("item_dropped reason=sender_not_listed conversation=${conversation.serverId} cursor=${raw.cursor}")
             return AppliedResult.Ignored
         }
@@ -331,7 +337,7 @@ class IncomingHandler(
             }
             is ContentEnvelope.CallSig -> AppliedResult.CallSignal(envelope.p, sender)
             is ContentEnvelope.Mode -> {
-                ModePin.pin(repo, conversation, envelope.m, clock.now(), log)
+                ModePin.pin(repo, conversation, envelope.m, clock.now())
                 AppliedResult.Ignored
             }
         }

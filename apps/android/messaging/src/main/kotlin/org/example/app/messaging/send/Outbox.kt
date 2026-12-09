@@ -21,6 +21,10 @@ import org.example.app.messaging.crypto.EscrowException
 import org.example.app.messaging.ports.Clock
 import org.example.app.messaging.ports.ConversationMode
 import org.example.app.messaging.ports.ConversationRecord
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogKind
+import org.example.app.core.log.LogOp
 import org.example.app.messaging.ports.MessageRecord
 import org.example.app.messaging.ports.MlsLock
 import org.example.app.messaging.ports.OutboxRecord
@@ -94,7 +98,6 @@ class Outbox(
     private val onEscrowRejected: () -> Unit = {},
     /** Called with the conversation's server ID after a send whose answer lists `missingDevices`. Must not block. */
     private val onMissingDevices: (String) -> Unit = {},
-    private val log: (String) -> Unit = { System.err.println(it) },
 ) : ControlSender {
     private val flushing = Mutex()
 
@@ -140,6 +143,7 @@ class Outbox(
         )
         queuedAtSync[limited.id] = syncOk()
         repo.enqueueSend(message, OutboxRecord(limited.id, chatId, data, 0, now))
+        AppLog.ok(LogOp.SendQueued, LogField.messageId(limited.id))
     }
 
     /**
@@ -236,8 +240,14 @@ class Outbox(
         val queuedAt = repo.message(item.messageId)?.receivedAt ?: envelope.at
         val stored = if (item.ciphertext != null && item.cipherEpoch != null && item.cipherConversation != null) StoredCiphertext(item.cipherConversation, item.cipherEpoch, item.ciphertext) else null
         return when (attempt(envelope, item.chatId, item.messageId, stored)) {
-            Outcome.Sent -> true.also { repo.completeSend(item.messageId, "sent") }
-            Outcome.Failed -> true.also { repo.completeSend(item.messageId, "failed") }
+            Outcome.Sent -> true.also {
+                repo.completeSend(item.messageId, "sent")
+                AppLog.ok(LogOp.SendSent, LogField.messageId(item.messageId), LogField.ms(clock.now() - queuedAt))
+            }
+            Outcome.Failed -> true.also {
+                repo.completeSend(item.messageId, "failed")
+                AppLog.fail(LogOp.SendFailed, LogField.messageId(item.messageId), LogField.attempt(item.attempts + 1))
+            }
             Outcome.Waiting -> { // a suspended answer
                 suspendedAtSync = syncOk()
                 false
@@ -252,6 +262,7 @@ class Outbox(
                     suspendedAtSync = synced
                 } else if (clock.now() - queuedAt > MAX_AGE_MS && synced > maxOf(queuedAtSync[item.messageId] ?: 0L, suspendedAtSync)) {
                     repo.completeSend(item.messageId, "failed")
+                    AppLog.fail(LogOp.SendGaveUp, LogField.messageId(item.messageId), LogField.ms(clock.now() - queuedAt))
                     return true
                 }
                 false
@@ -261,10 +272,12 @@ class Outbox(
                 // suspended one: a row never fails by age before a request has gone out for it in this run.
                 if (item.attempts + 1 >= MAX_ATTEMPTS || clock.now() - queuedAt > MAX_AGE_MS) {
                     repo.completeSend(item.messageId, "failed")
+                    AppLog.fail(LogOp.SendGaveUp, LogField.messageId(item.messageId), LogField.attempt(item.attempts + 1), LogField.ms(clock.now() - queuedAt))
                     return true
                 }
                 val delaySeconds = minOf(1L shl minOf(item.attempts, 20), 300L)
                 repo.bumpOutbox(item.messageId, clock.now() + delaySeconds * 1000)
+                AppLog.retry(LogOp.SendRetry, LogField.messageId(item.messageId), LogField.attempt(item.attempts + 1), LogField.waitMs(delaySeconds * 1000))
                 false
             }
         }
@@ -375,7 +388,8 @@ class Outbox(
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AppLog.retry(LogOp.CryptoEncrypt, LogField.err(e))
                 throw OutboxError.Retryable
             }
             val escrowCopy = try {
@@ -459,6 +473,7 @@ class Outbox(
                     else -> {
                         if (e.suspended) throw OutboxError.Suspended
                         val transient = e.status == 0 || e.status >= 500 || e.status == 429 || e.status == 408 || e.status == 401
+                        if (transient) AppLog.retry(LogOp.SendRetry, LogField.messageId(envelope.id), LogField.code(e.status)) else AppLog.fail(LogOp.SendFailed, LogField.messageId(envelope.id), LogField.code(e.status))
                         throw if (transient) OutboxError.Retryable else OutboxError.Rejected(e.code)
                     }
                 }
@@ -476,7 +491,7 @@ class Outbox(
         val current = repo.conversation(conversation.serverId) ?: conversation
         if (!current.modeMismatch) {
             repo.flagModeMismatch(current.serverId)
-            log("mode_mismatch conversation=${current.serverId}")
+            AppLog.retry(LogOp.SyncParked, LogField.reason(LogKind.ModeMismatch))
         }
         if (paused) ModePin.addPausedLine(repo, current, clock.now())
     }

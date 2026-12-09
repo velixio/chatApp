@@ -1,5 +1,9 @@
 package org.example.app.messaging.sync
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogKind
+import org.example.app.core.log.LogOp
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -49,7 +53,7 @@ class ConversationManager(
     private val membership: Membership,
     private val escrow: EscrowSealer? = null,
     private val syncOnce: suspend () -> Unit,
-    private val log: (String) -> Unit = { System.err.println(it) },
+    private val log: (String) -> Unit = {},
 ) {
     /** This device's account. */
     val localAccountId: String get() = me.accountId
@@ -228,6 +232,7 @@ class ConversationManager(
         activateCreate(serverId)
     } catch (e: SyncException.CreateLost) {
         // Abandoned outside the lock (`abandonCreate` takes it).
+        AppLog.retry(LogOp.SyncParked, LogField.reason(LogKind.CreateLost))
         log("create_lost conversation=$serverId")
         abandonCreate(serverId)
         throw e

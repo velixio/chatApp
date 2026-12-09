@@ -23,6 +23,9 @@ import org.example.app.core.account.LinkedResult
 import org.example.app.core.account.ServerAddress
 import org.example.app.core.account.UsernameCheck
 import org.example.app.core.calls.DataMode
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 import org.example.app.core.calls.ModePreference
 import org.example.app.core.settings.IPHiding
 import org.example.app.core.settings.ServerPolicy
@@ -210,12 +213,12 @@ class LiveAccountService(
         true
     }
 
-    override suspend fun startSignUp(displayName: String, username: String, email: String) = accountCall {
+    override suspend fun startSignUp(displayName: String, username: String, email: String) = accountCall(op = LogOp.SigninRequestCode) {
         signupId = IdentityApi(ready()).signupStart(inviteCode, username, email)
         pendingDisplayName = displayName.trim().ifEmpty { null }
     }
 
-    override suspend fun verifyEmail(code: String) = accountCall {
+    override suspend fun verifyEmail(code: String) = accountCall(op = LogOp.SigninVerify) {
         val id = signupId ?: throw AccountError.Server
         IdentityApi(ready()).signupVerify(id, code)
     }
@@ -224,7 +227,7 @@ class LiveAccountService(
 
     override suspend fun finishSignUpWithEmailCode() = finishSignUp(withPasskey = false)
 
-    private suspend fun finishSignUp(withPasskey: Boolean) = accountCall(signup = true) {
+    private suspend fun finishSignUp(withPasskey: Boolean) = accountCall(signup = true, op = LogOp.SigninRegisterDevice) {
         val id = signupId ?: throw AccountError.Server
         val api = IdentityApi(ready())
         val credential = if (withPasskey && passkeysOk) {
@@ -251,7 +254,7 @@ class LiveAccountService(
 
     // ---- sign-in and recovery
 
-    override suspend fun signInWithPasskey() = accountCall {
+    override suspend fun signInWithPasskey() = accountCall(op = LogOp.SigninVerify) {
         if (!passkeysOk) throw AccountError.PasskeyUnavailable
         val api = IdentityApi(ready())
         val options = api.signinPasskeyOptions()
@@ -259,11 +262,11 @@ class LiveAccountService(
         persist(api.signinPasskeyFinish(options.challengeID, credential, deviceName, PLATFORM))
     }
 
-    override suspend fun sendRecoveryCode(email: String) = accountCall {
+    override suspend fun sendRecoveryCode(email: String) = accountCall(op = LogOp.SigninRequestCode) {
         IdentityApi(ready()).signinEmailStart(email)
     }
 
-    override suspend fun recover(email: String, code: String) = accountCall {
+    override suspend fun recover(email: String, code: String) = accountCall(op = LogOp.SigninVerify) {
         persist(IdentityApi(ready()).signinEmailFinish(email, code, deviceName, PLATFORM))
     }
 
@@ -355,6 +358,7 @@ class LiveAccountService(
     }
 
     override fun signOutLocally() {
+        AppLog.ok(LogOp.SigninSignOut)
         forcedOut = true
         link.forget()
         unsaved = null

@@ -1,5 +1,8 @@
 package org.example.app.media
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -82,9 +85,11 @@ class VoiceRecorder(
             record.startRecording()
             if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IllegalStateException("microphone busy")
         } catch (e: SecurityException) {
+            AppLog.fail(LogOp.MediaVoiceRecord, LogField.err(e))
             runCatching { record?.release() }; runCatching { encoder?.release() }
             return StartResult.Failed(VoiceFailure.Permission)
         } catch (e: Exception) {
+            AppLog.fail(LogOp.MediaVoiceRecord, LogField.err(e))
             runCatching { record?.release() }; runCatching { encoder?.release() }
             return StartResult.Failed(VoiceFailure.Microphone)
         }
@@ -133,6 +138,7 @@ class VoiceRecorder(
             }
             if (failure == null) s.encoder.finish(s.samples * 1_000_000L / RATE, s.packets)
         } catch (e: Exception) {
+            AppLog.fail(LogOp.MediaVoiceRecord, LogField.err(e))
             failure = failure ?: VoiceFailure.Encoder
         } finally {
             runCatching { s.record.stop() }

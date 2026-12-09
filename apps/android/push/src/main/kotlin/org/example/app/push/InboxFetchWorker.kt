@@ -1,5 +1,9 @@
 package org.example.app.push
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogKind
+import org.example.app.core.log.LogOp
 import android.app.Notification
 import android.content.Context
 import android.content.pm.ServiceInfo
@@ -29,7 +33,8 @@ object InboxFetchRunner {
             fetcher.fetch()
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLog.fail(LogOp.SyncInboxFetch, LogField.err(e), LogField.kind(LogKind.Network))
             // A push is behind this fetch: say so, as the iPhone does. A later retry replaces the notice.
             if (monitor.fetchFinished(showedSomething = true) > 0) notifier.show(NotificationOutcome.Generic)
             return false

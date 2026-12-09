@@ -1,5 +1,8 @@
 package org.example.app.messaging.media
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 import java.io.File
 import java.io.FileInputStream
 import java.util.Locale
@@ -41,17 +44,23 @@ class Uploader(private val api: DeliveryApi, private val tempDir: File) {
     suspend fun uploadKeeping(plaintext: File, onProgress: (Double) -> Unit = {}): Uploaded {
         tempDir.mkdirs()
         val temp = File(tempDir, "${UUID.randomUUID()}.enc")
+        val startedAt = System.currentTimeMillis()
         try {
             return withContext(Dispatchers.IO) {
                 val blob = AttachmentCipher.encrypt(plaintext, temp)
                 val ref = ProgressInputStream(FileInputStream(temp), temp.length(), onProgress).use { api.uploadAttachment(it, temp.length()) }
                 // The server chose the id; it becomes a file name, so it is held to the rule a received id is.
                 AttachmentIds.check(ref.id)
+                AppLog.ok(LogOp.MediaUpload, LogField.attachmentId(ref.id), LogField.bytes(temp.length()), LogField.ms(System.currentTimeMillis() - startedAt))
                 Uploaded(Att(id = ref.id, key = blob.key, dg = blob.digest, sz = blob.size, csz = blob.cipherSize), temp)
             }
         } catch (e: Throwable) {
             // Also when the caller was cancelled just as the upload finished: the result is lost, so the ciphertext goes.
             temp.delete()
+            if (e !is kotlinx.coroutines.CancellationException) {
+                val ms = LogField.ms(System.currentTimeMillis() - startedAt)
+                if (e is org.example.app.contracts.ServerException) AppLog.fail(LogOp.MediaUpload, LogField.code(e.status), ms) else AppLog.fail(LogOp.MediaUpload, LogField.err(e), ms)
+            }
             throw e
         }
     }

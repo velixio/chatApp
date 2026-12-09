@@ -26,6 +26,9 @@ import org.example.app.contracts.ConnectionState
 import org.example.app.contracts.LiveSocket
 import org.example.app.contracts.ServerEvent
 import org.example.app.contracts.ServerException
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 
 /** Time source for the connection's own timers (backoff, stability, send timeout). Tests replace it. */
 interface LiveClock {
@@ -171,6 +174,7 @@ class LiveConnection internal constructor(
     private class Outcome(val code: Int?, val httpStatus: Int?, val suspendedBody: Boolean = false)
 
     private suspend fun run(id: Int) {
+        var attempt = 0
         while (current(id)) {
             val endpoint = client.liveEndpoint()
             if (endpoint == null) return finish(id, ConnectionState.Disconnected)
@@ -201,9 +205,12 @@ class LiveConnection internal constructor(
                 if (stable) {
                     backoff.reset()
                     stable = false
+                    attempt = 0
                 }
                 backoff.next()
             }
+            attempt += 1
+            AppLog.retry(LogOp.SocketReconnect, LogField.attempt(attempt), LogField.waitMs((wait * 1000).toLong()))
             clock.delay((wait * 1000).toLong())
         }
     }
@@ -217,6 +224,14 @@ class LiveConnection internal constructor(
         }
         val openJobs = java.util.concurrent.CopyOnWriteArrayList<Job>()
         val inbound = java.util.concurrent.atomic.AtomicLong()
+        val startedAt = System.currentTimeMillis()
+        val opened = java.util.concurrent.atomic.AtomicBoolean(false)
+        val closeLogged = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun logClose(code: Int) {
+            if (!closeLogged.compareAndSet(false, true)) return
+            val clean = code == 1000 || code == 1001
+            AppLog.event(LogOp.SocketDisconnect, if (clean) org.example.app.core.log.LogOutcome.Ok else org.example.app.core.log.LogOutcome.Fail, LogField.code(code), LogField.clean(clean))
+        }
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 val ok = synchronized(lock) {
@@ -231,6 +246,8 @@ class LiveConnection internal constructor(
                     webSocket.close(1000, null)
                     return
                 }
+                opened.set(true)
+                AppLog.ok(LogOp.SocketConnect, LogField.ms(System.currentTimeMillis() - startedAt))
                 openJobs += launch {
                     clock.delay(30_000)
                     synchronized(lock) { if (id == runId) stable = true }
@@ -245,6 +262,7 @@ class LiveConnection internal constructor(
                         val sent = webSocket.send("""{"type":"ping","id":"$probeId"}""")
                         if (sent) clock.delay(PROBE_TIMEOUT_MS)
                         if (!sent || inbound.get() == seen) {
+                            AppLog.retry(LogOp.SocketPingTimeout)
                             webSocket.cancel()
                             return@launch
                         }
@@ -258,15 +276,23 @@ class LiveConnection internal constructor(
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                logClose(code)
                 webSocket.close(1000, null)
                 done.complete(Outcome(code, null))
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                logClose(code)
                 done.complete(Outcome(code, null))
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (opened.get()) {
+                    if (closeLogged.compareAndSet(false, true)) AppLog.fail(LogOp.SocketDisconnect, LogField.clean(false), LogField.err(t))
+                } else {
+                    val status = response?.code
+                    if (status != null) AppLog.fail(LogOp.SocketConnect, LogField.code(status), LogField.err(t)) else AppLog.fail(LogOp.SocketConnect, LogField.err(t))
+                }
                 val suspendedBody = response?.code == 403 && try {
                     response.peekBody(4096).string().contains("\"account_suspended\"")
                 } catch (_: Exception) {

@@ -1,5 +1,8 @@
 package org.example.app.store
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 import androidx.sqlite.db.SimpleSQLiteQuery
 import org.example.app.messaging.ports.AttachmentRecord
 import org.example.app.messaging.ports.AttachmentState
@@ -53,7 +56,12 @@ class RoomRepository(
         check(hasFts || allowLikeFallback) { "The search index is missing; refusing to fall back to LIKE" }
     }
 
-    override fun <T> transaction(body: () -> T): T = db.runInTransaction<T>(body)
+    override fun <T> transaction(body: () -> T): T = try {
+        db.runInTransaction<T>(body)
+    } catch (e: android.database.SQLException) {
+        AppLog.fail(LogOp.DbWrite, LogField.err(e))
+        throw e
+    }
 
     // contacts
     override fun upsertContact(c: ContactRecord) =

@@ -1,5 +1,9 @@
 package org.example.app.messaging.sync
 
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogKind
+import org.example.app.core.log.LogOp
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -51,7 +55,6 @@ class GroupSync(
     private val conversations: ConversationManager,
     private val outbox: Outbox,
     private val syncOnce: suspend () -> Unit,
-    private val log: (String) -> Unit = { System.err.println(it) },
 ) {
     private val running = Mutex()
 
@@ -133,7 +136,7 @@ class GroupSync(
             }
             throw e
         }
-        val members = validated(info, conversationId) ?: return Result(emptyList()).also { log("group_list_invalid conversation=$conversationId") }
+        val members = validated(info, conversationId) ?: return Result(emptyList()).also { AppLog.retry(LogOp.SyncParked, LogField.reason(LogKind.ListInvalid)) }
         val version = info.membersVersion ?: return Result(emptyList())
         if (members.none { it.accountId == me.accountId }) {
             // Left (the item that carried the version named this account) or removed.

@@ -66,6 +66,7 @@ class AppLogsPolicy(
         var newest = collectedMs
         for (text in raw) {
             val l = LogcatParser.parse(text) ?: continue
+            if (!isOurs(l.cat)) continue
             if (l.atMs <= collectedMs) continue
             queue.addLast(l)
             added++
@@ -132,6 +133,12 @@ class AppLogsPolicy(
     }
 
     companion object {
+        /** Tags of our own code that may be uploaded (plus every `Yapp.*`). Everything else in the app's logcat (WebRTC, Firebase, system) is dropped before queueing: it can hold IP addresses. */
+        val OWN_TAGS: Set<String> = setOf("Calls", "KeystoreSecretStore", "AndroidRuntime")
+        const val OWN_PREFIX = "Yapp."
+
+        fun isOurs(tag: String): Boolean = tag.startsWith(OWN_PREFIX) || tag in OWN_TAGS
+
         const val CAP = 20_000
         const val BATCH = 2_000
         const val FOREGROUND_MS = 2 * 60_000L

@@ -58,6 +58,7 @@ class MainActivity : FragmentActivity() {
         // UI tests and screenshots on sample data can start at the welcome screen instead of the chats.
         val onboarding = graph.sampleData && intent.getBooleanExtra(EXTRA_ONBOARDING, false)
         setContent { AppRoot(graph, startWithOnboarding = if (onboarding) true else null) }
+        org.example.app.live.AndroidLogSink.logFirstScreen(window.decorView, savedInstanceState == null)
     }
 
     /**

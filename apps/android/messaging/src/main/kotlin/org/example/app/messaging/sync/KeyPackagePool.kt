@@ -2,6 +2,9 @@ package org.example.app.messaging.sync
 
 import org.example.app.contracts.DeliveryApi
 import org.example.app.contracts.MlsEngine
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 import org.example.app.messaging.ports.Clock
 import org.example.app.messaging.ports.MlsLock
 import org.example.app.messaging.ports.Repository
@@ -25,6 +28,7 @@ class KeyPackagePool(
         if (server.keyPackageCount() < LOW_WATER) {
             val packages = lock.withLock { mls.makeKeyPackages(REFILL) }
             server.uploadKeyPackages(packages)
+            AppLog.ok(LogOp.CryptoKeyPackageUpload, LogField.n(packages.size))
         }
         // Only a completed check counts; a failure above is retried on the next call.
         repo.set(CHECKED_AT_KEY, now.toString().encodeToByteArray())
