@@ -64,7 +64,7 @@ class TelecomCallController(private val context: Context, ringer: Ringer = Syste
 
     /** Throws when the call service cannot start (ForegroundServiceStartNotAllowedException): the engine fails the call. */
     override fun reportAnswered(callId: String, video: Boolean) {
-        ringing.dismiss()
+        ringing.dismiss(callId)
         calls[callId]?.let { CallService.answered(context, it, sendVideo = video) }
         AppConnections[callId]?.setActive()
     }
@@ -76,10 +76,16 @@ class TelecomCallController(private val context: Context, ringer: Ringer = Syste
     override fun reportEnded(callId: String, reason: CallEndReason) {
         // Before the connection exists too: AppConnectionService then fails it.
         AppConnections.markEnded(callId)
-        ringing.dismiss()
+        ringing.dismiss(callId)
         calls.remove(callId)
         AppConnections.remove(callId)?.end(reason)
-        CallService.stop(context)
+        CallService.stop(context, callId)
+    }
+
+    override fun reportRingEnded(callId: String, reason: CallEndReason) {
+        AppConnections.markEnded(callId)
+        ringing.dismiss(callId)
+        AppConnections.remove(callId)?.end(reason)
     }
 
     override fun reportMissed(call: CallInfo) = CallNotifications.missed(context, call)
@@ -132,6 +138,8 @@ class FallbackCallController(private val telecom: CallController, private val pl
         routers.remove(callId)
         controller.reportEnded(callId, reason)
     }
+
+    override fun reportRingEnded(callId: String, reason: CallEndReason) = of(callId).reportRingEnded(callId, reason)
 
     override fun reportMissed(call: CallInfo) = plain.reportMissed(call)
 

@@ -272,6 +272,22 @@ class AppGraph(
     @Synchronized internal fun onNetworkAvailable(network: Any) {
         defaultNetwork = network
         networkUp.value = true
+        reconnectSocketNow()
+    }
+
+    /**
+     * A network is up: a socket that is not connected (waiting out its backoff, or stuck connecting over the old network)
+     * is opened again now instead of at the end of its wait. Only when the socket is wanted (visible or in a call), and
+     * not for a socket that was replaced or revoked. A connected socket on the old network is left to the connection's
+     * own probe.
+     */
+    private fun reconnectSocketNow() = synchronized(this) {
+        val socket = liveSession?.socket ?: return@synchronized
+        if (!(visible || inCall)) return@synchronized
+        val state = socket.socket.states.value
+        if (state != org.example.app.contracts.ConnectionState.Disconnected && state != org.example.app.contracts.ConnectionState.Connecting) return@synchronized
+        socket.stop()
+        socket.start()
     }
 
     /** A network went away; only the current default's loss counts (Wi-Fi to mobile reports the old one lost after the new is up). */
@@ -358,7 +374,9 @@ class AppGraph(
                 CallsRuntime.engine = it
             }
         }
-        engine.state.map { it != null && !it.isEnded }.distinctUntilChanged().onEach { setInCall(it) }.launchIn(scope)
+        // The socket stays open while a hang-up is still being sent (it is tried again when the socket is back).
+        combine(engine.state, engine.hangupPending) { state, hangup -> (state != null && !state.isEnded) || hangup }
+            .distinctUntilChanged().onEach { setInCall(it) }.launchIn(scope)
         if (!sampleData) watchNetworkDuringCalls(engine)
         engine
     }

@@ -42,9 +42,18 @@ final class LiveCallSignaling: CallSignaling {
     }
 
     func answer(callID: String, payload: Data) async throws { try await send(FrameMapping.frame(answer: callID, payload: payload)) }
-    func signal(callID: String, payload: Data) async throws { try await send(FrameMapping.frame(signal: callID, payload: payload)) }
+    func signal(callID: String, payload: Data) async throws { try await sendFinalReply(FrameMapping.frame(signal: callID, payload: payload)) }
     func decline(callID: String) async throws { try await send(FrameMapping.frame("call.decline", callID: callID)) }
-    func hangup(callID: String) async throws { try await send(FrameMapping.frame("call.hangup", callID: callID)) }
+    /// A server answer of "bad request" means the call is already over there (a hang-up sent twice): done, not an error.
+    func hangup(callID: String) async throws {
+        // Only "bad request" means the call is over there. A server failure ("internal") is retried by the runner; not
+        // found, calls off and suspended are final and logged as what they are; any other reply is a final failure.
+        try await sendFinalReply(FrameMapping.frame("call.hangup", callID: callID), doneOn: "bad_request")
+    }
+
+    /// A send got no reply: the socket may be dead without knowing it. Closes it if it is connected, and the one
+    /// connection loop connects afresh at once. Never starts a connection that was stopped.
+    func reconnect() async { await connection.reconnectIfConnected() }
 
     func status(callID: String) async throws -> CallStatus {
         let f = FrameMapping.frame("call.status", callID: callID)
@@ -75,6 +84,17 @@ final class LiveCallSignaling: CallSignaling {
 
     private func send(_ f: (type: String, data: [String: FrameValue])) async throws {
         do { _ = try await connection.send(f.type, f.data) } catch { throw Self.callError(error) }
+    }
+
+    /// For calls that are retried on a transport failure: a reply from the server (any error code but `network` and
+    /// `timeout`) becomes a `CallError`, which the runner never retries.
+    private func sendFinalReply(_ f: (type: String, data: [String: FrameValue]), doneOn: String? = nil) async throws {
+        do { _ = try await connection.send(f.type, f.data) } catch {
+            if let e = error as? ServerError, e.code == doneOn { return }
+            guard let e = error as? ServerError, let reply = HangupRetry.serverReply(code: e.code) else { throw error }
+            let mapped = Self.callError(error)
+            throw mapped is CallError ? mapped : reply
+        }
     }
 
     private static func callError(_ error: Error) -> Error {

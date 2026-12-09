@@ -30,6 +30,9 @@ class SessionCallEngine(scope: CoroutineScope) : CallEngine {
     override val state: StateFlow<CallState?> =
         engine.flatMapLatest { it?.state ?: flowOf(null) }.stateIn(scope, SharingStarted.Eagerly, null)
 
+    override val hangupPending: StateFlow<Boolean> =
+        engine.flatMapLatest { it?.hangupPending ?: flowOf(false) }.stateIn(scope, SharingStarted.Eagerly, false)
+
     override fun start(contactId: String, video: Boolean) { current?.start(contactId, video) }
     override fun answer(video: Boolean) { current?.answer(video) }
     override fun decline() { current?.decline() }

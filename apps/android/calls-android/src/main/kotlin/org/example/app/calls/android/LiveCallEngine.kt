@@ -9,10 +9,17 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.example.app.calls.session.CallContext
+import org.example.app.calls.quality.CallEndWhy
+import org.example.app.calls.quality.CallOutcome
+import org.example.app.calls.quality.CallQualityRecord
+import org.example.app.calls.quality.CallQualityTracker
+import org.example.app.calls.quality.CallRole
+import org.example.app.core.calls.DataModePolicy
 import org.example.app.calls.session.CallEffect
 import org.example.app.calls.session.CallEvent
 import org.example.app.calls.session.CallFrame
@@ -24,6 +31,12 @@ import org.example.app.calls.session.CallServerEvent
 import org.example.app.calls.session.CallSignaling
 import org.example.app.calls.session.CallStatus
 import org.example.app.calls.session.Clock
+import org.example.app.calls.session.EndedBy
+import org.example.app.calls.session.HangupDelivery
+import org.example.app.calls.session.OutFrame
+import org.example.app.calls.session.OutboundQueue
+import org.example.app.calls.session.endedBy
+import org.example.app.calls.session.isClosing
 import org.example.app.calls.session.MediaSession
 import org.example.app.calls.session.MediaSessionFactory
 import org.example.app.contracts.CallSignalPayload
@@ -38,6 +51,10 @@ import org.example.app.core.calls.ModePreference
 import org.example.app.core.calls.NetworkType
 import org.example.app.core.chats.CallSummary
 import org.example.app.core.chats.Contact
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogBy
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 import org.example.app.push.IncomingCallSink
 import org.example.app.push.MissedCallRecorder
 
@@ -73,6 +90,10 @@ class LiveCallEngine(
     private val beforePlace: suspend (contactId: String) -> Unit = {},
     /** Phase-timing lines (`call.phase <name> call=<id> role=<role> t=<ms>`); the app routes them to its log, which is uploaded. */
     private val log: (String) -> Unit = {},
+    /** Wall-clock milliseconds, for the start time of the call quality record. */
+    private val wallClock: () -> Long = System::currentTimeMillis,
+    /** Receives the one call quality record of each call, when it ends. */
+    private val onQualityRecord: (CallQualityRecord) -> Unit = {},
 ) : CallEngine, IncomingCallSink {
     companion object {
         const val TICK_MS = 1_000L
@@ -99,6 +120,20 @@ class LiveCallEngine(
     private val queue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     private val _state = MutableStateFlow<CallState?>(null)
     override val state: StateFlow<CallState?> = _state.asStateFlow()
+
+    /**
+     * Call frames wait here, not in [queue]: a signal that waits for the socket (up to 10 s) must not hold the hang-up
+     * back, and a hang-up goes ahead of the call's other waiting frames. One pump coroutine sends them in order.
+     */
+    private val outbox = OutboundQueue()
+    private val hangupLock = Any()
+    /** The call whose hang-up is on its way, and the phone's "ended" report that waits for it. Under [hangupLock]. */
+    private val closingInFlight = HashSet<String>()
+    private val endReportWaiting = HashMap<String, CallEndReason>()
+    private val _hangupPending = MutableStateFlow(false)
+    /** The signal the pump is sending now, and its call: a hang-up of that call cancels it. Under [hangupLock]. */
+    private var signalInFlight: Pair<String, Job>? = null
+    override val hangupPending: StateFlow<Boolean> = _hangupPending.asStateFlow()
 
     // Only touched from the queue.
     private var callId: String? = null
@@ -190,6 +225,7 @@ class LiveCallEngine(
             preflightIce = null // the call never started: its servers must not be used by another call
             val net = callContext(isContact).network
             _state.value = CallState(contactId, CallPhase.Ended(CallEndReason.Failed), video, false, DataMode.entries.first(), net)
+            onQualityRecord(neverRang(CallOutcome.Failed, video, CallRole.Caller, CallEndWhy.LocalError))
             return@enqueue
         }
         startAudio(id, video)
@@ -260,11 +296,14 @@ class LiveCallEngine(
             stopAudio()
             done.complete(Unit)
         }
-        if (withTimeoutOrNull(SHUTDOWN_MS) { done.await() } == null) {
-            shownCall?.let { id ->
-                shownCall = null
-                safely { controller.reportEnded(id, CallEndReason.HungUp) }
-            }
+        // The queue's part, then the hang-up itself (it is sent from the outbox, and sign-out must not cut it off).
+        if (withTimeoutOrNull(SHUTDOWN_MS) { done.await(); _hangupPending.first { !it } } == null) {
+            // The hang-up did not go in time: the phone's call ends now (a report that waited for the hang-up goes here).
+            val waiting = synchronized(hangupLock) { endReportWaiting.toMap().also { endReportWaiting.clear() } }
+            val shown = shownCall
+            shownCall = null
+            waiting.forEach { (id, reason) -> safely { controller.reportEnded(id, reason) } }
+            if (shown != null && shown !in waiting) safely { controller.reportEnded(shown, CallEndReason.HungUp) }
             // The queue is stuck behind the hang-up: close the peer connection and the microphone from here.
             closeMedia()
             stopAudio()
@@ -329,7 +368,12 @@ class LiveCallEngine(
     }
 
     private suspend fun incoming(id: String, who: Contact, device: String, ring: CallSignalPayload) {
-        if (live || id in recorded) return
+        if (live) {
+            // Another call is on: this ring is busy for us. Once per call ID (a push ring and a socket ring can both arrive).
+            if (id != callId && remember("busy:$id")) onQualityRecord(neverRang(CallOutcome.Busy, ring.video == true))
+            return
+        }
+        if (id in recorded) return
         begin(id, who, isOutgoing = false, contact = true)
         run(handle(CallEvent.Incoming(id, who, device, ring)))
     }
@@ -346,6 +390,7 @@ class LiveCallEngine(
 
     private fun missed(call: CallInfo) {
         if (!remember(call.callId)) return
+        onQualityRecord(neverRang(CallOutcome.Missed, call.video))
         history.record(if (call.video) CallSummary.MissedVideo else CallSummary.MissedAudio, call.contact.id, outgoing = false)
         safely { controller.reportMissed(call) }
     }
@@ -353,6 +398,7 @@ class LiveCallEngine(
     // The queue
 
     @Volatile private var phases: CallPhaseTimer? = null
+    @Volatile private var quality: CallQualityTracker? = null
     @Volatile private var pendingTapMs: Long? = null
     /** Awaited by the invite just before it is sent (the callee's device reconcile); never by the media setup. */
     @Volatile private var pendingBeforeInvite: (suspend () -> Unit)? = null
@@ -379,11 +425,16 @@ class LiveCallEngine(
     private fun handle(event: CallEvent): List<CallEffect> {
         when (event) {
             is CallEvent.Start -> {
+                quality = CallQualityTracker(CallRole.Caller, event.callID, clock, wallClock(), pendingTapMs ?: clock.nowMs(), onQualityRecord)
                 phases = CallPhaseTimer(event.callID, caller = true, clock)
                 phase("call.tap", pendingTapMs)
                 pendingTapMs = null
             }
-            is CallEvent.Incoming -> { phases = CallPhaseTimer(event.callID, caller = false, clock); phase("ring.received") }
+            is CallEvent.Incoming -> {
+                quality = CallQualityTracker(CallRole.Callee, event.callID, clock, wallClock(), null, onQualityRecord)
+                phases = CallPhaseTimer(event.callID, caller = false, clock)
+                phase("ring.received")
+            }
             is CallEvent.Answer -> phase("answer.tapped")
             is CallEvent.LocalOffer -> phase("offer.ready")
             is CallEvent.Media -> when (val m = event.event) {
@@ -397,6 +448,7 @@ class LiveCallEngine(
             }
             else -> {}
         }
+        quality?.event(event)
         return machine.handle(event)
     }
 
@@ -414,6 +466,7 @@ class LiveCallEngine(
             relayOnly = it.policy == org.example.app.calls.policy.IceTransportPolicy.Relay
             openMediaEarly()
         }
+        logEnd(effects)
         for (effect in effects) {
             val next = perform(effect) ?: continue
             run(handle(next))
@@ -421,8 +474,17 @@ class LiveCallEngine(
         }
     }
 
-    private suspend fun perform(effect: CallEffect): CallEvent? = when (effect) {
-        is CallEffect.SendFrame -> if (effect.type == CallFrame.INVITE) sendInviteBesideMedia(effect) else { inviteJob?.join(); send(effect) }
+    private suspend fun perform(effect: CallEffect): CallEvent? {
+        quality?.effect(effect)
+        return performEffect(effect)
+    }
+
+    private suspend fun performEffect(effect: CallEffect): CallEvent? = when (effect) {
+        is CallEffect.SendFrame -> when (effect.type) {
+            CallFrame.INVITE -> sendInviteBesideMedia(effect)
+            CallFrame.SIGNAL, CallFrame.HANGUP, CallFrame.DECLINE -> { queueFrame(effect); null }
+            else -> { inviteJob?.join(); send(effect) }
+        }
         is CallEffect.ConfigureMedia -> configure(effect)
         is CallEffect.MakeOffer -> mediaStep { CallEvent.LocalOffer(it.makeOffer(effect.receive, iceRestart = effect is CallEffect.RestartIce)) }
         is CallEffect.AcceptOffer -> mediaStep { CallEvent.LocalAnswer(it.acceptOffer(effect.sdp, effect.send, effect.receive)) }
@@ -470,15 +532,104 @@ class LiveCallEngine(
         return null
     }
 
+    /** `calls.end` once per call (the machine ends a call once), and the reconnect give-up when the 30 s ran out. */
+    private fun logEnd(effects: List<CallEffect>) {
+        val end = effects.filterIsInstance<CallEffect.End>().firstOrNull() ?: return
+        val told = effects.any { it is CallEffect.SendFrame && (it.type == CallFrame.HANGUP || it.type == CallFrame.DECLINE) }
+        val by = when (endedBy(end.reason, told)) {
+            EndedBy.Local -> LogBy.Local
+            EndedBy.Remote -> LogBy.Remote
+            EndedBy.Timeout -> LogBy.Timeout
+        }
+        AppLog.ok(LogOp.CallsEnd, LogField.endReason(end.reason), LogField.by(by))
+        if (end.reason == CallEndReason.ConnectionLost) AppLog.fail(LogOp.CallsReconnect)
+    }
+
+    /** Seals now, in the machine's order, and hands the frame to the pump; a hang-up is sealed with nothing. */
+    private suspend fun queueFrame(frame: CallEffect.SendFrame) {
+        val id = frame.payload?.callID ?: callId ?: return
+        val sealed = try {
+            if (frame.payload != null) seal(frame) else null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return // a lost signal is left to ICE and the deadlines
+        }
+        if (isClosing(frame.type)) {
+            val stuck = synchronized(hangupLock) {
+                closingInFlight += id // from now the pump sends no more signals of this call
+                _hangupPending.value = true
+                signalInFlight?.takeIf { it.first == id }?.second
+            }
+            stuck?.cancel() // a signal of the ending call must not hold the hang-up back
+        }
+        if (outbox.offer(OutFrame(id, frame, sealed))) scope.launch { pump() }
+    }
+
+    private suspend fun pump() {
+        while (true) {
+            val item = outbox.poll() ?: return
+            inviteJob?.join()
+            if (isClosing(item.frame.type)) scope.launch { deliverClosing(item) } else sendSignal(item) // each hang-up has its own 10 s
+        }
+    }
+
+    private suspend fun sendSignal(item: OutFrame) {
+        // Checked and registered under the lock the hang-up takes: either the call is already closing (skip), or the hang-up cancels this job.
+        val job = synchronized(hangupLock) {
+            if (item.callID in closingInFlight) return
+            scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { sendQueued(item) }.also { signalInFlight = item.callID to it }
+        }
+        job.start()
+        job.join()
+        synchronized(hangupLock) { if (signalInFlight?.second === job) signalInFlight = null }
+    }
+
+    private suspend fun sendQueued(item: OutFrame) {
+        try {
+            signaling.signal(item.callID, requireNotNull(item.sealed))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A lost signal is left to ICE and the deadlines.
+        }
+    }
+
+    /**
+     * Sends the hang-up, again when the socket is back, for 10 s at most. The phone's "ended" report (which stops the
+     * call service) and the app's socket wait for it, so the process stays alive until it went or was given up.
+     */
+    private suspend fun deliverClosing(item: OutFrame) {
+        val id = item.callID
+        val decline = item.frame.type == CallFrame.DECLINE
+        try {
+            val result = HangupDelivery.deliver(
+                nowMs = clock::nowMs,
+                send = { if (decline) signaling.decline(id) else signaling.hangup(id) },
+                awaitConnected = { signaling.connected.first { it } },
+                onRetry = { attempt, e -> AppLog.retry(LogOp.CallsHangup, LogField.attempt(attempt), LogField.err(e)) },
+            )
+            when (result) {
+                is HangupDelivery.Result.Done -> AppLog.ok(LogOp.CallsHangup, LogField.ms(result.ms), LogField.attempt(result.attempts))
+                is HangupDelivery.Result.GaveUp ->
+                    AppLog.fail(LogOp.CallsHangup, LogField.err(result.error ?: java.util.concurrent.TimeoutException()), LogField.attempt(result.attempts))
+            }
+        } finally {
+            val waiting = synchronized(hangupLock) {
+                closingInFlight -= id
+                _hangupPending.value = closingInFlight.isNotEmpty()
+                endReportWaiting.remove(id)
+            }
+            waiting?.let { safely { controller.reportEnded(id, it) } }
+        }
+    }
+
     private suspend fun send(frame: CallEffect.SendFrame): CallEvent? {
         val id = frame.payload?.callID ?: callId ?: return null
         return try {
             when (frame.type) {
                 CallFrame.INVITE -> signaling.invite(id, contact.id, frame.payload?.video ?: false, seal(frame))
                 CallFrame.ANSWER -> signaling.answer(id, seal(frame)).also { phase("answer.sent") }
-                CallFrame.SIGNAL -> signaling.signal(id, seal(frame))
-                CallFrame.DECLINE -> signaling.decline(id)
-                CallFrame.HANGUP -> signaling.hangup(id)
             }
             null
         } catch (e: CancellationException) {
@@ -640,7 +791,14 @@ class LiveCallEngine(
             }
             CallPhase.Reconnecting -> null
             is CallPhase.Ended -> {
-                safely { controller.reportEnded(id, phase.reason) }
+                // A hang-up still on its way keeps the call service (and so the process) up: its delivery reports the end.
+                val waits = synchronized(hangupLock) {
+                    (id in closingInFlight).also { if (it) endReportWaiting[id] = phase.reason }
+                }
+                // A call that never connected (declined, ring cancelled) ends its ringing now; only the service waits for the send.
+                val neverConnected = before == null || before == CallPhase.Incoming || before == CallPhase.Ringing
+                if (!waits) safely { controller.reportEnded(id, phase.reason) }
+                else if (neverConnected) safely { controller.reportRingEnded(id, phase.reason) }
                 null
             }
         }
@@ -713,6 +871,17 @@ class LiveCallEngine(
         if (stats.bytesReceived > 0) phase("audio.first_packet")
         run(handle(CallEvent.Stats(stats)))
     }
+
+    /** The record of a ring that never reached the call machine. */
+    private fun neverRang(
+        outcome: CallOutcome, video: Boolean, role: CallRole = CallRole.Callee, why: CallEndWhy = CallEndWhy.Other,
+    ): CallQualityRecord =
+        callContext(false).let { c ->
+            CallQualityTracker.neverRang(
+                role, wallClock(), video, outcome, CallQualityTracker.netKind(c.network),
+                CallQualityTracker.dataModeWord(DataModePolicy.ceiling(c.server, c.settings.call, c.network, null)), why,
+            )
+        }
 
     private fun callContext(contact: Boolean): CallContext {
         val c = context(contact).copy(canShowPreview = previewVisible && unlockedAndOn())

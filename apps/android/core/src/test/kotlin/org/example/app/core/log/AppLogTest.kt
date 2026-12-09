@@ -13,6 +13,12 @@ class AppLogTest {
     }
 
     @Test
+    fun callRecordFailureLine() {
+        assertEquals("calls.record fail code=400", LogFormat.line(LogOp.CallsRecord, LogOutcome.Fail, listOf(LogField.code(400))))
+        assertEquals("Yapp.calls", LogOp.CallsRecord.area.tag)
+    }
+
+    @Test
     fun lineWithoutFields() {
         assertEquals("app.foreground ok", LogFormat.line(LogOp.AppForeground, LogOutcome.Ok, emptyList()))
     }

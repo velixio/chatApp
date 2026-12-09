@@ -17,12 +17,12 @@ private final class Rig {
     var records: [CallQualityRecord] = []
     var runner: CallRunner!
 
-    init(network: NetworkType = .wifi) {
+    init(network: NetworkType = .wifi, hangupRetry: HangupRetry = .standard) {
         media.offerSDP = sdp("sha-256 11:22")
         media.answerSDP = sdp("sha-256 33:44")
         let ctx = CallContext(server: server, settings: UserSettings(ipHiding: .nonContacts), network: network, isContact: true)
         runner = CallRunner(context: ctx, callID: "c1", contactID: "bob", signaling: signaling, sealer: sealer,
-                            clock: clock, makeMedia: { [media] in media }, tickInterval: .milliseconds(5), statsEveryTicks: 2,
+                            clock: clock, makeMedia: { [media] in media }, tickInterval: .milliseconds(5), statsEveryTicks: 2, hangupRetry: hangupRetry,
                             publish: { _ in }, record: { _, _, _, _ in },
                             onQuality: { [unowned self] in records.append($0) })
     }
@@ -122,5 +122,41 @@ private final class Rig {
         #expect(r.records[0].rttMs == 80)
         #expect(r.records[0].pathLocal == .host)
         #expect(r.records[0].pathRemote == .srflx)
+    }
+
+    @Test func aHangupOverADeadSocketStillGivesExactlyOneRecord() async {
+        let r = Rig(hangupRetry: HangupRetry(budget: .milliseconds(600), interval: .milliseconds(5), attemptLimit: .milliseconds(40)))
+        await r.connect()
+        r.signaling.socketDead = true
+        r.runner.handle(.hangup)
+        await r.runner.settled()
+        #expect(r.records.count == 1)
+        #expect(r.records[0].outcome == .connected)
+        #expect(r.records[0].endReason == .hangup)
+    }
+
+    @Test func aHangupThatIsRetriedOrGivenUpGivesExactlyOneRecord() async {
+        let retried = Rig(hangupRetry: HangupRetry(budget: .milliseconds(400), interval: .milliseconds(5)))
+        await retried.connect()
+        retried.signaling.failHangups(3)
+        retried.runner.handle(.hangup)
+        await retried.runner.settled()
+        #expect(retried.signaling.hangupAttempts == 4)
+        #expect(retried.records.count == 1)
+
+        let gaveUp = Rig(hangupRetry: HangupRetry(budget: .milliseconds(60), interval: .milliseconds(5)))
+        await gaveUp.connect()
+        gaveUp.signaling.failHangups(1_000)
+        gaveUp.runner.handle(.hangup)
+        await gaveUp.runner.settled()
+        #expect(gaveUp.records.count == 1)
+    }
+
+    @Test func shutdownDuringACallGivesExactlyOneRecord() async {
+        let r = Rig()
+        await r.connect()
+        r.signaling.socketDead = true
+        await r.runner.shutdown()
+        #expect(r.records.count == 1)
     }
 }

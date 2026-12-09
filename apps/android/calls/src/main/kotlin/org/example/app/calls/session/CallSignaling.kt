@@ -2,6 +2,7 @@ package org.example.app.calls.session
 
 import java.util.Base64
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -14,6 +15,9 @@ import org.example.app.contracts.ServerException
 /** The server side of a call: client call frames out, server call frames in. Mirrors the iPhone's `CallSignaling`. */
 interface CallSignaling {
     val events: Flow<CallServerEvent>
+
+    /** Whether the socket is connected now; a hang-up that could not go is sent again when this turns true. */
+    val connected: Flow<Boolean> get() = kotlinx.coroutines.flow.flowOf(true)
     suspend fun invite(callID: String, to: String, video: Boolean, payload: ByteArray)
     suspend fun answer(callID: String, payload: ByteArray)
     suspend fun signal(callID: String, payload: ByteArray)
@@ -31,6 +35,8 @@ class LiveCallSignaling(
     private val turn: suspend () -> List<IceServer>,
 ) : CallSignaling {
     private val encoder = Base64.getUrlEncoder().withoutPadding()
+
+    override val connected: Flow<Boolean> = socket.states.map { it == org.example.app.contracts.ConnectionState.Connected }
 
     override val events: Flow<CallServerEvent> = socket.events.mapNotNull { e ->
         when (e) {

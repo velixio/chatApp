@@ -289,6 +289,20 @@ class AppGraphTest {
         assertFalse("TOPSECRET" in message, message)
     }
 
+    /** One account's unsent call records must never upload under the next account's session. */
+    @Test
+    fun aWipeDeletesTheUnsentCallRecordsAndForgetsThem() {
+        val file = File(context.filesDir, "call_records.json")
+        org.example.app.live.CallRecordsOutbox.queue(context, kotlinx.serialization.json.buildJsonObject {})
+        assertTrue(file.exists())
+        assertEquals(1, org.example.app.live.CallRecordsOutbox.pendingCount(context))
+        val failure = org.example.app.live.LocalData(context, platform()) { org.example.app.contracts.MemorySecretStore() }
+            .deleteAll(org.example.app.live.LocalData.FULL)
+        assertEquals(null, failure)
+        assertFalse(file.exists(), "call_records.json")
+        assertEquals(0, org.example.app.live.CallRecordsOutbox.pendingCount(context))
+    }
+
     /** The FileProvider's folders are under the app's own cache, which is not the profile's cache; the wipe takes them too. */
     @Test
     fun aWipeRemovesTheSharedAndCameraCopiesUnderTheAppCache() {
@@ -563,6 +577,28 @@ class AppGraphTest {
     }
 
     // ---- Connection status, account actions, settings (usable-app Task 4)
+
+    @Test
+    fun aNetworkComingUpOpensAWaitingSocketAtOnce() {
+        val (graph, _) = opened()
+        graph.setVisible(true)
+        val n = Any()
+        socket.states.value = ConnectionState.Connected
+        val before = socket.starts
+        graph.onNetworkAvailable(n)
+        assertEquals(before, socket.starts, "a connected socket is left alone")
+        socket.states.value = ConnectionState.Disconnected
+        graph.onNetworkAvailable(Any())
+        assertEquals(before + 1, socket.starts, "a socket waiting out its backoff is opened now")
+        assertTrue(socket.running)
+        socket.states.value = ConnectionState.Replaced
+        graph.onNetworkAvailable(Any())
+        assertEquals(before + 1, socket.starts, "a replaced socket stays closed")
+        graph.setVisible(false)
+        socket.states.value = ConnectionState.Disconnected
+        graph.onNetworkAvailable(Any())
+        assertFalse(socket.running, "no socket when none is wanted")
+    }
 
     @Test
     fun connectionStatusFollowsTheSocketAndTheNetwork() {

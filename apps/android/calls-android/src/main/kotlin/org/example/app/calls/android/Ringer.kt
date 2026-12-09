@@ -121,12 +121,18 @@ class SystemRinger(context: Context) : Ringer {
 
 /** The ringing call on screen and on the speaker, until it is answered, declined or ends. */
 class RingingCall(private val context: Context, private val ringer: Ringer) {
+    @Volatile private var current: String? = null
+
     fun show(call: CallInfo) {
+        current = call.callId
         CallNotifications.showIncoming(context, call)
         ringer.start()
     }
 
-    fun dismiss() {
+    /** Stops the ringing of [callId]; does nothing when another call is the one ringing (a late end of an older call). */
+    fun dismiss(callId: String) {
+        if (current != callId) return
+        current = null
         ringer.stop()
         CallNotifications.cancelIncoming(context)
     }

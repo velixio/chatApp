@@ -59,12 +59,21 @@ class CallService : Service() {
             }
         }
 
-        fun stop(context: Context) {
+        /** The call whose service was asked for last; a late stop for an older call must not end it. */
+        @Volatile private var wanted: String? = null
+
+        fun stopApplies(callId: String, current: String?): Boolean = current == null || current == callId
+
+        /** [callId] null stops whatever runs (sign-out); otherwise only that call's service. */
+        fun stop(context: Context, callId: String? = null) {
+            if (callId != null && !stopApplies(callId, wanted)) return
+            wanted = null
             running = null // before the stop, so a camera restart racing it finds no call
             context.stopService(Intent(context, CallService::class.java))
         }
 
         private fun start(context: Context, action: String, call: CallInfo, sendVideo: Boolean) {
+            wanted = call.callId
             val intent = Intent(context, CallService::class.java)
                 .setAction(action)
                 .putExtras(CallExtras.bundle(call))

@@ -65,9 +65,9 @@ import Testing
     @Test func everyKeyIsTypedNotFreeText() {
         let all: [LogKey] = [.ms(1), .code(2), .err(Sample.plain), .n(3), .attempt(4), .bytes(5), .waitMs(6),
                              .clean(true), .messageID("abcdefghij"), .from(1), .to(2), .kind("message"),
-                             .reason("timeout"), .state("granted")]
+                             .reason("timeout"), .state("granted"), .by("local")]
         let s = AppEventFormat.line(.push, "x", .ok, all)
-        #expect(s == "push.x ok ms=1 code=2 err=Sample.plain n=3 attempt=4 bytes=5 wait_ms=6 clean=true msg=abcdefgh from=1 to=2 kind=message reason=timeout state=granted")
+        #expect(s == "push.x ok ms=1 code=2 err=Sample.plain n=3 attempt=4 bytes=5 wait_ms=6 clean=true msg=abcdefgh from=1 to=2 kind=message reason=timeout state=granted by=local")
     }
 
     private enum Named: Error, CustomStringConvertible {
