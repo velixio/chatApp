@@ -9,8 +9,11 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import java.util.concurrent.atomic.AtomicInteger
+import org.example.app.push.NotificationChannels
 
 /**
  * The foreground service that keeps an answered or placed call alive, with [CallNotifications.ongoing]. It never
@@ -64,12 +67,29 @@ class CallService : Service() {
 
         fun stopApplies(callId: String, current: String?): Boolean = current == null || current == callId
 
+        /**
+         * Starts with `startForegroundService` that [onStartCommand] has not yet handled. A service stopped before it
+         * calls `startForeground` crashes the app (ForegroundServiceDidNotStartInTimeException), and the engine can end
+         * a call before the main thread delivers the start. While this is above zero [stop] only withdraws the call
+         * ([wanted]); the pending start then enters the foreground and stops itself.
+         */
+        private val pendingStarts = AtomicInteger(0)
+
         /** [callId] null stops whatever runs (sign-out); otherwise only that call's service. */
         fun stop(context: Context, callId: String? = null) {
             if (callId != null && !stopApplies(callId, wanted)) return
             wanted = null
             running = null // before the stop, so a camera restart racing it finds no call
+            // After `wanted` is cleared: a start that finishes after this read sees it cleared and stops itself.
+            if (pendingStarts.get() > 0) return
             context.stopService(Intent(context, CallService::class.java))
+        }
+
+        /** Test hook: forget starts that were never delivered. */
+        internal fun resetForTest() {
+            pendingStarts.set(0)
+            wanted = null
+            running = null
         }
 
         private fun start(context: Context, action: String, call: CallInfo, sendVideo: Boolean) {
@@ -78,7 +98,13 @@ class CallService : Service() {
                 .setAction(action)
                 .putExtras(CallExtras.bundle(call))
                 .putExtra(EXTRA_SEND_VIDEO, sendVideo)
-            ContextCompat.startForegroundService(context, intent)
+            pendingStarts.incrementAndGet()
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: RuntimeException) {
+                pendingStarts.decrementAndGet() // refused: no start will be delivered
+                throw e
+            }
         }
     }
 
@@ -91,20 +117,57 @@ class CallService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val call = CallExtras.read(intent?.extras)
+        if (intent?.action == ACTION_ANSWERED) return answeredStart(call, intent, startId)
         if (call == null) {
-            stopSelf()
+            stopSelf() // a plain start (never startForegroundService): nothing to enter the foreground for
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_CAMERA && running == null) {
             stopSelf() // the call ended before this start arrived: no notification for a dead call
             return START_NOT_STICKY
         }
-        if (intent?.action == ACTION_ANSWERED || intent?.action == ACTION_CAMERA) {
+        if (intent?.action == ACTION_CAMERA) {
             running = call
             val video = intent.getBooleanExtra(EXTRA_SEND_VIDEO, false)
             foreground(CallNotifications.ongoing(this, call), allowed(serviceTypes(video)))
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * A start from `startForegroundService`: always enters the foreground first (the system kills the app if it does
+     * not), then stops itself (unless a later start arrived) when its call was withdrawn meanwhile ([stop]) or the intent has no call.
+     */
+    private fun answeredStart(call: CallInfo?, intent: Intent, startId: Int): Int {
+        if (call == null) {
+            foreground(genericOngoing(), ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
+            pendingStarts.decrementAndGet()
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val stillWanted = wanted == call.callId
+        if (stillWanted) running = call
+        val video = intent.getBooleanExtra(EXTRA_SEND_VIDEO, false)
+        foreground(CallNotifications.ongoing(this, call), allowed(serviceTypes(video)))
+        pendingStarts.decrementAndGet()
+        // Read again after the decrement: a stop that saw this start pending relied on it to stop the service.
+        if (!stillWanted || wanted != call.callId) {
+            if (running?.callId == call.callId) running = null
+            stopSelf(startId) // only if no later start (another call's) arrived since
+        }
+        return START_NOT_STICKY
+    }
+
+    /** The ongoing-call notification without a call, for a start that must still enter the foreground. */
+    private fun genericOngoing(): android.app.Notification {
+        NotificationChannels.ensure(this)
+        return NotificationCompat.Builder(this, NotificationChannels.CALLS)
+            .setSmallIcon(R.drawable.ic_stat_call)
+            .setContentTitle(getString(R.string.calls_ongoing))
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
     }
 
     /** The microphone and camera types need their runtime permission; without it the call goes on as `phoneCall` only. */
