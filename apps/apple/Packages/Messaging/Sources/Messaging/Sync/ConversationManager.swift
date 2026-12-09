@@ -11,7 +11,7 @@ public enum SyncError: Error, Equatable, Sendable {
     case modeUnknown
     /// Neither the peer nor my other devices had a KeyPackage to claim.
     case noKeyPackages
-    /// A Welcome for a group that has no member of another account.
+    /// A one-to-one Welcome for a group that has no member of another account, or whose other members are not exactly one account that added me.
     case noPeer
     /// The server's escrow key is not known, so an escrow copy cannot be sealed.
     case escrowKeyUnavailable
@@ -448,7 +448,12 @@ public actor ConversationManager: ConversationManaging {
         }
         let identities = keys.map(\.identity)
         let accounts = Set(identities.map { String($0.split(separator: "/", maxSplits: 1)[0]) })
-        guard let peer = accounts.subtracting([deps.me.accountID]).sorted().first else { throw SyncError.noPeer }
+        let others = accounts.subtracting([deps.me.accountID])
+        guard let peer = others.first else { throw SyncError.noPeer }
+        // A one-to-one chat holds exactly one other account, and that account is the one who added me (or I am the
+        // adder: another device of mine made the chat). Anything else is a bigger group presented as a chat with someone.
+        // `adder == nil` is only the direct `joined(group:serverConversationID:)` call, which no inbox item uses.
+        guard others.count == 1, adder == nil || adder == peer || adder == deps.me.accountID else { throw SyncError.noPeer }
         let epoch = try await deps.mls.epoch(of: group)
         let isContact = try deps.repo.contact(id: peer)?.isContact ?? false
         // `inner_mode` stays NULL until the creator's `mode` envelope arrives.
