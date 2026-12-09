@@ -18,7 +18,11 @@ import Testing
         #expect(AppEventFormat.line(.socket, "connect", .fail, [.err(Sample.plain)]) == "socket.connect fail err=Sample.plain")
         #expect(AppEventFormat.line(.sync, "inbox", .retry, []) == "sync.inbox retry")
         #expect(LogArea.allCases.map(\.rawValue).sorted() ==
-            ["app", "crypto", "db", "media", "push", "receive", "send", "signin", "socket", "sync"])
+            ["app", "calls", "crypto", "db", "media", "push", "receive", "send", "signin", "socket", "sync"])
+    }
+
+    @Test func callRecordFailureLine() {
+        #expect(AppEventFormat.line(.calls, "record", .fail, [.code(400)]) == "calls.record fail code=400")
     }
 
     @Test func errorKeepsCaseNameNotPayload() {

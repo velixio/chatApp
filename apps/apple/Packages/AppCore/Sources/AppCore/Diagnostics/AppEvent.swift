@@ -8,7 +8,7 @@ import os
 /// fixed words and 8-character ids can be passed, so message text, names, keys or tokens cannot be logged.
 
 public enum LogArea: String, CaseIterable, Sendable {
-    case signin, socket, sync, send, receive, crypto, push, media, db, app
+    case signin, socket, sync, send, receive, crypto, push, media, db, app, calls
 }
 
 public enum LogOutcome: String, Sendable {
