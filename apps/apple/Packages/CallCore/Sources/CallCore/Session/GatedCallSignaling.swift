@@ -41,6 +41,8 @@ public struct GatedCallSignaling: CallSignaling {
     public func signal(callID: String, payload: Data) async throws { try await ready(); try await base.signal(callID: callID, payload: payload) }
     public func decline(callID: String) async throws { try await ready(); try await base.decline(callID: callID) }
     public func hangup(callID: String) async throws { try await ready(); try await base.hangup(callID: callID) }
+    /// Never connects: a notice is not worth waking the socket for. Not connected means it fails and is ignored.
+    public func ringing(callID: String) async throws { try await base.ringing(callID: callID) }
     public func status(callID: String) async throws -> CallStatus { try await ready(); return try await base.status(callID: callID) }
     /// TURN credentials are an HTTP request, not a socket request.
     public func iceServers() async throws -> [IceServer] { try await base.iceServers() }

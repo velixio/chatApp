@@ -77,6 +77,15 @@ public final class FakeCallSignaling: CallSignaling, @unchecked Sendable {
         if let failure { throw failure ?? Unreachable() }
         record("call.hangup", callID, nil)
     }
+    private var _ringingError: Error?
+    public var ringingError: Error? {
+        get { lock.lock(); defer { lock.unlock() }; return _ringingError }
+        set { lock.lock(); _ringingError = newValue; lock.unlock() }
+    }
+    public func ringing(callID: String) async throws {
+        if let e = ringingError { throw e }
+        record("call.ringing", callID, nil)
+    }
     public func status(callID: String) async throws -> CallStatus { statusResult }
     public func iceServers() async throws -> [IceServer] { ice }
 }

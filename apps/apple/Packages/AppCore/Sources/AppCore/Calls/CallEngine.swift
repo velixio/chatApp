@@ -54,6 +54,9 @@ public struct CallState: Equatable, Sendable {
     public var network: NetworkType
     /// An incoming video call whose caller's picture is already arriving, before the user answers.
     public var isPreviewing = false
+    /// Outgoing call: a device of the other person reported that it is ringing. Only changes the label
+    /// ("Calling…" until then, "Ringing…" after); the phase stays `.ringing` either way.
+    public var peerRinging = false
 
     public init(contact: Contact, phase: CallPhase, isVideoCall: Bool, isVideoOn: Bool, isVideoWanted: Bool? = nil, isMuted: Bool = false,
                 isSpeakerOn: Bool = false, quality: CallQuality = .good, banner: CallBanner? = nil,

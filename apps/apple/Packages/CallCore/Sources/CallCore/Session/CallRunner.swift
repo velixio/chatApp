@@ -209,7 +209,7 @@ public final class CallRunner {
     public func ingest(_ event: CallServerEvent) async {
         switch event {
         case .ring: return
-        case .ended(let id, _):
+        case .ended(let id, _), .ringing(let id):
             guard sameCall(id) else { return }
             handle(.server(event))
         case .answered(let id, let device, let payload):

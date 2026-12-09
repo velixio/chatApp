@@ -5,6 +5,8 @@ public enum CallServerEvent: Sendable, Equatable {
     case answered(callID: String, deviceID: String, payload: Data)
     case signal(callID: String, fromDeviceID: String, payload: Data)   // server spec §7.3: signals carry their sender device
     case ended(callID: String, reason: String)
+    /// A device of the callee reports that its ring UI is showing (a notice only; no call state changes).
+    case ringing(callID: String)
 }
 public enum CallStatus: Sendable, Equatable { case ringing, answered, ended(reason: String), unknown }
 public enum CallError: Error, Equatable { case disabled, fingerprintMismatch, notFound, notConnected, suspended
@@ -19,6 +21,8 @@ public protocol CallSignaling: Sendable {
     func signal(callID: String, payload: Data) async throws
     func decline(callID: String) async throws
     func hangup(callID: String) async throws
+    /// Callee device: tells the caller this device is ringing. Best effort: the caller ignores a failure.
+    func ringing(callID: String) async throws
     func status(callID: String) async throws -> CallStatus
     func iceServers() async throws -> [IceServer]
     /// The last servers fetched, even when their credentials are about to expire or have; nil when none were fetched.
@@ -31,4 +35,5 @@ public protocol CallSignaling: Sendable {
 public extension CallSignaling {
     func cachedIceServers() async -> [IceServer]? { nil }
     func reconnect() async {}
+    func ringing(callID: String) async throws {}
 }

@@ -7,6 +7,7 @@ public enum CallWireEvent: Sendable, Equatable {
     case answered(callID: String, deviceID: String, payload: Data)
     case signal(callID: String, fromDeviceID: String, payload: Data)
     case ended(callID: String, reason: String)
+    case ringing(callID: String)
     case other   // inbox, device.revoked: not a call event
 }
 
@@ -35,6 +36,7 @@ public enum FrameMapping {
         case let .answered(callID, device, payload): return .answered(callID: callID, deviceID: device, payload: payload)
         case let .signal(callID, device, payload): return .signal(callID: callID, fromDeviceID: device, payload: payload)
         case let .ended(callID, reason): return .ended(callID: callID, reason: reason)
+        case let .ringing(callID): return .ringing(callID: callID)
         case .other: return nil
         }
     }
@@ -53,7 +55,7 @@ public enum FrameMapping {
         ("call.signal", ["callID": .string(callID), "payload": .string(base64URL(payload))])
     }
 
-    /// `type` is `call.decline`, `call.hangup` or `call.status`.
+    /// `type` is `call.decline`, `call.hangup`, `call.ringing` or `call.status`.
     public static func frame(_ type: String, callID: String) -> (type: String, data: [String: FrameValue]) {
         (type, ["callID": .string(callID)])
     }

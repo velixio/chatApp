@@ -45,6 +45,7 @@ private struct CallRing: Decodable {
 }
 private struct CallAnswered: Decodable { var callID, deviceID: String; var payload: Base64URLData }
 private struct CallSignal: Decodable { var callID, fromDeviceID: String; var payload: Base64URLData }
+private struct CallRinging: Decodable { var callID: String }
 private struct CallEnded: Decodable { var callID, reason: String }
 private struct ConversationEphemeral: Decodable {
     struct From: Decodable { var account, device: String }
@@ -82,6 +83,8 @@ public func decodeFrame(_ text: String) -> IncomingFrame? {
         } ?? bad
     case "call.ended":
         return body(CallEnded.self).map { .event(.callEnded(callID: $0.callID, reason: $0.reason)) } ?? bad
+    case "call.ringing":
+        return body(CallRinging.self).map { .event(.callRinging(callID: $0.callID)) } ?? bad
     case "conv.ephemeral":
         return body(ConversationEphemeral.self).map {
             .event(.conversationEphemeral(conversationID: $0.conversationID, epoch: $0.epoch, fromAccountID: $0.from.account,
