@@ -539,7 +539,7 @@
     <string name="account_unavailable_retry">Try again</string>
     <string name="account_unavailable_sign_in_again">Sign in again</string>
     <string name="account_unavailable_erase_title">Erase this phone\'s messages?</string>
-    <string name="account_unavailable_erase_text">The app can\'t open your saved sign-in. Signing in again erases the messages and calls stored on this phone. This can\'t be undone.</string>
+    <string name="account_unavailable_erase_text">Signing in again erases the messages on this phone. This can\'t be undone.</string>
     <string name="account_unavailable_erase_confirm">Erase and sign in</string>
 
     <!-- Chat screen: message actions, history, search, request bar (spec 5.2, 5.3) -->

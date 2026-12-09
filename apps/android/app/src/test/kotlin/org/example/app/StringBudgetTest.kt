@@ -14,10 +14,7 @@ class StringBudgetTest {
     /** Exact keys allowed over the limit (none). */
     private val allowKeys: Set<String> = emptySet()
 
-    private fun isTemporarilyAllowed(key: String) = key in onboardingKeys || key in settingsKeys || key in accountKeys
-
-    /** The erase confirmation: the coordinator's exact wording, 129 characters; the owner is confirming it (shorten or keep the entry). */
-    private val accountKeys = setOf("account_unavailable_erase_text")
+    private fun isTemporarilyAllowed(key: String) = key in onboardingKeys || key in settingsKeys
 
     /** The device-approval warning is the one onboarding sentence that may run long. */
     private val onboardingKeys = setOf("link_warning")
