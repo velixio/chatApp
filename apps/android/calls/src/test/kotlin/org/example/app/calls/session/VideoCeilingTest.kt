@@ -13,7 +13,9 @@ import kotlin.test.assertTrue
 import org.example.app.core.calls.DataMode as CoreMode
 
 private const val CALLEE_FP = "sha-256 11:22:33"
-private fun good() = MediaStats(availableOutgoingBitrate = 6_000_000.0, roundTripTime = 0.05)
+private fun good() = MediaStats(
+    availableOutgoingBitrate = 6_000_000.0, roundTripTime = 0.05, videoLimit = "none", videoLossFraction = 0.0, videoSentBitrate = 500_000.0,
+)
 private fun offer(ceiling: DataMode?) =
     CallSignalPayload(Kind.offer, "c1", sdp = sdp(CALLEE_FP), dtlsFingerprint = CALLEE_FP, ceiling = ceiling)
 private fun CallEffect.SetVideo.within(c: DataMode, max: VideoTier) = ceiling == c && (tier ?: VideoTier.P180) <= max

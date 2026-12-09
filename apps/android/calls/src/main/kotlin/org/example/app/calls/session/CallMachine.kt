@@ -788,11 +788,17 @@ class CallMachine(context: CallContext, private val sealer: CallSignalSealer, pr
         return null
     }
 
+    private var tierChange: String? = null
+
+    /** The log text of the last video tier change the quality adaptor made, once. */
+    fun takeTierChange(): String? = tierChange.also { tierChange = null }
+
     private fun stats(event: CallEvent.Stats): List<CallEffect> {
         val phase = state?.phase
         if (!isLive || !(phase == CallPhase.Active || phase == CallPhase.Reconnecting)) return emptyList()
         val s = event.stats
         val out = adaptor.step(s)
+        adaptor.takeTierChange()?.let { tierChange = it }
         update {
             it.copy(
                 effectiveMode = out.mode.core(),

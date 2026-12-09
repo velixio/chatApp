@@ -3,6 +3,7 @@ package org.example.app.calls.android.media
 import org.example.app.calls.policy.AudioProfile
 import org.example.app.calls.policy.IceState
 import org.example.app.calls.policy.MediaStats
+import org.example.app.calls.policy.StatsTiming
 import org.example.app.calls.policy.VideoLadder
 import org.example.app.calls.policy.VideoTier
 import org.example.app.contracts.DataMode
@@ -59,6 +60,16 @@ class MediaStatsAggregator {
     private var lastReceived = 0.0
     private var lastLost = 0.0
 
+    /** Cumulative (lost, sent) of our video, one entry per sample, enough for a 10 s window. */
+    private val videoLossWindow = ArrayDeque<Pair<Double, Double>>()
+    private var lastVideoBytes: Double? = null
+    private var lastVideoStamp: Double? = null
+
+    companion object {
+        /** The span of the video loss figure (spec: last 10 seconds). */
+        const val LOSS_WINDOW_SECONDS = 10
+    }
+
     /** [sendingVideo]: the camera is on; the send limit is only meaningful then. */
     fun aggregate(stats: List<RawStat>, sendingVideo: Boolean = true): MediaStats {
         val byId = stats.associateBy { it.id }
@@ -84,6 +95,8 @@ class MediaStatsAggregator {
 
         var received = 0.0
         var lost = 0.0
+        var videoSent: Double? = null
+        var videoLost: Double? = null
         for (s in stats) {
             val kind = s.strings["kind"] ?: s.strings["mediaType"]
             if (kind == "video") {
@@ -91,7 +104,23 @@ class MediaStatsAggregator {
                     videoFreezeCount = out.videoFreezeCount + (s.numbers["freezeCount"] ?: 0.0).toInt(),
                     videoFreezeSeconds = out.videoFreezeSeconds + (s.numbers["totalFreezesDuration"] ?: 0.0),
                 )
-                if (s.type == "outbound-rtp" && sendingVideo) out = out.copy(videoLimit = s.strings["qualityLimitationReason"] ?: out.videoLimit)
+                if (s.type == "outbound-rtp" && sendingVideo) {
+                    out = out.copy(
+                        videoLimit = s.strings["qualityLimitationReason"] ?: out.videoLimit,
+                        videoTargetBitrate = s.numbers["targetBitrate"],
+                    )
+                    videoSent = s.numbers["packetsSent"]
+                    val bytes = s.numbers["bytesSent"]
+                    val stamp = s.numbers["timestamp"]
+                    val lb = lastVideoBytes
+                    val ls = lastVideoStamp
+                    if (bytes != null && stamp != null && lb != null && ls != null && stamp > ls && bytes >= lb) {
+                        out = out.copy(videoSentBitrate = (bytes - lb) * 8 * 1000 / (stamp - ls))
+                    }
+                    lastVideoBytes = bytes
+                    lastVideoStamp = stamp
+                }
+                if (s.type == "remote-inbound-rtp") videoLost = s.numbers["packetsLost"]
             }
             if (kind != "audio") continue
             val codec = s.strings["codecId"]?.let { byId[it] }?.strings?.get("mimeType")
@@ -121,6 +150,18 @@ class MediaStatsAggregator {
                 packetsSent = transport.numbers["packetsSent"]?.toLong() ?: out.packetsSent,
                 packetsReceived = transport.numbers["packetsReceived"]?.toLong() ?: out.packetsReceived,
             )
+        }
+        if (!sendingVideo) {
+            videoLossWindow.clear()
+            lastVideoBytes = null
+            lastVideoStamp = null
+        } else if (videoSent != null && videoLost != null) {
+            videoLossWindow.addLast(videoLost to videoSent)
+            while (videoLossWindow.size > StatsTiming.samples(LOSS_WINDOW_SECONDS) + 1) videoLossWindow.removeFirst()
+            val (l0, p0) = videoLossWindow.first()
+            val dLostV = maxOf(0.0, videoLost - l0)
+            val dSentV = videoSent - p0
+            if (videoLossWindow.size > 1 && dSentV > 0) out = out.copy(videoLossFraction = dLostV / (dSentV + dLostV))
         }
         val dRecv = received - lastReceived
         val dLost = maxOf(0.0, lost - lastLost)

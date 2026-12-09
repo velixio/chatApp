@@ -26,6 +26,7 @@ import org.example.app.calls.session.CallFrame
 import org.example.app.calls.session.CallMachine
 import org.example.app.calls.session.CallPhaseTimer
 import org.example.app.calls.session.MediaEvent
+import org.example.app.calls.policy.StatsTiming
 import org.example.app.calls.policy.IceState
 import org.example.app.calls.session.CallServerEvent
 import org.example.app.calls.session.CallSignaling
@@ -102,7 +103,7 @@ class LiveCallEngine(
         /** The contact-device reconcile before a call is waited for this long at most; it keeps running after. */
         const val RECONCILE_WAIT_MS = 1_500L
         /** The quality adaptor takes a stats sample every 2 s. */
-        const val STATS_EVERY_TICKS = 2
+        const val STATS_EVERY_TICKS = StatsTiming.SAMPLE_PERIOD_SECONDS * 1_000 / TICK_MS.toInt()
         /** How long a push-woken ring waits for `call.status` before it rings anyway (the ring deadline still applies). */
         const val STATUS_TIMEOUT_MS = 5_000L
         /** How long [shutdown] waits for the hang-up to go out before it ends the phone's call anyway. */
@@ -870,6 +871,7 @@ class LiveCallEngine(
         }
         if (stats.bytesReceived > 0) phase("audio.first_packet")
         run(handle(CallEvent.Stats(stats)))
+        machine.takeTierChange()?.let { line -> safely { log(line) } }
     }
 
     /** The record of a ring that never reached the call machine. */

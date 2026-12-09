@@ -150,6 +150,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     private var bweMax: Int? = null // the ceiling last applied
     private var closed = false
     private var aggregator = MediaStatsAggregator()
+    @Volatile private var lastMedia: MediaStats? = null // the last sample, for the stats log line
 
     private val remoteOn = MutableStateFlow(false)
     private val front = MutableStateFlow(true)
@@ -590,7 +591,10 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     override suspend fun stats(): MediaStats {
         val raw = rawStats()
         // The adaptor reads an estimate at the ceiling as capped.
-        return synchronized(lock) { aggregator.aggregate(raw, sendingVideo = videoTrack?.enabled() == true).copy(bweCeiling = bweMax?.toDouble(), captureStarts = captureStarts) }
+        return synchronized(lock) {
+            aggregator.aggregate(raw, sendingVideo = videoTrack?.enabled() == true).copy(bweCeiling = bweMax?.toDouble(), captureStarts = captureStarts)
+                .also { lastMedia = it }
+        }
     }
 
     override suspend fun close() {
@@ -796,7 +800,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
                 val frames = report.firstOrNull { it.type == "inbound-rtp" && it.strings["kind"] == "video" }?.numbers?.get("framesDecoded")
                 // Every 2 s while video is on either way.
                 if (++n % 2 == 0 && (remoteOn.value || synchronized(lock) { videoTrack?.enabled() == true })) {
-                    CallDiagnostics.videoStatsLine(report)?.let { callLog(it) }
+                    CallDiagnostics.videoStatsLine(report, lastMedia)?.let { callLog(it) }
                 }
                 detector.sample(frames)?.let {
                     remoteOn.value = it

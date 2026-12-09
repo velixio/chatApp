@@ -1,5 +1,6 @@
 package org.example.app.calls.android.media
 
+import org.example.app.calls.policy.MediaStats
 import java.util.Locale
 import kotlin.math.roundToLong
 
@@ -21,7 +22,7 @@ object CallDiagnostics {
     }
 
     /** The 2 s video sample; null when the report has no video stream. */
-    fun videoStatsLine(stats: List<RawStat>): String? {
+    fun videoStatsLine(stats: List<RawStat>, last: MediaStats? = null): String? {
         fun kind(s: RawStat) = s.strings["kind"] ?: s.strings["mediaType"]
         val out = stats.firstOrNull { it.type == "outbound-rtp" && kind(it) == "video" }
         val inn = stats.firstOrNull { it.type == "inbound-rtp" && kind(it) == "video" }
@@ -34,7 +35,14 @@ object CallDiagnostics {
             "in[bytesReceived=${n(inn, "bytesReceived")} framesReceived=${n(inn, "framesReceived")} framesDecoded=${n(inn, "framesDecoded")} " +
             "pli=${n(inn, "pliCount")} decoder=${t(inn, "decoderImplementation")} fps=${n(inn, "framesPerSecond")} " +
             "freezes=${n(inn, "freezeCount")} freezeSecs=${secs(inn, "totalFreezesDuration")} dropped=${n(inn, "framesDropped")} " +
-            "nack=${n(inn, "nackCount")}] availableOutgoing=${n(pair, "availableOutgoingBitrate")}"
+            "nack=${n(inn, "nackCount")}] availableOutgoing=${n(pair, "availableOutgoingBitrate")}" + quality(last)
+    }
+
+    /** The last sample's figures behind the quality steps: loss over 10 s, jitter, round-trip time, encoder target and bitrate sent. */
+    private fun quality(m: MediaStats?): String {
+        fun f(v: Double?, scale: Double, digits: Int) = v?.let { String.format(Locale.ROOT, "%.${digits}f", it * scale) } ?: "nil"
+        return " loss=${f(m?.videoLossFraction, 100.0, 1)} jitterMs=${f(m?.jitter, 1000.0, 1)} rttMs=${f(m?.roundTripTime, 1000.0, 0)} " +
+            "targetKbps=${f(m?.videoTargetBitrate, 0.001, 0)} sentKbps=${f(m?.videoSentBitrate, 0.001, 0)}"
     }
 
     private fun selectedPair(stats: List<RawStat>): RawStat? {
