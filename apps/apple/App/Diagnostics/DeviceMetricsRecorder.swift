@@ -133,6 +133,12 @@ final class DeviceMetricsRecorder {
         persist()
     }
 
+    /// Sign-out: forget every waiting sample and MetricKit payload, so one account's data never goes out under the next.
+    func clear() {
+        queue.clear()
+        persist()
+    }
+
     private func persist() {
         guard let fileURL, let data = try? queue.encoded() else { return }
         try? data.write(to: fileURL, options: .atomic)

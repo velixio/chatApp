@@ -707,6 +707,9 @@ final class AppModel {
         // First, before the slower wipe steps: unsent call quality records belong to the account that is leaving.
         callQualityUploader?.clear()
         CallQualityUploader.deleteFile()
+        // Likewise the unsent app logs (also the notification extension's file) and device metrics.
+        appLogs()?.clear()
+        metrics()?.clear()
         isSuspended = false
         sessionGeneration += 1
         AppLinks.coordinator.clear()

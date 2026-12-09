@@ -39,6 +39,23 @@ import Testing
         #expect(AppLogLine(at: t0, level: .info, cat: "c", msg: "short").msg == "short")
     }
 
+    @Test func clearForgetsLinesAndNeverReadsOlderOnesAgain() {
+        var q = AppLogQueue()
+        let t = Date(timeIntervalSince1970: 1_800_000_100)
+        q.add([line(1), line(2)], newest: Date(timeIntervalSince1970: 1_800_000_050))
+        q.uploadFailed(at: t)
+        q.clear(now: t)
+        #expect(q.lines.isEmpty)
+        #expect(q.nextBatch() == nil)
+        #expect(q.cursor == t)
+        #expect(q.lastFailure == nil)
+        // A cursor already past `now` is not moved back.
+        var q2 = AppLogQueue()
+        q2.add([], newest: t.addingTimeInterval(10))
+        q2.clear(now: t)
+        #expect(q2.cursor == t.addingTimeInterval(10))
+    }
+
     @Test func capDropsOldest() {
         var q = AppLogQueue()
         q.add((0..<AppLogQueue.cap).map { line($0) }, newest: t0)

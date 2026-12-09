@@ -101,6 +101,14 @@ public struct AppLogQueue: Codable, Equatable, Sendable {
         lines.removeFirst(min(batch.count, lines.count))
     }
 
+    /// Sign-out: forget every waiting line. The cursor moves to `now`, so lines logged before it (the old account's)
+    /// are never read into the queue again.
+    public mutating func clear(now: Date) {
+        lines = []
+        lastFailure = nil
+        if cursor.map({ now > $0 }) ?? true { cursor = now }
+    }
+
     public mutating func uploadSucceeded(at: Date) { lastSuccess = at; lastFailure = nil }
     public mutating func uploadFailed(at: Date) { lastFailure = at }
 
