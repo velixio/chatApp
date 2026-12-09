@@ -260,7 +260,12 @@ class IncomingHandler(
 
         fun media(att: Att, kind: String, reply: String?, folded: String = "", ttl: Int? = null, caption: String? = null): AppliedResult {
             val result = store(reply, folded, ttl, caption)
-            if (result is AppliedResult.Stored) {
+            // The attachment ID is the sender's choice: one that already belongs to another message is never taken over
+            // (that would replace the row and later delete the file of a message that is not this one). The message is kept
+            // without an attachment, like one whose attachment cannot be used. The same message again keeps its own row.
+            val taken = result is AppliedResult.Stored && repo.attachment(att.id)?.let { it.messageId != result.message.id } == true
+            if (taken) log("attachment_id_taken conversation=${conversation.serverId} cursor=${raw.cursor}")
+            if (result is AppliedResult.Stored && !taken) {
                 repo.upsertAttachment(
                     AttachmentRecord(att.id, result.message.id, kind, att.key, att.dg, att.sz, att.csz, AttachmentState.REMOTE, 0, null),
                 )
