@@ -32,6 +32,10 @@ type entry struct {
 	// blocked means the callee had blocked the caller: nothing rang and the
 	// callee's devices must not see or act on the call.
 	blocked bool
+	// ringingFrom holds the callee devices whose "ringing" notice was already
+	// seen, so each forwards at most once. It lives and dies with the entry
+	// (gone when the call is forgotten) and is never logged.
+	ringingFrom map[string]bool
 }
 
 // Module is the calls module.
@@ -58,6 +62,7 @@ func New(d core.Deps, frames realtime.FrameRouter) *Module {
 	frames.HandleFrame("call.decline", m.decline)
 	frames.HandleFrame("call.hangup", m.hangup)
 	frames.HandleFrame("call.status", m.status)
+	frames.HandleFrame("call.ringing", m.ringing)
 	return m
 }
 
@@ -361,6 +366,33 @@ func (m *Module) hangup(ctx context.Context, from core.Principal, data json.RawM
 	return m.op(ctx, "hangup", from, data, func(e *entry, devs []string, now time.Time) ([]Output, error) {
 		return e.call.Hangup(from.DeviceID, devs, now)
 	})
+}
+
+// ringing relays "a callee device is ringing" to the caller's device. It is a
+// notice, not a state: it changes nothing on the call. Every case where
+// nothing is forwarded (unknown call, not the callee's device, blocked, no
+// longer ringing, already sent by this device) gets the same success reply,
+// so the sender learns nothing about calls it is not part of.
+func (m *Module) ringing(_ context.Context, from core.Principal, data json.RawMessage) (any, error) {
+	f, err := decode(data)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.d.Now()
+	e := m.lookup(f.CallID, now)
+	if e == nil || e.blocked || from.AccountID != e.call.CalleeAccount ||
+		e.call.State != Ringing || e.call.timedOut(now) || e.ringingFrom[from.DeviceID] {
+		return nil, nil
+	}
+	if e.ringingFrom == nil {
+		e.ringingFrom = map[string]bool{}
+	}
+	e.ringingFrom[from.DeviceID] = true
+	delivered := m.frames.Send(e.call.CallerDevice, "call.ringing", map[string]any{"callID": e.call.ID})
+	m.logCall(slog.LevelInfo, "ringing", e.call, from.DeviceID, "result", "ok", "delivered", delivered)
+	return nil, nil
 }
 
 func (m *Module) status(_ context.Context, from core.Principal, data json.RawMessage) (any, error) {
