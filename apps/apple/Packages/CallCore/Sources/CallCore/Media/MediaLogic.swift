@@ -161,6 +161,19 @@ public struct MediaStatsAggregator: Sendable {
             if let v = t.numbers["packetsSent"] { out.packetsSent = Int64(v) }
             if let v = t.numbers["packetsReceived"] { out.packetsReceived = Int64(v) }
         }
+        if let p = CallDiagnostics.icePath(stats) {
+            out.pathLocal = p.local; out.pathRemote = p.remote; out.relayProto = p.relayProto
+        }
+        for s in stats {
+            switch (s.type, s.strings["kind"] ?? s.strings["mediaType"]) {
+            case ("inbound-rtp", "video"):
+                if let c = s.numbers["freezeCount"] { out.videoFreezeCount = Int(c) }
+                if let d = s.numbers["totalFreezesDuration"] { out.videoFreezeSeconds = d }
+            case ("outbound-rtp", "video"):
+                if let r = s.strings["qualityLimitationReason"] { out.sendLimit = r }
+            default: break
+            }
+        }
         let dRecv = received - lastReceived, dLost = max(0, lost - lastLost)
         if dRecv >= 0, dRecv + dLost > 0 { out.inboundLossFraction = dLost / (dRecv + dLost) }
         lastReceived = received; lastLost = lost
