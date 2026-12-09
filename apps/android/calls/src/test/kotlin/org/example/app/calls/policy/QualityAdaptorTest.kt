@@ -457,6 +457,32 @@ class QualityAdaptorTest {
         assertEquals("tier p540->p360 reason=loss", a.takeTierChange())
     }
 
+    @Test fun lossDataThatComesAndGoesStillReachesTheSafetyNet() {
+        val a = QualityAdaptor(DataMode.High, true)
+        var tier = a.currentTier
+        repeat(80) { i ->
+            val c = cap(a)
+            // Odd samples are complete (and not healthy: the encoder reports a limit); even ones have no loss figure.
+            val m = MediaStats(availableOutgoingBitrate = c, bweCeiling = c, videoSending = true, videoLimit = "cpu", roundTripTime = 0.05)
+            a.step(if (i % 2 == 1) m.copy(videoLossFraction = 0.0) else m)
+            tier = a.currentTier
+        }
+        assertTrue(tier != null && tier > VideoTier.P540, "climbed through the cumulative count: $tier")
+    }
+
+    @Test fun holdAfterAStepUpAlsoAppliesInsideTheSafetyNet() {
+        val a = QualityAdaptor(DataMode.High, true)
+        val steps = mutableListOf<Int>()
+        var last = a.currentTier
+        repeat(80) { i ->
+            val c = cap(a)
+            a.step(MediaStats(availableOutgoingBitrate = c, bweCeiling = c, videoSending = true)) // nothing but the estimate
+            if (a.currentTier != last) { steps += i; last = a.currentTier }
+        }
+        assertTrue(steps.size >= 2, "climbs: $steps")
+        steps.zipWithNext().forEach { (x, y) -> assertTrue(y - x >= StatsTiming.samples(10), "second step too soon: $steps") }
+    }
+
     @Test fun samplePeriodIsTwoSecondsInOnePlace() {
         assertEquals(2, StatsTiming.SAMPLE_PERIOD_SECONDS)
         assertEquals(listOf(2, 5, 10, 30), listOf(3, 10, 20, 60).map { StatsTiming.samples(it) })
