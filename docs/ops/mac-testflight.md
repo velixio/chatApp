@@ -54,7 +54,11 @@ Off by default. For every release tag to reach TestFlight on its own you need:
 
 The Mac app and its notification extension declare `ITSAppUsesNonExemptEncryption = YES`; the iPhone app says false. With YES, every Mac build waits on "Missing Compliance" in App Store Connect until compliance documents are uploaded there and we add the `ITSEncryptionExportComplianceCode` key. Decide whether Mac should match the iPhone answer. Nothing was changed.
 
-## To check on the first run (unverified: needs a Mac and your credentials)
+## Unsigned build verification
+
+Both the store and default AppMac Release builds passed for `v0.4.18` with Xcode 27.2 and signing disabled. XcodeGen 2.49.0 generated eight distinct package products for AppMac in each variant. Only the default target depended on AppUpdaterMac, and only the store target defined `MAC_APP_STORE`. [Unsigned CI run](https://github.com/velixio/yapp/actions/runs/48400402326).
+
+## To check on the first signed run
 
 - Whether the shared keychain group and app group IDs in the Mac App Store profiles match the app's (`<TeamID>.<APP_ID>.shared`, `group.<APP_ID>`).
 - Whether WebRTC.framework signs and passes validation inside the sandboxed store build.
