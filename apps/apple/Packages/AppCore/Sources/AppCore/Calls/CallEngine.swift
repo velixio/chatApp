@@ -54,6 +54,8 @@ public struct CallState: Equatable, Sendable {
     public var network: NetworkType
     /// An incoming video call whose caller's picture is already arriving, before the user answers.
     public var isPreviewing = false
+    /// The person switched video off themselves during this call (as opposed to the data mode starting it off).
+    public var videoTurnedOffByPerson = false
 
     public init(contact: Contact, phase: CallPhase, isVideoCall: Bool, isVideoOn: Bool, isVideoWanted: Bool? = nil, isMuted: Bool = false,
                 isSpeakerOn: Bool = false, quality: CallQuality = .good, banner: CallBanner? = nil,

@@ -16,6 +16,7 @@ private func ctx(saved: Bool = true, canShow: Bool = true, setting: Bool = true,
     var s = UserSettings(ipHiding: .nonContacts)
     s.call.callDataMode = .auto
     s.showVideoBeforeAnswering = setting
+    s.call.videoOffOnMobile = true   // the person chose video off on mobile data
     return CallContext(server: server, settings: s, network: network, isContact: true,
                        isSavedContact: saved, canShowPreview: canShow, deviceID: "me")
 }

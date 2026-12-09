@@ -194,7 +194,8 @@ public struct CallSessionMachine: Sendable {
         ringHadPreview = ring.preview == true
         let video = ring.video ?? false
         let ceiling = ownCeiling
-        videoStartsOff = VideoLadder.startsOff(ceiling: effectiveCeiling, network: context.network, settings: context.settings.call)
+        // The camera start depends on this device only; the quality ceiling below still uses both sides.
+        videoStartsOff = VideoLadder.startsOff(ceiling: ownCeiling, network: context.network, settings: context.settings.call)
         adaptor = QualityAdaptor(ceiling: effectiveCeiling, videoWanted: false)
         lastSentMode = adaptor.currentMode
         lastSentTier = nil
@@ -627,7 +628,7 @@ public struct CallSessionMachine: Sendable {
         Self.logChange(adaptor.setVideoWanted(on))
         let tier = adaptor.currentTier
         let mode = adaptor.currentMode
-        update { $0.isVideoOn = tier != nil; $0.isVideoWanted = on; $0.effectiveMode = mode }
+        update { $0.isVideoOn = tier != nil; $0.isVideoWanted = on; $0.effectiveMode = mode; $0.videoTurnedOffByPerson = !on }
         // syncMedia sends the audio bitrate for a changed mode; the video effect always goes out, as before.
         var fx = syncMedia()
         if !fx.contains(where: { if case .setVideo = $0 { true } else { false } }) {

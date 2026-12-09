@@ -58,6 +58,8 @@ private struct SeededRNG: RandomNumberGenerator {
         #expect(VideoLadder.pick(budget: 30_000, maxTier: .p360) == nil)
         #expect(VideoLadder.pick(budget: 500_000, maxTier: nil) == nil)
         var s = CallSettings()
+        #expect(!VideoLadder.startsOff(ceiling: .high, network: .mobile, settings: s))   // default: video on over mobile data
+        s.videoOffOnMobile = true
         #expect(VideoLadder.startsOff(ceiling: .high, network: .mobile, settings: s))
         #expect(!VideoLadder.startsOff(ceiling: .high, network: .wifi, settings: s))
         s.videoOffOnMobile = false

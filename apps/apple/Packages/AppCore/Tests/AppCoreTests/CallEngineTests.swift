@@ -2,8 +2,11 @@ import Testing
 @testable import AppCore
 
 func engine(_ net: NetworkType = .mobile) -> SimulatedCallEngine {
-    .init(server: .init(defaultPreference: .auto, maximum: .high, defaultIPHiding: .nonContacts, requiresInvite: true, host: "h"),
-          settings: .init(), network: net)
+    var settings = CallSettings()
+    settings.mobileDataLimit = .dataSaver
+    settings.videoOffOnMobile = true
+    return .init(server: .init(defaultPreference: .auto, maximum: .high, defaultIPHiding: .nonContacts, requiresInvite: true, host: "h"),
+          settings: settings, network: net)
 }
 
 let riya = Contact(id: "riya", displayName: "Riya", username: "riya")

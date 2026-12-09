@@ -12,6 +12,9 @@ struct CallView: View {
     @State private var voiceIsolationOn = CallView.isVoiceIsolationOn
     /// The ended call fades away just before it is taken off the screen.
     @State private var fadingOut = false
+    /// Height of the info button's row at the top (button, its padding and the 6 pt above it) plus a gap: content
+    /// that starts at the top of the stage must begin below it. Scales with Dynamic Type like the button's icon.
+    @ScaledMetric(relativeTo: .title3) private var infoRowClearance: CGFloat = 64
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     private var video: CallVideo { CallVideo.shared }
@@ -38,7 +41,7 @@ struct CallView: View {
                                        session: video.session)
                     } else {
                         ScrollView {
-                            AudioStage(call: call, modeText: modeText(call))
+                            AudioStage(call: call, modeText: modeText(call), hint: videoHint(call))
                                 .padding(.bottom, 260)
                         }
                         .scrollBounceBehavior(.basedOnSize)
@@ -66,6 +69,19 @@ struct CallView: View {
                             .padding(.top, 48)
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("call.ringing.title")
+                        }
+                        if showsVideo, let hint = videoHint(call) {
+                            Text(hint.text)
+                                .font(.subheadline)
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.5), radius: 4)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                                // The info button sits at the top trailing edge in its own layer: start below its row.
+                                // The column keeps the controls' 14 pt side insets, so the text wraps inside them.
+                                .padding(.top, infoRowClearance)
+                                .accessibilityLabel(Text(hint.text))
+                                .accessibilityIdentifier("call.videohint")
                         }
                         Spacer()
                         #if DEBUG
@@ -144,6 +160,13 @@ struct CallView: View {
 
     private static var isVoiceIsolationOn: Bool { AVCaptureDevice.activeMicrophoneMode == .voiceIsolation }
 
+    /// Why a video call has no video, from this device's own limit (the other side's does not count).
+    private func videoHint(_ call: CallState) -> CallVideoHint? {
+        let own = DataModePolicy.ceiling(server: model.server, settings: model.settings.call, network: model.network,
+                                         inCall: call.inCallPreference)
+        return CallVideoHint.hint(for: call, ownCeiling: own, network: model.network)
+    }
+
     /// "Auto · Data saver" when automatic, otherwise the mode in use.
     private func modeText(_ call: CallState) -> String {
         let preference = call.inCallPreference ?? model.settings.call.callDataMode
@@ -165,6 +188,16 @@ private struct CallBackground: View {
             }
         }
         .ignoresSafeArea()
+    }
+}
+
+private extension CallVideoHint {
+    var text: String {
+        switch self {
+        case .savingMobileData: String(localized: "Video is off to save mobile data. Tap Video to turn it on.")
+        case .savingData: String(localized: "Video is off to save data. Tap Video to turn it on.")
+        case .tooSlow: String(localized: "Video paused: the connection is too slow.")
+        }
     }
 }
 
@@ -252,6 +285,7 @@ struct IncomingCallView: View {
 private struct AudioStage: View {
     let call: CallState
     let modeText: String
+    let hint: CallVideoHint?
 
     /// Rings go out from the photo while the call is ringing or connecting.
     private var pulsing: Bool {
@@ -283,6 +317,14 @@ private struct AudioStage: View {
                 .contentTransition(.numericText())
                 .motion(Motion.quick, value: statusText)
                 .accessibilityLabel(Text(statusAccessibility))
+            if let hint {
+                Text(hint.text)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.secondary)
+                    .padding(.horizontal, 24)
+                    .accessibilityLabel(Text(hint.text))
+                    .accessibilityIdentifier("call.videohint")
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { pills }
                 VStack(spacing: 8) { pills }
