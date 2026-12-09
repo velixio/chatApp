@@ -57,14 +57,15 @@ class GroupCreator(
                 if (e.status != 404) throw e
                 emptyMap()
             }
-            if (packages.isEmpty()) withoutPackages += account
-            packages.forEach { (device, kp) -> claimed[device] = kp; deviceAccount[device] = account }
+            val usable = KeyPackageCheck.usable(manager.mls, account, packages)
+            if (usable.isEmpty()) withoutPackages += account
+            usable.forEach { (device, kp) -> claimed[device] = kp; deviceAccount[device] = account }
         }
         val reachable = accounts - withoutPackages.toSet()
         if (reachable.isEmpty()) throw SyncException.NoKeyPackages
         // My other devices, by ID: this device's own KeyPackage is never claimed (and wasted).
         val otherOwn = server.devices().map { it.id }.filter { it != manager.localDeviceId }
-        val mine = if (otherOwn.isEmpty()) emptyMap() else server.claimKeyPackages(me, otherOwn).filterKeys { it in otherOwn }
+        val mine = if (otherOwn.isEmpty()) emptyMap() else KeyPackageCheck.usable(manager.mls, me, server.claimKeyPackages(me, otherOwn).filterKeys { it in otherOwn })
         mine.forEach { (device, kp) -> claimed[device] = kp; deviceAccount[device] = me }
 
         // 2. The server conversation, then its member list (an account that blocked me is silently absent).

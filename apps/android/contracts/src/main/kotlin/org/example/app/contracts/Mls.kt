@@ -62,4 +62,10 @@ interface MlsEngine {
 
     /** Sorted by identity; includes this device. */
     suspend fun memberKeys(group: GroupId): List<MemberKey>
+
+    /**
+     * The credential identity a KeyPackage names, read without cryptography (it proves nothing about who made it), or null
+     * when this engine cannot tell. Callers skip a KeyPackage only when this returns an identity that does not match.
+     */
+    fun keyPackageIdentity(keyPackage: ByteArray): String? = null
 }

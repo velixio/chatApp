@@ -108,9 +108,9 @@ class ConversationManager(
         }
 
         // 1. KeyPackages for the peer and for my other devices.
-        val theirs = server.claimKeyPackages(contactId)
+        val theirs = KeyPackageCheck.usable(mls, contactId, server.claimKeyPackages(contactId))
         if (theirs.isEmpty()) throw SyncException.NoKeyPackages
-        val mine = server.claimKeyPackages(me.accountId).filterKeys { it != me.deviceId }
+        val mine = KeyPackageCheck.usable(mls, me.accountId, server.claimKeyPackages(me.accountId)).filterKeys { it != me.deviceId }
         val claimed = LinkedHashMap(theirs).apply { putAll(mine) }
 
         // 2. The server conversation.
@@ -326,7 +326,8 @@ class ConversationManager(
         }
         // A one-to-one chat has exactly one account besides mine, and it is the one that sent the Welcome (or, when one of my
         // own devices sent it, simply that one account). Anything else is a group in disguise: refused, no chat is made.
-        val others = keys.map { MlsIdentity.accountOf(it.identity) ?: throw SyncException.InvalidIdentity }.toSet().minus(me.accountId)
+        // Here, and only here, an identity that is not exactly `<account>/<device>` refuses the join: a one-to-one chat has two accounts.
+        val others = keys.map { MlsIdentity.accountOf(it.identity) ?: throw SyncException.NoPeer }.toSet().minus(me.accountId)
         val peer = others.singleOrNull() ?: throw SyncException.NoPeer
         if (senderAccount != me.accountId && senderAccount != peer) throw SyncException.NoPeer
         val epoch = mls.epoch(group)

@@ -135,7 +135,7 @@ class ContactDeviceSync(
         for (account in members.mapNotNull(MlsIdentity::accountOf).distinct().filter { it != me.accountId }) {
             val want = todo(members).filter { it !in claimed }.sorted()
             if (want.isEmpty()) break
-            claimed += server.claimKeyPackages(account, want).filterKeys { it in want }
+            claimed += KeyPackageCheck.usable(mls, account, server.claimKeyPackages(account, want).filterKeys { it in want })
         }
         if (claimed.isEmpty()) return // no KeyPackage yet: skipped, tried again at the next trigger
 

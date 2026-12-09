@@ -48,8 +48,6 @@ class Membership(
     suspend fun keys(group: GroupId): List<MemberKey> {
         val keys = if (realMemberKeys) mls.memberKeys(group)
         else mls.members(group).map { MemberKey(it, "fake-sig:$it".encodeToByteArray()) }
-        // A member that is not exactly `<account>/<device>` cannot be placed under any account: the group is refused (join) or flagged unreadable (commit).
-        if (keys.any { MlsIdentity.parse(it.identity) == null }) throw SyncException.InvalidIdentity
         return keys.sortedWith { a, b -> compareUtf8(a.identity, b.identity) }
     }
 
@@ -90,7 +88,16 @@ class Membership(
             repo.conversations(chatId).any { it.active && isUnreadable(it.serverId, repo) }
 
         /** [apply] for code that has no engine (`IncomingHandler`). [now] stamps the device lines. */
-        fun write(me: LocalDevice, keys: List<MemberKey>, conversation: ConversationRecord, repo: Repository, now: Long): MembershipChange {
+        fun write(me: LocalDevice, allKeys: List<MemberKey>, conversation: ConversationRecord, repo: Repository, now: Long): MembershipChange {
+            // A leaf whose identity is not exactly `<account>/<device>` is nobody: it has no row, no line and no rights. It still
+            // counts in the safety number (as raw bytes), so the number changes when one is present.
+            val keys = allKeys.filter { MlsIdentity.parse(it.identity) != null }
+            if (keys.size != allKeys.size) {
+                org.example.app.core.log.AppLog.retry(
+                    org.example.app.core.log.LogOp.SyncParked, org.example.app.core.log.LogField.reason(org.example.app.core.log.LogKind.BadIdentity),
+                    org.example.app.core.log.LogField.n(allKeys.size - keys.size),
+                )
+            }
             // The epoch in the line IDs is the stored one: callers store the new epoch first.
             val current = repo.conversation(conversation.serverId) ?: conversation
             val stored = repo.members(current.serverId)
@@ -111,7 +118,7 @@ class Membership(
 
             // The chat's number follows its preferred conversation. An oversized identity or key gives no number.
             if (!isGroup && repo.preferredConversation(current.chatId)?.serverId == current.serverId) {
-                val number = runCatching { SafetyNumber.compute(keys, me.accountId, current.chatId).joinToString("") }.getOrNull()
+                val number = runCatching { SafetyNumber.compute(allKeys, me.accountId, current.chatId).joinToString("") }.getOrNull()
                 val previous = repo.safety(current.chatId)?.current
                 if (number != null && previous != number) {
                     repo.setSafetyCurrent(current.chatId, number)

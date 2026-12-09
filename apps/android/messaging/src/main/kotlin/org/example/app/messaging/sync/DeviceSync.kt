@@ -134,7 +134,7 @@ class DeviceSync(
         if (todo.isEmpty()) return
 
         // Only the missing devices (never this one, never one already in the group).
-        val claimed = server.claimKeyPackages(me.accountId, todo).filterKeys { it in todo }
+        val claimed = KeyPackageCheck.usable(mls, me.accountId, server.claimKeyPackages(me.accountId, todo).filterKeys { it in todo })
         if (claimed.isEmpty()) throw SyncException.NoKeyPackages
 
         // The committer sends the mode again (Design 18). The marker is set before the commit, so a write that fails

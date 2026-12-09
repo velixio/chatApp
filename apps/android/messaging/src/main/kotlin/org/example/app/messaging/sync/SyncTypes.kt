@@ -18,8 +18,6 @@ sealed class SyncException(message: String) : Exception(message) {
     object NoKeyPackages : SyncException("noKeyPackages")
     /** A Welcome for a group that has no member of another account. */
     object NoPeer : SyncException("noPeer")
-    /** A group member's identity is not exactly `<account>/<device>` (see [MlsIdentity]): the group is refused. */
-    object InvalidIdentity : SyncException("invalidIdentity")
     /** No escrow sealer, so a server-readable conversation's escrow copy cannot be made. */
     object EscrowKeyUnavailable : SyncException("escrowKeyUnavailable")
     /**

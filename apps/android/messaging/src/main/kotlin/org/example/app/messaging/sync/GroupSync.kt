@@ -199,7 +199,8 @@ class GroupSync(
         val group = GroupId(conversation.groupId)
         val accounts = members.map { it.accountId }.toSet()
         var inGroup = identities(group)
-        val stale = inGroup.filter { MlsIdentity.accountOf(it) !in accounts }.sorted()
+        // A leaf that is not exactly `<account>/<device>` is nobody's: never removed (that would only invite it back), never counted.
+        val stale = inGroup.filter { id -> MlsIdentity.accountOf(id)?.let { it !in accounts } == true }.sorted()
         if (stale.isNotEmpty()) {
             removeStale(conversation, group, stale, accounts)
             inGroup = identities(group)
@@ -218,7 +219,7 @@ class GroupSync(
             // device that is no longer in the conversation: `removeDevices` stays empty, the commit itself removes them from MLS.
             conversations.postCommitWithRetry(conversation.serverId, group, emptyList(), emptyList()) {
                 // Under the lock; after a stale epoch the inbox has been read and another member may have done it.
-                val still = mls.members(group).filter { it in stale && MlsIdentity.accountOf(it) !in accounts }
+                val still = mls.members(group).filter { it in stale && MlsIdentity.accountOf(it)?.let { a -> a !in accounts } == true }
                 if (still.isEmpty()) throw AlreadyDone()
                 mls.remove(still, group)
             }
@@ -238,7 +239,9 @@ class GroupSync(
                 if (e.status != 404) throw e
                 emptyMap()
             }
-            packages.forEach { (device, kp) -> claimed[device] = kp; owner[device] = account }
+            // A KeyPackage whose identity is not exactly this account's `<account>/<device>` is skipped: such an account stays
+            // "not added yet", like one with no KeyPackage, and is tried again only when the next group event or admin action reconciles.
+            KeyPackageCheck.usable(mls, account, packages).forEach { (device, kp) -> claimed[device] = kp; owner[device] = account }
         }
         if (claimed.isEmpty()) return missing
         val modeKnown = repo.conversation(conversation.serverId)?.innerMode != null

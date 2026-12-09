@@ -41,6 +41,9 @@ class FakeMlsEngine(private val identity: String) : MlsEngine {
         }
     }
 
+    override fun keyPackageIdentity(keyPackage: ByteArray): String? =
+        try { readFrame(keyPackage, KEY_PACKAGE) { readUTF() } } catch (_: MlsException) { null }
+
     override suspend fun createGroup(): GroupId = lock.withLock {
         counter += 1
         val id = GroupId("fake-group:$identity:$counter".toByteArray())

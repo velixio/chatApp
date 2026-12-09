@@ -31,6 +31,7 @@ class SpyMlsEngine(private val inner: MlsEngine, private val lockHeld: () -> Boo
     private fun check(name: String) { if (!lockHeld()) unlockedCalls += name }
 
     override suspend fun makeKeyPackages(count: Int) = inner.makeKeyPackages(count)
+    override fun keyPackageIdentity(keyPackage: ByteArray) = inner.keyPackageIdentity(keyPackage)
     override suspend fun createGroup(): GroupId { check("createGroup"); return inner.createGroup() }
     override suspend fun add(keyPackages: List<ByteArray>, to: GroupId): CommitBundle { check("add"); return inner.add(keyPackages, to) }
     override suspend fun remove(members: List<String>, from: GroupId): CommitBundle { check("remove"); return inner.remove(members, from) }

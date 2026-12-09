@@ -530,7 +530,7 @@ class InboxProcessor(
          * engine rejects (unreadable credentials included) except a storage error. Everything else is temporary.
          */
         internal fun isPermanentJoinFailure(e: Exception): Boolean = when (e) {
-            is SyncException.NoPeer, is SyncException.InvalidIdentity, is SyncException.ConversationRebound -> true
+            is SyncException.NoPeer, is SyncException.ConversationRebound -> true
             is MlsException.Storage -> false
             is MlsException -> true
             else -> false
