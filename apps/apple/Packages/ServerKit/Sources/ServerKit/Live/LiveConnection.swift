@@ -1,3 +1,4 @@
+import AppCore
 import Foundation
 
 public actor LiveConnection {
@@ -106,6 +107,7 @@ public actor LiveConnection {
     }
 
     private func run(_ id: Int) async {
+        var attempts = 0
         while isCurrent(id) {
             guard let endpoint = await client.liveEndpoint() else { return finish(id, .idle) }
             guard isCurrent(id) else { return }
@@ -113,12 +115,14 @@ public actor LiveConnection {
             var code: Int?
             var suspendedUpgrade = false
             let generation = endpoint.generation
+            let connectStarted = Date()
             do {
                 let ch = try await transport.connect(url: endpoint.url, headers: endpoint.headers)
                 guard isCurrent(id) else { await ch.close(code: 1000); return }
                 channel = ch
                 stable = false
                 setState(.connected)
+                AppEvent.log(.socket, attempts > 0 ? "resume" : "connect", .ok, .ms(since: connectStarted), .attempt(attempts))
                 let clock = self.clock
                 let stableTimer = Task {
                     try? await clock.sleep(for: .seconds(30))
@@ -130,8 +134,18 @@ public actor LiveConnection {
                 channel = nil
                 failAllPending()
                 if case .closed(let c) = outcome { code = c }
+                if case .pingTimeout = outcome {
+                    AppEvent.log(.socket, "ping_timeout", .retry)
+                } else {
+                    AppEvent.log(.socket, "disconnect", code == 1000 ? .ok : .retry, .code(code ?? 0), .clean(code == 1000))
+                }
             } catch {
                 guard isCurrent(id) else { return }
+                if let e = error as? ServerError {
+                    AppEvent.log(.socket, "connect", .fail, .ms(since: connectStarted), .code(e.status), .err(error))
+                } else {
+                    AppEvent.log(.socket, "connect", .fail, .ms(since: connectStarted), .err(error))
+                }
                 if let e = error as? ServerError, e.status == 401 {
                     // Revoked only when a second call confirms it (SignOutReason); otherwise signed out, data kept.
                     let reason = await client.handleUpgradeUnauthorized(generation: generation)
@@ -167,6 +181,8 @@ public actor LiveConnection {
             }
             if stable { backoff.reset(); stable = false }
             let wait = backoff.next()
+            attempts += 1
+            AppEvent.log(.socket, "reconnect", .retry, .attempt(attempts), .waitMs(Int(wait * 1000)))
             setState(.waiting(seconds: wait))
             do { try await clock.sleep(for: .seconds(wait)) } catch { return }
         }

@@ -209,6 +209,7 @@ final class AppModel {
     var notificationStoreReady: Bool { isSampleData || messaging != nil }
 
     init(launch: LaunchOptions = .current) {
+        let launchStarted = Date()
         let config = AppConfig.current
         #if os(macOS)
         let platform = DevicePlatform.mac
@@ -292,6 +293,7 @@ final class AppModel {
         if let live, live.isSignedIn {
             flow.alreadyHaveAccount()
             flow.linked()
+            AppEvent.log(.signin, "restore", .ok)
         }
         self.onboarding = flow
         live?.onSignedOut = { [weak self] reason in self?.serverEndedSession(reason) }
@@ -332,6 +334,10 @@ final class AppModel {
             #endif
             startPathMonitor()
         }
+        let osv = ProcessInfo.processInfo.operatingSystemVersion
+        AppEvent.log(.app, "launch", .ok, .ms(since: launchStarted), .kind("cold"),
+                     .appVersion(LogVersion(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")),
+                     .osVersion(LogVersion("\(osv.majorVersion).\(osv.minorVersion).\(osv.patchVersion)")))
     }
 
     /// The sample fake and its in-memory settings exist only in sample-data mode (`-sampleData`, never a live account);
@@ -809,6 +815,11 @@ final class AppModel {
     func scenePhaseChanged(_ phase: ScenePhase) {
         peopleScenePhase(phase)
         switch phase {
+        case .active: AppEvent.log(.app, "foreground", .ok)
+        case .background: AppEvent.log(.app, "background", .ok)
+        default: break
+        }
+        switch phase {
         case .active: metrics()?.enteredForeground(); appLogs()?.enteredForeground()
         case .background: metrics()?.enteredBackground(); appLogs()?.enteredBackground()
         default: break
@@ -1134,6 +1145,10 @@ final class AppModel {
     func registerForPushIfAllowed() async {
         guard !isSampleData, !isUITesting else { return }
         let settings = await UNUserNotificationCenter.current().notificationSettings()
+        AppEvent.log(.push, "permission", .ok,
+                     .state(settings.authorizationStatus == .authorized ? "authorized"
+                            : settings.authorizationStatus == .provisional ? "provisional"
+                            : settings.authorizationStatus == .denied ? "denied" : "undecided"))
         guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
         #if os(iOS)
         UIApplication.shared.registerForRemoteNotifications()
@@ -1144,6 +1159,7 @@ final class AppModel {
 
     /// From the app delegate. Push stays off without a gateway key, or when the server's gateway differs.
     func didReceivePushToken(_ token: Data) async {
+        AppEvent.log(.push, "token", .ok, .kind("alert"))
         guard let live, live.isSignedIn, let client = live.client, let key = config.pushGatewayKey else { return }
         apnsToken = token
         guard let info = try? await client.serverInfo(), info.push?.gateway == config.pushGatewayURL else { return }

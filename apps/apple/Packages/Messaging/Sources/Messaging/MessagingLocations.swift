@@ -1,3 +1,4 @@
+import AppCore
 import Foundation
 #if canImport(os)
 import os
@@ -42,10 +43,7 @@ public enum MessagingLocations {
 
     /// Logs the missing key and stops a debug build (a broken project), like the missing MLS keychain key.
     public static func reportMissingInfoValue(_ key: String) {
-        #if canImport(os)
-        Logger(subsystem: Bundle.main.bundleIdentifier ?? "app", category: "config")
-            .fault("Info.plist key \(key, privacy: .public) is missing or empty")
-        #endif
+        AppEvent.log(.app, "config", .fail, .reason("info_plist_value_missing"))
         assertionFailure("Info.plist key \(key) is missing or empty")
     }
 

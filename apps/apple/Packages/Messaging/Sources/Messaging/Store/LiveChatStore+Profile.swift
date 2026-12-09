@@ -5,12 +5,6 @@ import LocalStore
 import os
 #endif
 
-private func logAccountPhoto(_ message: String) {
-    #if canImport(os)
-    Logger(subsystem: Bundle.main.bundleIdentifier ?? "app", category: "profile").error("account_photo_\(message, privacy: .public)")
-    #endif
-}
-
 /// The own profile: the photo, the version, and sending it to the one-to-one chats. The own name is the own contact
 /// row's name (`setMyDisplayName`). The keys are in `OwnProfile`.
 extension LiveChatStore {
@@ -65,12 +59,12 @@ extension LiveChatStore {
             do {
                 try await deps.server.uploadAccountPhoto(photo)
                 try? repo.set(OwnProfile.uploadedPhotoKey, Data(String(ver).utf8))
-            } catch { logAccountPhoto("upload_failed bytes=\(photo.count)") }
+            } catch { AppEvent.log(.media, "account_photo_upload", .fail, .bytes(photo.count), .err(error)) }
         } else if let uploaded, uploaded != 0 {
             do {
                 try await deps.server.deleteAccountPhoto()
                 try? repo.set(OwnProfile.uploadedPhotoKey, Data("0".utf8))
-            } catch { logAccountPhoto("delete_failed") }
+            } catch { AppEvent.log(.media, "account_photo_delete", .fail, .err(error)) }
         }
     }
 

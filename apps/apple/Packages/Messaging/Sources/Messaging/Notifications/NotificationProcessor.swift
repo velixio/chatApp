@@ -121,12 +121,17 @@ public struct NotificationProcessor: Sendable {
     }
 
     public func process(pushData: Data, deadline: Date) async -> NotificationOutcome {
-        guard deps.now() < deadline else { return .fallback }
+        guard deps.now() < deadline else {
+            AppEvent.log(.push, "extension_timeout", .fail, .reason("before_start"))
+            return .fallback
+        }
         do {
             let outcome = try await run(pushData: pushData)
+            AppEvent.log(.push, "extension_decrypt", .ok)
             // Past the deadline the state is stored, but the extension has no time to show more.
             return deps.now() < deadline ? outcome : .fallback
         } catch {
+            AppEvent.log(.push, "extension_decrypt", .fail, .err(error))
             return .fallback
         }
     }

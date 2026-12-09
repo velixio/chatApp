@@ -40,13 +40,13 @@ public struct AppLogLine: Codable, Equatable, Sendable {
 }
 
 public enum AppLogFilter {
-    /// Keeps entries of the bundle identifier, `app.messenger`, or a subsystem under the bundle identifier,
-    /// plus every error or fault of the process.
+    /// Keeps entries of the bundle identifier, `app.messenger`, or a subsystem under the bundle identifier, at any
+    /// level. Lines of other subsystems (system frameworks, WebRTC) only at fault level (spec
+    /// 2026-12-08-app-logging-coverage), so system noise does not crowd out our own lines.
     public static func keep(subsystem: String, level: AppLogLevel, bundleID: String) -> Bool {
-        if level.isErrorOrWorse { return true }
         if subsystem == "app.messenger" { return true }
-        guard !bundleID.isEmpty else { return false }
-        return subsystem == bundleID || subsystem.hasPrefix(bundleID)
+        if !bundleID.isEmpty, subsystem == bundleID || subsystem.hasPrefix(bundleID) { return true }
+        return level == .fault || level == .crash
     }
 
     /// `subsystem/category`, or the subsystem alone when the category is empty.

@@ -1,3 +1,4 @@
+import AppCore
 import SwiftUI
 
 #if os(iOS)
@@ -13,6 +14,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Task { @MainActor in await AppDelegate.model?.didReceivePushToken(deviceToken) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        AppEvent.log(.push, "token", .fail, .err(error))
+    }
+
+    func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
+        AppEvent.log(.app, "memory_warning", .retry)
     }
 }
 #else

@@ -4,9 +4,6 @@ import LocalStore
 import Messaging
 import SecureMessaging
 import ServerKit
-import os
-
-private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "app", category: "messaging")
 
 /// A value two threads can read and write (the network type and the auto-download settings live on the main
 /// actor, but `AttachmentService` reads them from its own actor).
@@ -113,14 +110,16 @@ struct LiveMessaging {
         session: Session, client: ServerClient, network: NetworkType, settings: AutoDownloadSettings,
         readReceipts: Bool
     ) async -> LiveMessaging? {
-        guard let container else { log.error("chats unavailable: no data folder"); ReportHub.shared.report(.chatsNoDataFolder); return nil }
-        guard makeEngineAvailable() else { log.error("chats unavailable: no MLS engine in this build"); ReportHub.shared.report(.mlsEngineUnavailable); return nil }
+        guard let container else { AppEvent.log(.db, "open", .fail, .reason("no_data_folder")); ReportHub.shared.report(.chatsNoDataFolder); return nil }
+        guard makeEngineAvailable() else { AppEvent.log(.crypto, "engine", .fail, .reason("not_in_build")); ReportHub.shared.report(.mlsEngineUnavailable); return nil }
         let database: Database
+        let openStarted = Date()
         do {
             database = try Database(url: MessagingLocations.databaseURL(in: container))
             try migrate(database)
+            AppEvent.log(.db, "open", .ok, .ms(since: openStarted))
         } catch {
-            log.error("chats unavailable: database open or migrate failed: \(String(describing: error), privacy: .public)")
+            AppEvent.log(.db, "open", .fail, .ms(since: openStarted), .err(error))
             ReportHub.shared.report(.chatsDatabaseFailed)
             return nil
         }
@@ -137,19 +136,19 @@ struct LiveMessaging {
                     repo: repo, mediaDirectory: media, lock: lock,
                     wipeMLS: { try MessagingLocations.removeMLSStorage(in: container) }, deleteSigningKey: deleteSigningKey) })
         } catch {
-            log.error("chats unavailable: local data prepare failed: \(String(describing: error), privacy: .public)")
+            AppEvent.log(.db, "prepare", .fail, .err(error))
             ReportHub.shared.report(.chatsLocalDataFailed)
             return nil
         }
         do {
             try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
         } catch {
-            log.error("chats unavailable: media folder failed: \(String(describing: error), privacy: .public)")
+            AppEvent.log(.media, "folder", .fail, .err(error))
             ReportHub.shared.report(.chatsMediaFolderFailed)
             return nil
         }
         guard let mls = makeEngine(container: container, accountID: session.accountID, deviceID: session.deviceID)
-        else { log.error("chats unavailable: MLS engine failed to open its storage"); ReportHub.shared.report(.mlsStorageFailed); return nil }
+        else { AppEvent.log(.crypto, "engine", .fail, .reason("storage_open")); ReportHub.shared.report(.mlsStorageFailed); return nil }
         let deps = MessagingDeps(
             me: (session.accountID, session.deviceID), server: client, mls: mls,
             repo: repo, lock: lock,
@@ -212,7 +211,7 @@ struct LiveMessaging {
         do {
             return try makeMLSEngine(identity: "\(accountID)/\(deviceID)", storage: MessagingLocations.mlsURL(in: container))
         } catch {
-            log.error("MLS engine error: \(String(describing: error), privacy: .public)")
+            AppEvent.log(.crypto, "engine", .fail, .err(error))
             return nil
         }
         #else

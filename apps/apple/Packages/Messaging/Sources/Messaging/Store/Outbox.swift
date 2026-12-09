@@ -26,6 +26,21 @@ public enum OutboxError: Error, Equatable, Sendable {
     case readOnlyGroup
 }
 
+extension OutboxError: LogCodedError {
+    public var logCode: LogServerCode {
+        if case .rejected(let code) = self { return LogServerCode("rejected_" + code) }
+        switch self {
+        case .retryable: return LogServerCode("retryable")
+        case .suspended: return LogServerCode("suspended")
+        case .waitingForMode: return LogServerCode("waiting_for_mode")
+        case .modeMismatch: return LogServerCode("mode_mismatch")
+        case .escrowFailed: return LogServerCode("escrow_failed")
+        case .readOnlyGroup: return LogServerCode("read_only_group")
+        case .rejected: return LogServerCode("rejected")
+        }
+    }
+}
+
 /// The send queue (Design 3, 6, 18): one outbox row per stored message, retried with backoff.
 /// A queued row is encrypted once per epoch: the ciphertext, its conversation and its epoch are kept on the row,
 /// and a retry posts the same bytes with the envelope ID as `clientMsgID` (the server deduplicates by it). Every
@@ -95,6 +110,7 @@ public actor Outbox: ControlSender {
         try deps.repo.enqueueSend(
             message: message,
             outbox: OutboxRecord(messageID: envelope.id, chatID: chatID, envelope: data, attempts: 0, nextAttemptAt: now))
+        AppEvent.log(.send, "queued", .ok, .messageID(envelope.id))
     }
 
     /// When the message disappears, from its own time and `ttl`; `nil` when it has none.
@@ -175,17 +191,20 @@ public actor Outbox: ControlSender {
         switch await attempt(envelope, chatID: item.chatID, item: item) {
         case .sent:
             try deps.repo.completeSend(id: item.messageID, status: "sent")
+            AppEvent.log(.send, "sent", .ok, .messageID(item.messageID), .ms(since: queuedAt, now: deps.now()), .attempt(item.attempts + 1))
             return true
         case .suspended:
             // Not now: the row stays as it is (no attempt used, nothing failed) and goes out once the account works.
             return false
         case .failed:
             try deps.repo.completeSend(id: item.messageID, status: "failed")
+            AppEvent.log(.send, "fail", .fail, .messageID(item.messageID), .attempt(item.attempts + 1))
             return true
         case .waiting:
             // Waiting for the mode is not a suspension: the age limit still ends it (after the check ran).
             if deps.now().timeIntervalSince(queuedAt) > Self.maxAge {
                 try deps.repo.completeSend(id: item.messageID, status: "failed")
+                AppEvent.log(.send, "given_up", .fail, .messageID(item.messageID), .reason("waiting_too_long"))
                 return true
             }
             return false
@@ -193,9 +212,11 @@ public actor Outbox: ControlSender {
             // The age limit counts only after an attempt, so a suspended answer (or a success) is seen first.
             if item.attempts + 1 >= Self.maxAttempts || deps.now().timeIntervalSince(queuedAt) > Self.maxAge {
                 try deps.repo.completeSend(id: item.messageID, status: "failed")
+                AppEvent.log(.send, "given_up", .fail, .messageID(item.messageID), .attempt(item.attempts + 1))
                 return true
             }
             let delay = min(pow(2, Double(item.attempts)), 300)
+            AppEvent.log(.send, "retry", .retry, .messageID(item.messageID), .attempt(item.attempts + 1), .waitMs(Int(delay * 1000)))
             try deps.repo.bumpOutbox(id: item.messageID, nextAttempt: deps.now().addingTimeInterval(delay))
             return false
         }
@@ -252,8 +273,12 @@ public actor Outbox: ControlSender {
             case .retryable: return .retry
             case .suspended: return .suspended
             case .waitingForMode: return .waiting
-            case .rejected(let code): ReportHub.shared.report(ReportCode(sendRejected: code)); return .failed
-            case .modeMismatch, .escrowFailed, .readOnlyGroup: return .failed
+            case .rejected(let code):
+                AppEvent.log(.send, "rejected", .fail, .messageID(item.messageID), .err(error))
+                ReportHub.shared.report(ReportCode(sendRejected: code)); return .failed
+            case .modeMismatch, .escrowFailed, .readOnlyGroup:
+                AppEvent.log(.send, "rejected", .fail, .messageID(item.messageID), .err(error))
+                return .failed
             }
         } catch {
             return Self.isSuspended(error) ? .suspended : .retry
@@ -425,11 +450,7 @@ public actor Outbox: ControlSender {
     private func noteMismatch(_ conversation: ConversationRecord) {
         guard !conversation.modeMismatch else { return }
         try? deps.repo.flagModeMismatch(serverID: conversation.serverID)
-        #if canImport(os)
-        Logger(subsystem: "org.example.app", category: "outbox").error("mode_mismatch conversation=\(conversation.serverID, privacy: .public)")
-        #else
-        FileHandle.standardError.write(Data("mode_mismatch conversation=\(conversation.serverID)\n".utf8))
-        #endif
+        AppEvent.log(.crypto, "mode_mismatch", .fail)
     }
 }
 

@@ -1,4 +1,5 @@
 import AppCore
+import LocalStore
 import Messaging
 import UserNotifications
 
@@ -15,13 +16,19 @@ final class NotificationService: UNNotificationServiceExtension {
         _ request: UNNotificationRequest,
         withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
     ) {
+        // This process never uploads: its event lines go to a file in the app group, which the app uploads.
+        if let group = MessagingLocations.appGroupID, let container = StoreLocation.appGroup(group) {
+            AppEvent.mirror(to: ExtensionLogFile(container: container))
+        }
         let content = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
         delivery.start(handler: contentHandler, content: content)
         // Check the push before opening anything: a malformed or oversize `d` costs no memory.
         guard let push = NotificationBudget.decodePush(request.content.userInfo["d"]) else {
+            AppEvent.log(.push, "received", .fail, .reason("malformed"))
             delivery.finish(.fallback)
             return
         }
+        AppEvent.log(.push, "received", .ok)
         let deadline = NotificationBudget.deadline(from: Date())
         let delivery = delivery
         delivery.keep(Task.detached(priority: .userInitiated) {
@@ -31,6 +38,7 @@ final class NotificationService: UNNotificationServiceExtension {
     }
 
     override func serviceExtensionTimeWillExpire() {
+        AppEvent.log(.push, "extension_timeout", .fail)
         delivery.expire()
     }
 }
@@ -112,6 +120,7 @@ private final class Delivery: @unchecked Sendable {
                     if threadID == nil { content.categoryIdentifier = NotificationPlan.lockedCategory }
                     content.sound = sound ? UNNotificationSound.default : nil
                 }
+                AppEvent.log(.push, "shown", .ok, .kind(threadID == nil ? "generic" : "chat"))
                 handler(content)
             case .call(let payload, let contact):
                 let content = content ?? UNMutableNotificationContent()
@@ -122,5 +131,8 @@ private final class Delivery: @unchecked Sendable {
                 handler(content)
             }
         }
+        // The notification is handed over: only now are the buffered event lines written to the app-group file
+        // (one write), so logging never delays or breaks delivery.
+        AppEvent.flushMirror()
     }
 }
