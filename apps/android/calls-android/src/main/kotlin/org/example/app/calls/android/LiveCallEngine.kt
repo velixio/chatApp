@@ -450,7 +450,7 @@ class LiveCallEngine(
             else -> {}
         }
         quality?.event(event)
-        return machine.handle(event)
+        return machine.handle(event).also { machine.takeTierChange()?.let { line -> safely { log(line) } } }
     }
 
     private fun enqueue(job: suspend () -> Unit) {
@@ -871,7 +871,6 @@ class LiveCallEngine(
         }
         if (stats.bytesReceived > 0) phase("audio.first_packet")
         run(handle(CallEvent.Stats(stats)))
-        machine.takeTierChange()?.let { line -> safely { log(line) } }
     }
 
     /** The record of a ring that never reached the call machine. */
