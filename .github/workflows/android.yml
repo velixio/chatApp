@@ -346,7 +346,20 @@ jobs:
           tar xzf "$T" gitleaks
           sudo install gitleaks /usr/local/bin/gitleaks
       - name: Secret scan of apps/android
-        run: gitleaks dir apps/android --redact --no-banner --config .gitleaks.toml
+        env:
+          FCM_API_KEY: ${{ vars.FCM_API_KEY }}
+        run: |
+          set -euo pipefail
+          config="$RUNNER_TEMP/android-gitleaks.toml"
+          cp .gitleaks.toml "$config"
+          # Firebase ships this exact client identifier in the Android binary.
+          if [[ "$FCM_API_KEY" =~ ^AIza[A-Za-z0-9_-]{35}$ ]]; then
+            printf '\n[[allowlists]]\ndescription = "Configured Firebase Android client API key"\nregexTarget = "secret"\nregexes = ["^%s$"]\n' "$FCM_API_KEY" >> "$config"
+          fi
+          gitleaks dir apps/android --redact --no-banner --config "$config" --report-format json --report-path "$RUNNER_TEMP/android-findings.json" || {
+            jq -r '.[] | [.RuleID,.File,.StartLine] | @tsv' "$RUNNER_TEMP/android-findings.json"
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: android-release-bundle-unsigned
