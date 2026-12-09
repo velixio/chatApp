@@ -123,8 +123,31 @@ public enum AppLogsBody {
         return f.string(from: date)
     }
 
+    /// The server accepts at most 2 MiB after decompression; the app stays well under it.
+    public static let maxBodyBytes = 1_500_000
+    public static let maxCatLength = 200
+
+    /// The server's limits: no NUL characters, `cat` 1 to 200 characters, `msg` cut by level.
+    static func sanitized(_ line: AppLogLine) -> AppLogLine {
+        var cat = line.cat.replacingOccurrences(of: "\0", with: "")
+        if cat.isEmpty { cat = "unknown" }
+        if cat.count > maxCatLength { cat = String(cat.prefix(maxCatLength)) }
+        return AppLogLine(at: line.at, level: line.level, cat: cat, msg: line.msg.replacingOccurrences(of: "\0", with: ""))
+    }
+
+    /// Encodes the longest start of `lines` whose body fits `maxBodyBytes` (at least one line) and says how many
+    /// lines it holds. The rest goes in the next batch, so a noisy call never makes a body the server refuses.
+    public static func encodeFitting(_ lines: [AppLogLine], info: AppLogsInfo) throws -> (body: Data, count: Int) {
+        var count = lines.count
+        while true {
+            let body = try encode(Array(lines.prefix(count)), info: info)
+            if body.count <= maxBodyBytes || count <= 1 { return (body, count) }
+            count = max(1, count / 2)
+        }
+    }
+
     public static func encode(_ lines: [AppLogLine], info: AppLogsInfo) throws -> Data {
-        let items: [[String: String]] = lines.map {
+        let items: [[String: String]] = lines.map(sanitized).map {
             ["at": timestamp($0.at), "level": $0.level.rawValue, "cat": $0.cat, "msg": $0.msg]
         }
         let body: [String: Any] = [

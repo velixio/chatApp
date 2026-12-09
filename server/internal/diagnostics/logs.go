@@ -79,7 +79,17 @@ func readLogBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	return raw, nil
 }
 
+// uploadLogs logs the reason of a 400 as a short code (no content, no addresses).
 func (m *Module) uploadLogs(w http.ResponseWriter, r *http.Request) error {
+	err := m.uploadLogsInner(w, r)
+	var he *httpx.Error
+	if errors.As(err, &he) && he.Code == "bad_request" {
+		m.d.Log.Warn("diagnostics logs rejected", "reason", he.Message, "dev", core.ShortID(httpx.PrincipalFrom(r.Context()).DeviceID))
+	}
+	return err
+}
+
+func (m *Module) uploadLogsInner(w http.ResponseWriter, r *http.Request) error {
 	p := httpx.PrincipalFrom(r.Context())
 	if ok, wait := m.logLimit.Allow(p.DeviceID); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
@@ -111,25 +121,32 @@ func (m *Module) uploadLogs(w http.ResponseWriter, r *http.Request) error {
 	}
 	now := m.d.Now()
 	lines := make([]logLine, 0, len(in.Lines))
+	dropped := 0
 	for _, raw := range in.Lines {
-		l, err := parseLogLine(raw, now)
-		if err != nil {
-			return err
+		l, ok := parseLogLine(raw, now)
+		if !ok {
+			dropped++
+			continue
 		}
 		lines = append(lines, l)
 	}
-	if err := m.storeLogs(r.Context(), p, in, lines, now); err != nil {
-		return err
+	if len(lines) > 0 {
+		if err := m.storeLogs(r.Context(), p, in, lines, now); err != nil {
+			return err
+		}
 	}
 	// Never the lines: only the device and the count.
-	m.d.Log.Info("diagnostics logs", "dev", core.ShortID(p.DeviceID), "lines", len(lines))
+	m.d.Log.Info("diagnostics logs", "dev", core.ShortID(p.DeviceID), "lines", len(lines), "dropped", dropped)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
-// parseLogLine validates one line and returns it with unknown fields dropped
-// and msg cut at 2,000 characters.
-func parseLogLine(raw json.RawMessage, now time.Time) (logLine, error) {
+// parseLogLine validates one line and returns it with unknown fields dropped.
+// A line that cannot be used (wrong shape, bad time, unknown level) reports false
+// and is dropped by the caller, so one bad line never loses the batch. Fixable
+// problems are fixed: msg is cut at 2,000 characters, cat at 200, NUL characters
+// are removed and an empty cat becomes "unknown".
+func parseLogLine(raw json.RawMessage, now time.Time) (logLine, bool) {
 	var s struct {
 		At    *string `json:"at"`
 		Level *string `json:"level"`
@@ -137,25 +154,26 @@ func parseLogLine(raw json.RawMessage, now time.Time) (logLine, error) {
 		Msg   *string `json:"msg"`
 	}
 	if err := json.Unmarshal(raw, &s); err != nil {
-		return logLine{}, bad("a line has a field of the wrong type")
+		return logLine{}, false
 	}
 	if s.At == nil || s.Level == nil || s.Cat == nil || s.Msg == nil {
-		return logLine{}, bad("a line is missing a required field")
+		return logLine{}, false
 	}
 	at, err := time.Parse(logTimeLayout, *s.At)
 	if err != nil || at.After(now.Add(maxFutureSkew)) {
-		return logLine{}, bad("a line has a bad time")
+		return logLine{}, false
 	}
 	if !logLevels[*s.Level] {
-		return logLine{}, bad("a line has an unknown level")
+		return logLine{}, false
 	}
-	if *s.Cat == "" || utf8.RuneCountInString(*s.Cat) > maxLogCat {
-		return logLine{}, bad("cat must be 1 to 200 characters")
+	cat := strings.ToValidUTF8(strings.ReplaceAll(*s.Cat, "\x00", ""), "")
+	if cat == "" {
+		cat = "unknown"
 	}
-	if strings.IndexByte(*s.Cat, 0) >= 0 || strings.IndexByte(*s.Msg, 0) >= 0 {
-		return logLine{}, bad("a line contains a NUL character")
+	if utf8.RuneCountInString(cat) > maxLogCat {
+		cat = string([]rune(cat)[:maxLogCat])
 	}
-	msg := *s.Msg
+	msg := strings.ToValidUTF8(strings.ReplaceAll(*s.Msg, "\x00", ""), "")
 	limit := maxLogMsg
 	if *s.Level == "crash" {
 		limit = maxCrashMsg
@@ -163,7 +181,7 @@ func parseLogLine(raw json.RawMessage, now time.Time) (logLine, error) {
 	if utf8.RuneCountInString(msg) > limit {
 		msg = string([]rune(msg)[:limit])
 	}
-	return logLine{at: at, level: *s.Level, cat: *s.Cat, msg: msg}, nil
+	return logLine{at: at, level: *s.Level, cat: cat, msg: msg}, true
 }
 
 func (m *Module) storeLogs(ctx context.Context, p core.Principal, in logsBody, lines []logLine, now time.Time) error {

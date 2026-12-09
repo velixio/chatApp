@@ -88,13 +88,7 @@ func TestLogsBadBodies(t *testing.T) {
 		"platform":   func(b, l map[string]any) { b["platform"] = "palm" },
 		"no version": func(b, l map[string]any) { b["appVersion"] = "" },
 		"long ver":   func(b, l map[string]any) { b["appVersion"] = strings.Repeat("a", 65) },
-		"bad level":  func(b, l map[string]any) { l["level"] = "loud" },
-		"bad time":   func(b, l map[string]any) { l["at"] = "yesterday" },
-		"no cat":     func(b, l map[string]any) { delete(l, "cat") },
-		"long cat":   func(b, l map[string]any) { l["cat"] = strings.Repeat("a", 201) },
-		"msg number": func(b, l map[string]any) { l["msg"] = 5 },
 		"no lines":   func(b, l map[string]any) { b["lines"] = []any{} },
-		"nul":        func(b, l map[string]any) { l["msg"] = "a\u0000b" },
 		"2001 lines": func(b, l map[string]any) {
 			ls := []any{}
 			for i := 0; i < 2001; i++ {
@@ -116,6 +110,59 @@ func TestLogsBadBodies(t *testing.T) {
 	}
 	if e.logCount(t) != 0 {
 		t.Fatal("rows stored")
+	}
+}
+
+// One bad line must not lose the batch: it is dropped or fixed, the rest is stored.
+func TestLogsBadLineDoesNotLoseBatch(t *testing.T) {
+	e := newEnv(t)
+	now := e.d.Now()
+	mk := func(f func(l map[string]any)) map[string]any { l := e.line(now, "ok"); f(l); return l }
+	b := e.logBody(
+		e.line(now, "good"),
+		mk(func(l map[string]any) { l["level"] = "loud" }),
+		mk(func(l map[string]any) { l["at"] = "yesterday" }),
+		mk(func(l map[string]any) { delete(l, "cat") }),
+		mk(func(l map[string]any) { l["msg"] = 5 }),
+		mk(func(l map[string]any) { l["cat"] = "" }),
+		mk(func(l map[string]any) { l["cat"] = strings.Repeat("a", 300) }),
+		mk(func(l map[string]any) { l["msg"] = "a\u0000b" }),
+	)
+	if r := e.c.Do(&e.dev, "POST", logsPath, b); r.Status != 204 {
+		t.Fatalf("%s", r)
+	}
+	// good, empty cat (unknown), long cat (cut), NUL (removed)
+	if n := e.logCount(t); n != 4 {
+		t.Fatalf("rows %d", n)
+	}
+	var cat, msg string
+	if err := e.d.DB.QueryRow(context.Background(), `select (select cat from device_logs where cat='unknown'), (select msg from device_logs where msg like 'a%b')`).Scan(&cat, &msg); err != nil || msg != "ab" {
+		t.Fatalf("%v %q", err, msg)
+	}
+	var cl int
+	if err := e.d.DB.QueryRow(context.Background(), `select max(char_length(cat)) from device_logs`).Scan(&cl); err != nil || cl != 200 {
+		t.Fatalf("cat len %d %v", cl, err)
+	}
+}
+
+func TestLogsAllLinesBadStill204(t *testing.T) {
+	e := newEnv(t)
+	l := e.line(e.d.Now(), "x")
+	l["level"] = "loud"
+	if r := e.c.Do(&e.dev, "POST", logsPath, e.logBody(l)); r.Status != 204 || e.logCount(t) != 0 {
+		t.Fatalf("%s", r)
+	}
+}
+
+func TestLogsRejectionLogsReason(t *testing.T) {
+	e := newEnv(t)
+	b := e.logBody(e.line(e.d.Now(), "SECRETTEXT"))
+	b["platform"] = "palm"
+	if r := e.c.Do(&e.dev, "POST", logsPath, b); r.Status != 400 {
+		t.Fatalf("%s", r)
+	}
+	if !strings.Contains(e.log.String(), "diagnostics logs rejected") || !strings.Contains(e.log.String(), "platform") || strings.Contains(e.log.String(), "SECRETTEXT") {
+		t.Fatalf("log = %s", e.log)
 	}
 }
 
