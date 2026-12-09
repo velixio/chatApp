@@ -31,13 +31,25 @@ func New(d core.Deps) *Module {
 	return &Module{d: d, store: NewDirStore(d.Config.DataDir), profileRate: ratelimit.New(20, 24*time.Hour, d.Now)}
 }
 
-// uploadBodyTimeout is the most time one upload may take to send its body: a
-// 100 MiB file still fits at about 0.5 Mbit/s.
-const uploadBodyTimeout = 30 * time.Minute
+const (
+	minUploadCeiling = 30 * time.Minute
+	uploadFloorSpeed = 64 << 10 // bytes per second the slowest accepted upload must reach
+)
+
+// uploadCeiling is the most time one upload may take to send its body: the
+// largest allowed attachment at 64 KiB/s, and never under 30 minutes. A stalled
+// body is cut off sooner by the router's idle limit.
+func uploadCeiling(maxBytes int64) time.Duration {
+	if maxBytes < 0 {
+		maxBytes = 0
+	}
+	d := time.Duration(maxBytes/uploadFloorSpeed) * time.Second
+	return max(d, minUploadCeiling)
+}
 
 // Routes registers the attachment endpoints.
 func (m *Module) Routes(r *httpx.Router) {
-	r.AuthedBodyTimeout("POST /v1/attachments", uploadBodyTimeout, m.upload)
+	r.AuthedBodyCeiling("POST /v1/attachments", uploadCeiling(m.d.Policy.Limits.AttachmentBytes), m.upload)
 	r.Authed("DELETE /v1/attachments/profile", m.deleteProfile)
 	r.Authed("GET /v1/attachments/{id}", m.download)
 }

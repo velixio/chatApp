@@ -31,36 +31,70 @@ func stall(t *testing.T, srv *httptest.Server, path string) string {
 	return string(b)
 }
 
-func TestBodyReadDeadline(t *testing.T) {
+// drip sends a body of total bytes, one byte every gap, and returns the response.
+func drip(t *testing.T, srv *httptest.Server, path string, length, total int, gap time.Duration) string {
+	t.Helper()
+	c, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer good\r\nContent-Length: %d\r\n\r\n", path, length)
+	for i := 0; i < total; i++ {
+		if _, err := c.Write([]byte("a")); err != nil {
+			break
+		}
+		time.Sleep(gap)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	b, _ := io.ReadAll(c)
+	return string(b)
+}
+
+func TestBodyIdleDeadline(t *testing.T) {
 	rt := newRouter()
 	rt.bodyTimeout = 200 * time.Millisecond
+	rt.bodyCeiling = 5 * time.Second
 	rt.Authed("POST /json", readAll)
 	rt.Public("POST /pub", readAll)
-	rt.AuthedBodyTimeout("POST /upload", time.Minute, readAll)
 	srv := httptest.NewServer(rt)
 	defer srv.Close()
 
+	// Slow but progressing: 1 s in total, far past the idle deadline, succeeds.
+	if out := drip(t, srv, "/json", 10, 10, 100*time.Millisecond); !strings.Contains(out, "200 OK") {
+		t.Errorf("progressing body: %q", out)
+	}
+	// Stalled: headers and a few bytes, then nothing. 408 in the error shape.
 	for _, p := range []string{"/json", "/pub"} {
 		start := time.Now()
 		out := stall(t, srv, p)
 		if el := time.Since(start); el > 3*time.Second {
 			t.Errorf("%s: a stalled body held the connection for %v", p, el)
 		}
-		if strings.Contains(out, "200 OK") || strings.Contains(out, "204") {
-			t.Errorf("%s: unexpected success: %q", p, out)
+		if !strings.Contains(out, "408 Request Timeout") || !strings.Contains(out, `"request_timeout"`) {
+			t.Errorf("%s: want 408 request_timeout, got %q", p, out)
 		}
 	}
+}
 
-	// The upload route has its own, longer deadline: still waiting after 1 s.
-	c, err := net.Dial("tcp", srv.Listener.Addr().String())
-	if err != nil {
-		t.Fatal(err)
+func TestBodyCeiling(t *testing.T) {
+	rt := newRouter()
+	rt.bodyTimeout = 300 * time.Millisecond
+	rt.bodyCeiling = 600 * time.Millisecond
+	rt.Authed("POST /json", readAll)
+	rt.AuthedBodyCeiling("POST /upload", 10*time.Second, readAll)
+	srv := httptest.NewServer(rt)
+	defer srv.Close()
+
+	// A byte every 100 ms never idles, but the ceiling cuts it off.
+	start := time.Now()
+	out := drip(t, srv, "/json", 1000, 40, 100*time.Millisecond)
+	if !strings.Contains(out, "408 Request Timeout") || time.Since(start) > 3*time.Second {
+		t.Errorf("trickle: %v %q", time.Since(start), out)
 	}
-	defer c.Close()
-	fmt.Fprint(c, "POST /upload HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer good\r\nContent-Length: 1000\r\n\r\npartial")
-	_ = c.SetReadDeadline(time.Now().Add(time.Second))
-	if n, err := c.Read(make([]byte, 1)); err == nil || n != 0 {
-		t.Errorf("upload route was cut off by the short deadline")
+	// The upload route has a higher ceiling: the same trickle of 1 s completes.
+	if out := drip(t, srv, "/upload", 10, 10, 100*time.Millisecond); !strings.Contains(out, "200 OK") {
+		t.Errorf("upload route: %q", out)
 	}
 }
 

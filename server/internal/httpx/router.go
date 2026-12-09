@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
@@ -24,14 +25,21 @@ type Router struct {
 	mux      *http.ServeMux
 	verifier core.SessionVerifier
 	log      *slog.Logger
-	// bodyTimeout is the read deadline for the body of an ordinary route.
+	// bodyTimeout is how long a request body may stay silent; bodyCeiling is
+	// the most time it may take in all (ordinary routes).
 	bodyTimeout time.Duration
+	bodyCeiling time.Duration
 }
 
-// BodyTimeout is how long a client has to send the whole body of an ordinary
-// (JSON) request. Routes that carry big bodies use AuthedBodyTimeout; routes
-// that stay open (WebSocket) use AuthedStream.
-const BodyTimeout = 30 * time.Second
+// BodyTimeout is how long the body of a request may go without a byte arriving
+// before it is cut off with 408. BodyCeiling is the most time an ordinary
+// (JSON) body may take in all, so a trickle cannot hold a connection. Routes
+// that carry big bodies use AuthedBodyCeiling; routes that stay open
+// (WebSocket) use AuthedStream.
+const (
+	BodyTimeout = 30 * time.Second
+	BodyCeiling = 5 * time.Minute
+)
 
 // noBodyTimeout marks a route that gets no body read deadline.
 const noBodyTimeout time.Duration = -1
@@ -42,7 +50,7 @@ func NewRouter(v core.SessionVerifier, log *slog.Logger) *Router {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	rt := &Router{mux: http.NewServeMux(), verifier: v, log: log, bodyTimeout: BodyTimeout}
+	rt := &Router{mux: http.NewServeMux(), verifier: v, log: log, bodyTimeout: BodyTimeout, bodyCeiling: BodyCeiling}
 	// Anything no pattern matches gets the error envelope, not plain text.
 	rt.Public("/", func(http.ResponseWriter, *http.Request) error { return Err("not_found", "no such endpoint") })
 	return rt
@@ -53,20 +61,24 @@ func (rt *Router) Public(pattern string, h HandlerFunc) {
 	rt.route(pattern, 0, h)
 }
 
-// route registers h. timeout is the body read deadline: 0 means the router's
-// default, noBodyTimeout means none.
-func (rt *Router) route(pattern string, timeout time.Duration, h HandlerFunc) {
+// route registers h. ceiling is the most time the body may take: 0 means the
+// router's default, noBodyTimeout means no body deadline at all.
+func (rt *Router) route(pattern string, ceiling time.Duration, h HandlerFunc) {
 	rt.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		d := timeout
-		if d == 0 {
-			d = rt.bodyTimeout
+		c := ceiling
+		if c == 0 {
+			c = rt.bodyCeiling
 		}
-		r = limitBodyTime(w, r, d)
+		var body *deadlineBody
+		r, body = limitBodyTime(w, r, rt.bodyTimeout, c)
 		rec := &statusRecorder{ResponseWriter: w}
 		acc := &accessInfo{}
 		r = r.WithContext(context.WithValue(r.Context(), accessKey{}, acc))
 		if err := h(rec, r); err != nil {
+			if body != nil && body.timedOut {
+				err = Err("request_timeout", "request body was too slow")
+			}
 			rt.fail(rec, r, err, acc)
 		}
 		rt.logAccess(r, rec, acc, start)
@@ -79,10 +91,11 @@ func (rt *Router) Authed(pattern string, h HandlerFunc) {
 	rt.Public(pattern, authenticate(rt.verifier, h))
 }
 
-// AuthedBodyTimeout is Authed with its own body read deadline d, for routes
-// that take a large body, such as an attachment upload on a slow connection.
-func (rt *Router) AuthedBodyTimeout(pattern string, d time.Duration, h HandlerFunc) {
-	rt.route(pattern, d, authenticate(rt.verifier, h))
+// AuthedBodyCeiling is Authed with its own ceiling on the time the body may
+// take in all, for routes that take a large body, such as an attachment upload
+// on a slow connection. The idle limit still applies.
+func (rt *Router) AuthedBodyCeiling(pattern string, ceiling time.Duration, h HandlerFunc) {
+	rt.route(pattern, ceiling, authenticate(rt.verifier, h))
 }
 
 // AuthedStream is Authed with no body read deadline, for connections that stay
@@ -91,34 +104,52 @@ func (rt *Router) AuthedStream(pattern string, h HandlerFunc) {
 	rt.route(pattern, noBodyTimeout, authenticate(rt.verifier, h))
 }
 
-// limitBodyTime sets a read deadline of d on the connection while the request
-// body is being read, so a client cannot hold the connection by trickling it.
-// The deadline is cleared when the body ends (a failed read keeps it, so the server cannot wait on the rest). A request without a
+// limitBodyTime bounds the reading of the request body: it may go idle for at
+// most idle, and take at most ceiling in all, so a client cannot hold the
+// connection by stalling or trickling. The read deadline moves forward with
+// every read that returns data and is cleared when the body ends (a failed
+// read keeps it, so the server cannot wait on the rest). A request without a
 // body is left alone: its handler may run or stream for a long time, and an
 // expired read deadline would cancel its context.
-func limitBodyTime(w http.ResponseWriter, r *http.Request, d time.Duration) *http.Request {
-	if d <= 0 || r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 {
-		return r
+func limitBodyTime(w http.ResponseWriter, r *http.Request, idle, ceiling time.Duration) (*http.Request, *deadlineBody) {
+	if ceiling < 0 || idle <= 0 || r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 {
+		return r, nil
 	}
-	rc := http.NewResponseController(w)
-	if err := rc.SetReadDeadline(time.Now().Add(d)); err != nil {
-		return r // not a real connection (tests, wrappers)
+	b := &deadlineBody{ReadCloser: r.Body, rc: http.NewResponseController(w), idle: idle, hard: time.Now().Add(ceiling)}
+	if err := b.extend(); err != nil {
+		return r, nil // not a real connection (tests, wrappers)
 	}
-	r.Body = &deadlineBody{ReadCloser: r.Body, rc: rc}
-	return r
+	r.Body = b
+	return r, b
 }
 
 type deadlineBody struct {
 	io.ReadCloser
-	rc    *http.ResponseController
-	clear bool
+	rc       *http.ResponseController
+	idle     time.Duration
+	hard     time.Time
+	clear    bool
+	timedOut bool
+}
+
+func (b *deadlineBody) extend() error {
+	d := time.Now().Add(b.idle)
+	if d.After(b.hard) {
+		d = b.hard
+	}
+	return b.rc.SetReadDeadline(d)
 }
 
 func (b *deadlineBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
-	if err == io.EOF && !b.clear {
+	switch {
+	case err == io.EOF && !b.clear:
 		b.clear = true
 		_ = b.rc.SetReadDeadline(time.Time{})
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		b.timedOut = true
+	case err == nil && n > 0 && !b.clear:
+		_ = b.extend()
 	}
 	return n, err
 }
