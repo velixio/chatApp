@@ -36,13 +36,14 @@ type Module struct {
 	limit    *ratelimit.Limiter // uploads: 30/hour per device
 	mkLim    *ratelimit.Limiter // uploads with metrickit entries: 4/day per device
 	logLimit *ratelimit.Limiter // log uploads: 120/hour per device
+	logBytes *ratelimit.Limiter // stored log text: 16 MiB/day per device, in KiB
 	callLim  *ratelimit.Limiter // call records: 60/hour per device
 }
 
 // New returns the diagnostics module.
 func New(d core.Deps) *Module {
 	return &Module{d: d, limit: ratelimit.New(30, time.Hour, d.Now), mkLim: ratelimit.New(4, 24*time.Hour, d.Now),
-		logLimit: ratelimit.New(maxLogsHour, time.Hour, d.Now), callLim: ratelimit.New(maxCallsHour, time.Hour, d.Now)}
+		logLimit: ratelimit.New(maxLogsHour, time.Hour, d.Now), logBytes: ratelimit.New(maxLogKiBDay, 24*time.Hour, d.Now), callLim: ratelimit.New(maxCallsHour, time.Hour, d.Now)}
 }
 
 // Routes registers the diagnostics endpoint.

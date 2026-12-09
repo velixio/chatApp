@@ -31,9 +31,13 @@ func New(d core.Deps) *Module {
 	return &Module{d: d, store: NewDirStore(d.Config.DataDir), profileRate: ratelimit.New(20, 24*time.Hour, d.Now)}
 }
 
+// uploadBodyTimeout is the most time one upload may take to send its body: a
+// 100 MiB file still fits at about 0.5 Mbit/s.
+const uploadBodyTimeout = 30 * time.Minute
+
 // Routes registers the attachment endpoints.
 func (m *Module) Routes(r *httpx.Router) {
-	r.Authed("POST /v1/attachments", m.upload)
+	r.AuthedBodyTimeout("POST /v1/attachments", uploadBodyTimeout, m.upload)
 	r.Authed("DELETE /v1/attachments/profile", m.deleteProfile)
 	r.Authed("GET /v1/attachments/{id}", m.download)
 }
