@@ -58,8 +58,8 @@ Initial Mac distribution excludes France. For Yapp’s use of standard encryptio
 
 Both the store and default AppMac Release builds passed for `v0.4.18` with Xcode 27.2 and signing disabled. XcodeGen 2.49.0 generated eight distinct package products for AppMac in each variant. Only the default target depended on AppUpdaterMac, and only the store target defined `MAC_APP_STORE`. [Unsigned CI run](https://github.com/velixio/yapp/actions/runs/48400402326).
 
-## To check on the first signed run
+## Signed builds
 
-- Whether the shared keychain group and app group IDs in the Mac App Store profiles match the app's (`<TeamID>.<APP_ID>.shared`, `group.<APP_ID>`).
-- Whether WebRTC.framework signs and passes validation inside the sandboxed store build.
-- The export step uploads directly (`destination: upload`, as on iPhone).
+The Mac record for `me.shimul.chatapp.mac` is **Yapp by Yupcha** (Apple ID `6845250468`). Version 0.4.19 build 5.1 reached Testing in the Yapp Mac Internal group. The workflow uses the existing iPhone Apple Distribution identity, Yapp’s Mac provisioning profiles and the team installer certificate also used by VoiceStudio. Coordinate rotation of that installer certificate across both apps.
+
+Build 7.1 included the matching Intel and Apple silicon WebRTC symbols from the pinned WebRTC release. The workflow checks their UUIDs against the signed archive before export. [Verified symbol upload](https://github.com/velixio/yapp/actions/runs/48417612167).
