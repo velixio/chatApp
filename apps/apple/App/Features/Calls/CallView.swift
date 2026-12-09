@@ -38,7 +38,7 @@ struct CallView: View {
                                        session: video.session)
                     } else {
                         ScrollView {
-                            AudioStage(call: call, modeText: modeText(call))
+                            AudioStage(call: call, modeText: modeText(call), hint: videoHint(call))
                                 .padding(.bottom, 260)
                         }
                         .scrollBounceBehavior(.basedOnSize)
@@ -144,6 +144,13 @@ struct CallView: View {
 
     private static var isVoiceIsolationOn: Bool { AVCaptureDevice.activeMicrophoneMode == .voiceIsolation }
 
+    /// Why a video call has no video, from this device's own limit (the other side's does not count).
+    private func videoHint(_ call: CallState) -> CallVideoHint? {
+        let own = DataModePolicy.ceiling(server: model.server, settings: model.settings.call, network: model.network,
+                                         inCall: call.inCallPreference)
+        return CallVideoHint.hint(for: call, ownCeiling: own)
+    }
+
     /// "Auto · Data saver" when automatic, otherwise the mode in use.
     private func modeText(_ call: CallState) -> String {
         let preference = call.inCallPreference ?? model.settings.call.callDataMode
@@ -165,6 +172,15 @@ private struct CallBackground: View {
             }
         }
         .ignoresSafeArea()
+    }
+}
+
+private extension CallVideoHint {
+    var text: String {
+        switch self {
+        case .savingData: String(localized: "Video is off to save mobile data. Tap Video to turn it on.")
+        case .tooSlow: String(localized: "Video paused: the connection is too slow.")
+        }
     }
 }
 
@@ -252,6 +268,7 @@ struct IncomingCallView: View {
 private struct AudioStage: View {
     let call: CallState
     let modeText: String
+    let hint: CallVideoHint?
 
     /// Rings go out from the photo while the call is ringing or connecting.
     private var pulsing: Bool {
@@ -283,6 +300,14 @@ private struct AudioStage: View {
                 .contentTransition(.numericText())
                 .motion(Motion.quick, value: statusText)
                 .accessibilityLabel(Text(statusAccessibility))
+            if let hint {
+                Text(hint.text)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.secondary)
+                    .padding(.horizontal, 24)
+                    .accessibilityLabel(Text(hint.text))
+                    .accessibilityIdentifier("call.videohint")
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { pills }
                 VStack(spacing: 8) { pills }

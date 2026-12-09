@@ -5922,6 +5922,50 @@
           }
         }
       }
+    },
+    "Ringing…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ringing…"
+          }
+        }
+      }
+    },
+    "No answer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No answer"
+          }
+        }
+      }
+    },
+    "Video is off to save mobile data. Tap Video to turn it on." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video is off to save mobile data. Tap Video to turn it on."
+          }
+        }
+      }
+    },
+    "Video paused: the connection is too slow." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video paused: the connection is too slow."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
