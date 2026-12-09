@@ -11,10 +11,10 @@ import org.example.app.contracts.MemberKey
  *                          per device of acct sorted by identity UTF-8 bytes: u16be(len id) || id || u16be(len key) || key)
  *
  * A device belongs to `acct` when its identity is exactly `<account>/<device>` (see [MlsIdentity]) and the account equals
- * `acct` (byte comparison). An identity that is not belongs to neither side, but it is not ignored: when there is any,
- * each side's hash input ends with 0x01 and those leaves (same encoding, sorted by identity then key), so the number
- * changes while one is present. With none, the input is exactly the pinned one. The two sides are ordered by account ID
- * UTF-8 bytes; each gives 6 groups of 5 digits (5 bytes big-endian mod 100000).
+ * `acct` (byte comparison). An identity that does not parse that way belongs to neither side and contributes nothing.
+ * This strict rule is the one place the result can differ from the old loose one (the part before the first `/`), and only
+ * for malformed identities such as `peer/x/y`; for every well-formed identity the input is the pinned one. The two sides
+ * are ordered by account ID UTF-8 bytes; each gives 6 groups of 5 digits (5 bytes big-endian mod 100000).
  */
 object SafetyNumber {
     const val VERSION = "safety-v1"
@@ -35,22 +35,16 @@ object SafetyNumber {
 
     private fun side(account: String, members: List<MemberKey>): ByteArray {
         val acct = account.toByteArray()
-        fun ordered(list: List<MemberKey>) = list
+        val mine = members
+            .filter { MlsIdentity.accountOf(it.identity)?.toByteArray()?.contentEquals(acct) == true }
             .map { it.identity.toByteArray() to it.signatureKey }
             .sortedWith { x, y -> compareBytes(x.first, y.first).let { if (it != 0) it else compareBytes(x.second, y.second) } }
-        val mine = ordered(members.filter { MlsIdentity.accountOf(it.identity)?.toByteArray()?.contentEquals(acct) == true })
-        val nobody = ordered(members.filter { MlsIdentity.parse(it.identity) == null })
         val out = ByteArrayOutputStream()
         out.write(VERSION.toByteArray()); out.write(0); out.write(acct); out.write(0)
-        fun leaf(id: ByteArray, key: ByteArray) {
+        for ((id, key) in mine) {
             require(id.size <= 0xffff && key.size <= 0xffff) { "identity or key too long" }
             out.write(id.size shr 8); out.write(id.size and 0xff); out.write(id)
             out.write(key.size shr 8); out.write(key.size and 0xff); out.write(key)
-        }
-        for ((id, key) in mine) leaf(id, key)
-        if (nobody.isNotEmpty()) {
-            out.write(1)
-            for ((id, key) in nobody) leaf(id, key)
         }
         return MessageDigest.getInstance("SHA-256").digest(out.toByteArray())
     }

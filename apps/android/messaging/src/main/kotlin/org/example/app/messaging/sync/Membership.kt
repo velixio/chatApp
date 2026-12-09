@@ -89,8 +89,8 @@ class Membership(
 
         /** [apply] for code that has no engine (`IncomingHandler`). [now] stamps the device lines. */
         fun write(me: LocalDevice, allKeys: List<MemberKey>, conversation: ConversationRecord, repo: Repository, now: Long): MembershipChange {
-            // A leaf whose identity is not exactly `<account>/<device>` is nobody: it has no row, no line and no rights. It still
-            // counts in the safety number (as raw bytes), so the number changes when one is present.
+            // A leaf whose identity is not exactly `<account>/<device>` is nobody: it has no row, no line, no rights, and no part
+            // in the safety number.
             val keys = allKeys.filter { MlsIdentity.parse(it.identity) != null }
             if (keys.size != allKeys.size) {
                 org.example.app.core.log.AppLog.retry(

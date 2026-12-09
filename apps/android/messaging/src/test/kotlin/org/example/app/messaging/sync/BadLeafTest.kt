@@ -2,7 +2,6 @@ package org.example.app.messaging.sync
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -119,7 +118,7 @@ class BadLeafTest {
     }
 
     @Test
-    fun aBadLeafChangesTheOneToOneSafetyNumberButIsNotShown() = runTest {
+    fun aBadLeafLeavesTheOneToOneSafetyNumberAsItWas() = runTest {
         val rig = Rig().start()
         val record = rig.ana1.manager.create("acc-bob")
         val bob = rig.bob1
@@ -129,17 +128,16 @@ class BadLeafTest {
         val bad = badKeyPackages()
         rig.ana1.manager.postCommitWithRetry(record.serverId, group, emptyList(), emptyList()) { rig.ana1.mls.add(bad, group) }
         bob.processor.sync()
-        assertNotEquals(before, bob.repo.safety("acc-ana")?.current, "the number covers the bad leaves' bytes")
+        assertEquals(before, bob.repo.safety("acc-ana")?.current, "the number is the same with the bad leaves present")
         assertTrue(bob.repo.members(record.serverId).none { it.identity.startsWith("mallory") })
     }
 
     @Test
-    fun theSafetyNumberCountsAnIdentityThatBelongsToNeitherSide() {
+    fun anIdentityThatDoesNotParseBelongsToNeitherSideAndContributesNothing() {
         val keys = listOf(MemberKey("acc-a/d1", byteArrayOf(1)), MemberKey("acc-b/d2", byteArrayOf(2)))
         val plain = SafetyNumber.compute(keys, "acc-a", "acc-b")
-        for (bad in listOf("mallory", "mallory/x/y", "/acc-a", "acc-a/x/y", "acc-a/")) {
-            val withBad = SafetyNumber.compute(keys + MemberKey(bad, byteArrayOf(3)), "acc-a", "acc-b")
-            assertNotEquals(plain, withBad, bad)
+        for (bad in listOf("mallory", "mallory/x/y", "/acc-a", "acc-a/x/y", "acc-a/", "acc-b/x/y")) {
+            assertEquals(plain, SafetyNumber.compute(keys + MemberKey(bad, byteArrayOf(3)), "acc-a", "acc-b"), bad)
         }
     }
 }
