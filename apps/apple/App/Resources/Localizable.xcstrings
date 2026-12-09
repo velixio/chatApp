@@ -3492,6 +3492,17 @@
         }
       }
     },
+    "Ringing…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ringing…"
+          }
+        }
+      }
+    },
     "Report" : {
       "extractionState" : "manual",
       "localizations" : {
