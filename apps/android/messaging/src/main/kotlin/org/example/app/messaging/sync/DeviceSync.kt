@@ -88,6 +88,7 @@ class DeviceSync(
         // A wrong, empty or partial answer must never remove anything: the list has to contain this device.
         // It never wipes either: only a 401 or close code 4003 proves this device was revoked.
         val trustworthy = me.deviceId in listed
+        if (trustworthy) OwnDevices.store(repo, listed)
         val now = clock.now()
         if (trustworthy) {
             for (record in records) {

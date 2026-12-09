@@ -122,6 +122,12 @@ class NotificationProcessor(
         if (groupId != null) {
             val conversation = repo.conversationByGroup(groupId)
             if (conversation != null && repo.chat(conversation.chatId)?.kind == ChatKind.GROUP) return NotificationOutcome.FetchInbox
+            // A leaf of my own account that is on no device of my stored list could be a fake one, and the push cannot ask the
+            // server: the app's sync (which can) decides, before anything is decrypted and so before anything could be lost.
+            if (conversation != null) {
+                val members = try { mls.members(GroupId(groupId)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                if (members == null || handler.hasUnknownOwnDevice(members, repo)) return NotificationOutcome.FetchInbox
+            }
         }
         if (known != null && handler.rawSenderUnlisted(known, repo)) return NotificationOutcome.FetchInbox
 

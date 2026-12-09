@@ -207,6 +207,23 @@ class IncomingHandler(
         return recent == null || account !in recent.accounts
     }
 
+    private fun isUnknownOwnDevice(account: String, device: String, repo: Repository) =
+        account == me.accountId && device != me.deviceId && device !in OwnDevices.known(repo)
+
+    /**
+     * True for an application message from a leaf of my own account whose device is not on the stored list of my devices
+     * (a newly linked device, or a fake one): the inbox processor reads the list once, then decides. Nothing is dropped before that.
+     */
+    fun ownDeviceUnknown(incoming: Incoming, repo: Repository): Boolean {
+        if (incoming !is Incoming.Application) return false
+        val id = MlsIdentity.parse(incoming.sender) ?: return false
+        return isUnknownOwnDevice(id.accountId, id.deviceId, repo)
+    }
+
+    /** True when any of these MLS identities is a leaf of my own account on no device of the stored list (push path: no decrypt, no network). */
+    fun hasUnknownOwnDevice(identities: List<String>, repo: Repository): Boolean =
+        identities.any { identity -> MlsIdentity.parse(identity)?.let { isUnknownOwnDevice(it.accountId, it.deviceId, repo) } == true }
+
     private fun isGroupChat(chatId: String, repo: Repository) = repo.chat(chatId)?.kind == ChatKind.GROUP
 
     private fun applyApplication(
@@ -231,6 +248,12 @@ class IncomingHandler(
         // other devices. Any other member of the underlying MLS group is dropped before anything is stored, answered or shown.
         if (!isGroupChat(chatId, repo) && account != chatId && account != me.accountId) {
             log("item_dropped reason=sender_not_peer conversation=${conversation.serverId} cursor=${raw.cursor}")
+            return AppliedResult.Ignored
+        }
+        // A leaf of my own account is one of my devices only when the server's list says so: a peer (or any member) can name a
+        // leaf `<myAccount>/fake`, whose messages would show as sent by me and whose receipts would clear my unread count.
+        if (account == me.accountId && isUnknownOwnDevice(account, id.deviceId, repo)) {
+            log("item_dropped reason=own_device_unknown conversation=${conversation.serverId} cursor=${raw.cursor}")
             return AppliedResult.Ignored
         }
         val envelope = ContentCodec.decode(plaintext)

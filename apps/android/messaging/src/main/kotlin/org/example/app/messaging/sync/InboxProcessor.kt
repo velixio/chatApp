@@ -336,8 +336,16 @@ class InboxProcessor(
                 if (!fetchList(need.conversationId)) return Step.Stop
                 listChecked += raw.cursor
                 lock.withLock { withContext(NonCancellable) { processLocked(raw, hash, serverMode, group) } }
+            } catch (_: OwnDevicesNeeded) {
+                // A message from a leaf of my own account that is not on the stored list of my devices: read the list once, with the
+                // lock released. If that fails the raw row stays and the item is tried again by the next drain (nothing is dropped
+                // on a stale list); once the list was read, a device still not on it is dropped.
+                if (!fetchOwnDevices()) return Step.Stop
+                ownChecked += raw.cursor
+                lock.withLock { withContext(NonCancellable) { processLocked(raw, hash, serverMode, group) } }
             }
             listChecked.remove(raw.cursor)
+            ownChecked.remove(raw.cursor)
             return Step.Done(applied)
         } catch (e: CancellationException) {
             throw e
@@ -377,6 +385,7 @@ class InboxProcessor(
         }
         accepted[raw.cursor] = incoming
         if (raw.cursor !in listChecked) handler.unlistedGroupConversation(incoming, repo)?.let { throw ListNeeded(it) }
+        if (raw.cursor !in ownChecked && handler.ownDeviceUnknown(incoming, repo)) throw OwnDevicesNeeded()
 
         val result: AppliedResult?
         if (incoming is Incoming.Joined) {
@@ -459,6 +468,30 @@ class InboxProcessor(
 
     /** Thrown before any row is written: the sender of a group message is not in the stored list. */
     private class ListNeeded(val conversationId: String) : Exception()
+
+    /** Thrown before any row is written: the sender is a leaf of my own account on no device of the stored list. */
+    private class OwnDevicesNeeded : Exception()
+
+    /** Cursors whose own-device list was read for them (guarded by [drainSection]). */
+    private val ownChecked = HashSet<Long>()
+
+    /**
+     * `GET /v1/devices`, stored as the list of my devices when it contains this device (a wrong or partial answer is never
+     * stored). False only when the call failed for a reason that may pass: the item is then left for the next drain.
+     */
+    private suspend fun fetchOwnDevices(): Boolean {
+        try {
+            val ids = server.devices().map { it.id }.toSet()
+            if (conversations.localDeviceId in ids) OwnDevices.store(repo, ids)
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ServerException) {
+            return ConversationManager.isDefiniteRejection(e.status)
+        } catch (_: Exception) {
+            return false
+        }
+    }
 
     /** Cursors whose sender lookup is done (guarded by [drainSection]); a sender still unlisted after it is dropped. */
     private val listChecked = HashSet<Long>()
