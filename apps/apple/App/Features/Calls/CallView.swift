@@ -67,6 +67,17 @@ struct CallView: View {
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("call.ringing.title")
                         }
+                        if showsVideo, let hint = videoHint(call) {
+                            Text(hint.text)
+                                .font(.subheadline)
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.5), radius: 4)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                                .padding(.top, 8)
+                                .accessibilityLabel(Text(hint.text))
+                                .accessibilityIdentifier("call.videohint")
+                        }
                         Spacer()
                         #if DEBUG
                         if model.isSampleData { SimulateMenu(model: model).padding(.bottom, 8) }
