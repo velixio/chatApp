@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/drag0n-flyer/myApp/server/internal/core"
@@ -55,6 +56,32 @@ type pendingRow struct {
 }
 
 type pendingKey struct{}
+
+// fanoutBudgetKiB is how much inbox data one account may cause to be stored
+// per rolling hour: 1 GiB, counted in KiB. Each message or commit costs its
+// payload size times the number of recipient devices it is written for. This
+// is a flood guard against one account filling the disk, not a product limit:
+// a 4 KiB message to 200 devices costs 800 KiB, so normal use stays far below.
+const fanoutBudgetKiB = 1 << 20
+
+// chargeFanout charges payload bytes times devices to the account's fan-out
+// budget (in KiB, rounded up) and refuses with rate_limited when it is spent.
+// *charged accumulates what was taken so the caller can refund it if the
+// transaction fails.
+func (m *Module) chargeFanout(w http.ResponseWriter, account string, charged *int, cost int64) error {
+	kib := int((cost + 1023) / 1024)
+	if kib <= 0 {
+		return nil
+	}
+	if kib > fanoutBudgetKiB {
+		kib = fanoutBudgetKiB + 1 // can never fit; AllowN refuses
+	}
+	if err := takeTokens(w, m.fanoutBudget, account, kib); err != nil {
+		return err
+	}
+	*charged += kib
+	return nil
+}
 
 // inTx runs fn in a transaction. Devices are notified of everything fn
 // delivered, but only after the transaction has committed; if fn fails,

@@ -20,7 +20,9 @@ const maxGroupMembers = 100
 func (m *Module) conversationRoutes(r *httpx.Router) {
 	r.Authed("POST /v1/conversations", m.createConversation)
 	r.Authed("GET /v1/conversations/{id}", m.getConversation)
-	r.Authed("POST /v1/conversations/{id}/commits", m.postCommit)
+	r.Authed("POST /v1/conversations/{id}/commits", httpx.Limited(m.commitLimit, func(req *http.Request) string {
+		return httpx.PrincipalFrom(req.Context()).DeviceID
+	}, m.postCommit))
 }
 
 type conversationResponse struct {
@@ -224,6 +226,13 @@ func (m *Module) postCommit(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	var newEpoch int64
+	// Fan-out budget taken by a commit that then fails is given back.
+	charged := 0
+	defer func() {
+		if charged > 0 {
+			m.fanoutBudget.Refund(p.AccountID, charged)
+		}
+	}()
 	err = m.inTx(r.Context(), func(ctx context.Context, tx pgx.Tx) error {
 		// Lock the conversation row first: commits are serialised, and a
 		// non-member learns nothing, not even the epoch.
@@ -383,6 +392,13 @@ func (m *Module) postCommit(w http.ResponseWriter, r *http.Request) error {
 				loud = append(loud, dv.device)
 			}
 		}
+		cost := int64(len(commit)) * int64(len(loud)+len(quiet))
+		if welcome != nil {
+			cost += int64(len(welcome)) * int64(len(added))
+		}
+		if err := m.chargeFanout(w, p.AccountID, &charged, cost); err != nil {
+			return err
+		}
 		now := m.d.Now()
 		commitItem := InboxItem{
 			Kind: "commit", ConversationID: id, Epoch: *in.Epoch,
@@ -405,6 +421,7 @@ func (m *Module) postCommit(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	charged = 0 // kept: the commit was stored
 	httpx.JSON(w, http.StatusOK, struct {
 		Epoch int64 `json:"epoch"`
 	}{newEpoch})
