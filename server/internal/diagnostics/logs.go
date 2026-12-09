@@ -18,12 +18,15 @@ import (
 )
 
 const (
-	maxLogBody    = 2 << 20 // after decompression
-	maxLogLines   = 2000
-	maxLogMsg     = 2000  // characters; longer messages are cut
-	maxCrashMsg   = 32000 // characters, for level "crash" (signature, details, stack)
-	maxLogCat     = 200
-	maxLogsHour   = 120
+	maxLogBody  = 2 << 20 // after decompression
+	maxLogLines = 2000
+	maxLogMsg   = 2000  // characters; longer messages are cut
+	maxCrashMsg = 32000 // characters, for level "crash" (signature, details, stack)
+	maxLogCat   = 200
+	maxLogsHour = 120
+	// maxLogKiBDay is the log text one device may store per day: 16 MiB, counted
+	// in KiB so the limiter's int tokens fit. The per-upload cap stays 2 MiB.
+	maxLogKiBDay  = 16 << 10
 	logTimeLayout = time.RFC3339Nano
 )
 
@@ -131,6 +134,10 @@ func (m *Module) uploadLogsInner(w http.ResponseWriter, r *http.Request) error {
 		lines = append(lines, l)
 	}
 	if len(lines) > 0 {
+		if ok, wait := m.logBytes.AllowN(p.DeviceID, storedKiB(lines)); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+			return httpx.Err("rate_limited", "too much log data today; try again later")
+		}
 		if err := m.storeLogs(r.Context(), p, in, lines, now); err != nil {
 			return err
 		}
@@ -139,6 +146,16 @@ func (m *Module) uploadLogsInner(w http.ResponseWriter, r *http.Request) error {
 	m.d.Log.Info("diagnostics logs", "dev", core.ShortID(p.DeviceID), "lines", len(lines), "dropped", dropped)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// storedKiB is the size of the text the batch stores (level, cat and msg), in
+// KiB rounded up.
+func storedKiB(lines []logLine) int {
+	n := 0
+	for _, l := range lines {
+		n += len(l.level) + len(l.cat) + len(l.msg)
+	}
+	return (n + 1023) >> 10
 }
 
 // parseLogLine validates one line and returns it with unknown fields dropped.
