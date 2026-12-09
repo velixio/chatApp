@@ -32,6 +32,13 @@ class LiveMlsEngineTest {
         dirs.forEach { it.deleteRecursively() }
     }
 
+    /** Needs the native library (not run on a machine without it): the parser must read a real KeyPackage's identity. */
+    @Test
+    fun theParserReadsTheIdentityOfARealKeyPackage() = runBlocking {
+        val a = engine("acc-ana/ana1")
+        for (keyPackage in a.makeKeyPackages(3)) assertEquals("acc-ana/ana1", a.keyPackageIdentity(keyPackage))
+    }
+
     /** A creates a group and adds B; returns the group after both are at the same epoch. */
     private suspend fun pair(a: LiveMlsEngine, b: LiveMlsEngine): GroupId {
         val group = a.createGroup()

@@ -32,6 +32,17 @@ class MlsDeviceSmokeTest {
         dirs.forEach { it.deleteRecursively() }
     }
 
+    /**
+     * NOT YET RUN: needs the emulator job. A KeyPackage made by the real native engine must read back as the identity the
+     * engine was created with. If this fails, `KeyPackageIdentity` misreads real KeyPackages and the account/device check on
+     * claimed KeyPackages does nothing (it fails open); then make `LiveMlsEngine.keyPackageIdentity` fail closed only after fixing it.
+     */
+    @Test
+    fun theParserReadsTheIdentityOfARealKeyPackage() = runBlocking {
+        val engine = LiveMlsEngine("acc-ana/ana1", dir(), MemorySecretStore())
+        for (keyPackage in engine.makeKeyPackages(3)) assertEquals("acc-ana/ana1", engine.keyPackageIdentity(keyPackage))
+    }
+
     @Test
     fun loadsOnDeviceAbi() = runBlocking {
         val a = LiveMlsEngine("a1/d1", dir(), MemorySecretStore())
