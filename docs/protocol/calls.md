@@ -7,7 +7,7 @@ Phase 1 has one-to-one calls only. Audio and video travel over WebRTC with DTLS-
 
 ## Frames
 
-The frames (`call.invite`, `call.ring`, `call.answer`, `call.answered`, `call.signal`, `call.decline`, `call.hangup`, `call.ended`, `call.status`), their data, the call states and the end reasons are in [server design §7.3](../superpowers/specs/2026-10-27-server-design.md#73-realtime-calls-turn-lane-c). This document adds only what the server cannot see: what the `payload` holds, and what a receiver does with it.
+The frames (`call.invite`, `call.ring`, `call.answer`, `call.answered`, `call.signal`, `call.decline`, `call.hangup`, `call.ended`, `call.status`, `call.ringing`), their data, the call states and the end reasons are in [server design §7.3](../superpowers/specs/2026-10-27-server-design.md#73-realtime-calls-turn-lane-c). This document adds only what the server cannot see: what the `payload` holds, and what a receiver does with it.
 
 ## What `payload` holds
 

@@ -24,9 +24,22 @@ whether or not anything rings.
   line style (no peer, no addresses).
 - The exact frame names are fixed by the server change and recorded below.
 
-## Wire (filled in by the server change)
-_To be written by the server builder: client-to-server request, server-to-caller event, error
-behaviour, rate limit._
+## Wire
+- **Request** (client to server): frame `call.ringing`, data `{callID}`. Sent by a callee device
+  when its ring UI shows, once per call. Reply: the normal `ack`. A missing or over-long `callID`
+  (over 128 characters) is `bad_request`; nothing else is ever an error.
+- **Event** (server to the caller's device that placed the call): `call.ringing`, data `{callID}`
+  only. No device ID, no payload.
+- **Forwarded only if** the sender's account is the callee account of that call, the call is
+  still `ringing` (and inside the 45 s ring time), the callee has not blocked the caller, and this
+  device has not already sent one for this call. In every other case (unknown, answered, ended,
+  blocked, sender not the callee's, repeat) the reply is the same `ack` and nothing is sent, so
+  nothing is learned about calls the sender is not part of.
+- **State:** none changes. The once-per-device set is kept in memory on the call entry and goes
+  when the server forgets the call (60 s after it ends, 4 h after the answer). It is not stored.
+- **Rate limit:** call frames have no per-device limit today, so none is reused. The
+  once-per-device-per-call rule caps forwarded notices at one per callee device per call.
+- **Log:** one existing-style call line (`call ringing`: short call and device IDs, `delivered`).
 
 ## Strings
 "Calling…" is new; "Ringing…" exists. String Catalog / `strings.xml` and the copy deck.
