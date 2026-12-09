@@ -105,27 +105,59 @@ public enum CallDiagnostics {
     /// `iceState <state>`: every ICE connection state change.
     public static func iceStateLine(_ state: IceState) -> String { "iceState \(state)" }
 
-    /// The selected candidate pair as `icePath local=<type> remote=<type> proto=<udp|tcp> rtt=<ms>`; nil without a selected
-    /// pair. Candidate types and protocol only, each from a fixed set: never an address, port or candidate string.
+    /// The selected candidate pair as `icePath local=<type> remote=<type> proto=<udp|tcp> localFam=<v4|v6|unknown>
+    /// remoteFam=<..> localNet=<wifi|cellular|ethernet|vpn|unknown> relayProto=<udp|tcp|tls|none|unknown> rtt=<ms>`; nil without
+    /// a selected pair. Types, families and protocol only, each from a fixed set: never an address, port or candidate string.
     public static func icePathLine(_ stats: [RawStat]) -> String? {
         guard let p = icePath(stats) else { return nil }
-        return "icePath local=\(p.local) remote=\(p.remote) proto=\(p.proto)\(p.relayProto.map { " relayProto=\($0)" } ?? "") rtt=\(p.rtt)"
+        return "icePath local=\(p.local) remote=\(p.remote) proto=\(p.proto) localFam=\(p.localFam) remoteFam=\(p.remoteFam) "
+            + "localNet=\(p.localNet) relayProto=\(p.relayProto) rtt=\(p.rtt)"
     }
 
-    static func icePath(_ stats: [RawStat]) -> (local: String, remote: String, proto: String, relayProto: String?, rtt: String)? {
+    struct IcePath {
+        var local, remote, proto, localFam, remoteFam, localNet, relayProto, rtt: String
+    }
+
+    /// `v4`, `v6` or `unknown`, from the candidate's address. The address itself is never returned.
+    static func family(_ s: RawStat) -> String {
+        guard let a = s.strings["address"] ?? s.strings["ip"] else { return "unknown" }
+        if a.contains(":") { return "v6" }
+        if a.contains(".") { return "v4" }
+        return "unknown"
+    }
+
+    static func icePath(_ stats: [RawStat]) -> IcePath? {
         guard let tid = stats.first(where: { $0.type == "transport" })?.strings["selectedCandidatePairId"],
               let pair = stats.first(where: { $0.id == tid }),
               let lid = pair.strings["localCandidateId"], let rid = pair.strings["remoteCandidateId"],
               let l = stats.first(where: { $0.id == lid }), let r = stats.first(where: { $0.id == rid }) else { return nil }
-        let types: Set<String> = ["host", "srflx", "prflx", "relay"]
-        func type(_ s: RawStat) -> String { s.strings["candidateType"].flatMap { types.contains($0) ? $0 : nil } ?? "unknown" }
         let proto = ["udp", "tcp"].contains(l.strings["protocol"] ?? "") ? l.strings["protocol"]! : "unknown"
         let rtt = pair.numbers["currentRoundTripTime"].map { String(Int(($0 * 1000).rounded())) } ?? "nil"
         // For a local relay candidate `protocol` is the relayed leg; `relayProtocol` is the client-to-TURN leg.
-        let relayProto = type(l) == "relay"
-            ? (["udp", "tcp", "tls"].contains(l.strings["relayProtocol"] ?? "") ? l.strings["relayProtocol"]! : "unknown") : nil
-        return (type(l), type(r), proto, relayProto, rtt)
+        let relayProto = candidateType(l) == "relay"
+            ? (["udp", "tcp", "tls"].contains(l.strings["relayProtocol"] ?? "") ? l.strings["relayProtocol"]! : "unknown") : "none"
+        let nets: Set<String> = ["wifi", "cellular", "ethernet", "vpn"]
+        let net = l.strings["networkType"].flatMap { nets.contains($0) ? $0 : nil } ?? "unknown"
+        return IcePath(local: candidateType(l), remote: candidateType(r), proto: proto, localFam: family(l), remoteFam: family(r),
+                       localNet: net, relayProto: relayProto, rtt: rtt)
     }
+
+    static func candidateType(_ s: RawStat) -> String {
+        let types: Set<String> = ["host", "srflx", "prflx", "relay"]
+        return s.strings["candidateType"].flatMap { types.contains($0) ? $0 : nil } ?? "unknown"
+    }
+
+    /// `iceCandidates host=N srflx=N relay=N v6=N` (local) or `iceRemoteCandidates ...`: counts only. nil when there are none.
+    public static func candidateCountsLine(_ stats: [RawStat], remote: Bool) -> String? {
+        let c = stats.filter { $0.type == (remote ? "remote-candidate" : "local-candidate") }
+        guard !c.isEmpty else { return nil }
+        func n(_ t: String) -> Int { c.filter { candidateType($0) == t }.count }
+        return "\(remote ? "iceRemoteCandidates" : "iceCandidates") host=\(n("host")) srflx=\(n("srflx")) relay=\(n("relay")) "
+            + "v6=\(c.filter { family($0) == "v6" }.count)"
+    }
+
+    /// `callNetwork wifi->cellular`: the device's network type changed during a call.
+    public static func networkLine(from old: String, to new: String) -> String { "callNetwork \(old)->\(new)" }
 
     #if canImport(os)
     private static let logger = Logger(subsystem: "app.messenger", category: "calls")
@@ -144,7 +176,7 @@ public struct IcePathTracker: Sendable {
     public init() {}
     public mutating func update(_ stats: [RawStat]) -> String? {
         guard let p = CallDiagnostics.icePath(stats) else { return nil }
-        let key = "\(p.local)/\(p.remote)/\(p.proto)/\(p.relayProto ?? "")"
+        let key = "\(p.local)/\(p.remote)/\(p.proto)/\(p.relayProto)/\(p.localFam)/\(p.remoteFam)/\(p.localNet)"
         guard key != last else { return nil }
         last = key
         return CallDiagnostics.icePathLine(stats)

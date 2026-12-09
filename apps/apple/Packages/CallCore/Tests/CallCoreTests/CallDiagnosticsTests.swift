@@ -69,23 +69,23 @@ import Testing
 
     @Test func icePathLineHasTypesOnly() {
         let line = CallDiagnostics.icePathLine(pathStats(local: "srflx", remote: "relay"))
-        #expect(line == "icePath local=srflx remote=relay proto=udp rtt=43")
-        #expect(CallDiagnostics.icePathLine(pathStats(local: "host", remote: "host", proto: "tcp", rtt: nil)) == "icePath local=host remote=host proto=tcp rtt=nil")
+        #expect(line == "icePath local=srflx remote=relay proto=udp localFam=v4 remoteFam=v4 localNet=unknown relayProto=none rtt=43")
+        #expect(CallDiagnostics.icePathLine(pathStats(local: "host", remote: "host", proto: "tcp", rtt: nil)) == "icePath local=host remote=host proto=tcp localFam=v4 remoteFam=v4 localNet=unknown relayProto=none rtt=nil")
         #expect(line?.contains("192") != true)
     }
 
     @Test func icePathRelayAddsClientLeg() {
         var stats = pathStats(local: "relay", remote: "host")
         stats[2].strings["relayProtocol"] = "tls"
-        #expect(CallDiagnostics.icePathLine(stats) == "icePath local=relay remote=host proto=udp relayProto=tls rtt=43")
+        #expect(CallDiagnostics.icePathLine(stats) == "icePath local=relay remote=host proto=udp localFam=v4 remoteFam=v4 localNet=unknown relayProto=tls rtt=43")
         stats[2].strings["relayProtocol"] = "10.0.0.1"
-        #expect(CallDiagnostics.icePathLine(stats) == "icePath local=relay remote=host proto=udp relayProto=unknown rtt=43")
+        #expect(CallDiagnostics.icePathLine(stats) == "icePath local=relay remote=host proto=udp localFam=v4 remoteFam=v4 localNet=unknown relayProto=unknown rtt=43")
         stats[2].strings["relayProtocol"] = nil
-        #expect(CallDiagnostics.icePathLine(stats) == "icePath local=relay remote=host proto=udp relayProto=unknown rtt=43")
+        #expect(CallDiagnostics.icePathLine(stats) == "icePath local=relay remote=host proto=udp localFam=v4 remoteFam=v4 localNet=unknown relayProto=unknown rtt=43")
         // Not logged for non-relay local candidates.
         var host = pathStats(local: "host", remote: "relay")
         host[2].strings["relayProtocol"] = "udp"
-        #expect(CallDiagnostics.icePathLine(host) == "icePath local=host remote=relay proto=udp rtt=43")
+        #expect(CallDiagnostics.icePathLine(host) == "icePath local=host remote=relay proto=udp localFam=v4 remoteFam=v4 localNet=unknown relayProto=none rtt=43")
     }
 
     @Test func icePathTrackerSeesRelayLegChange() {
@@ -98,7 +98,7 @@ import Testing
 
     @Test func icePathUnknownValuesAreNotEchoed() {
         let line = CallDiagnostics.icePathLine(pathStats(local: "203.0.113.9", remote: "host", proto: "weird"))
-        #expect(line == "icePath local=unknown remote=host proto=unknown rtt=43")
+        #expect(line == "icePath local=unknown remote=host proto=unknown localFam=v4 remoteFam=v4 localNet=unknown relayProto=none rtt=43")
     }
 
     @Test func icePathNilWithoutSelectedPair() {
@@ -108,15 +108,43 @@ import Testing
 
     @Test func icePathTrackerLogsOnlyOnChange() {
         var t = IcePathTracker()
-        #expect(t.update(pathStats(local: "host", remote: "host")) == "icePath local=host remote=host proto=udp rtt=43")
+        #expect(t.update(pathStats(local: "host", remote: "host")) == "icePath local=host remote=host proto=udp localFam=v4 remoteFam=v4 localNet=unknown relayProto=none rtt=43")
         #expect(t.update(pathStats(local: "host", remote: "host", rtt: 0.05)) == nil)   // same path, new rtt
         #expect(t.update([]) == nil)
-        #expect(t.update(pathStats(local: "relay", remote: "host")) == "icePath local=relay remote=host proto=udp relayProto=unknown rtt=43")
+        #expect(t.update(pathStats(local: "relay", remote: "host")) == "icePath local=relay remote=host proto=udp localFam=v4 remoteFam=v4 localNet=unknown relayProto=unknown rtt=43")
         #expect(t.update(pathStats(local: "host", remote: "host")) != nil)
     }
 
     @Test func iceStateLine() {
         #expect(CallDiagnostics.iceStateLine(.disconnected) == "iceState disconnected")
         #expect(CallDiagnostics.iceStateLine(.connected) == "iceState connected")
+    }
+
+    @Test func icePathFamilyAndNetwork() {
+        var stats = pathStats(local: "host", remote: "srflx")
+        stats[2].strings["address"] = "2001:db8::1"
+        stats[2].strings["networkType"] = "cellular"
+        let line = CallDiagnostics.icePathLine(stats)
+        #expect(line == "icePath local=host remote=srflx proto=udp localFam=v6 remoteFam=v4 localNet=cellular relayProto=none rtt=43")
+        stats[2].strings["networkType"] = "203.0.113.9"
+        #expect(CallDiagnostics.icePathLine(stats)?.contains("localNet=unknown") == true)
+        #expect(line?.contains("2001") != true && line?.contains("198.51") != true)
+    }
+
+    @Test func candidateCountsHaveNoAddresses() {
+        let stats = [
+            RawStat(id: "a", type: "local-candidate", strings: ["candidateType": "host", "address": "192.0.2.1", "port": "5000"]),
+            RawStat(id: "b", type: "local-candidate", strings: ["candidateType": "host", "address": "2001:db8::1"]),
+            RawStat(id: "c", type: "local-candidate", strings: ["candidateType": "srflx", "address": "203.0.113.5"]),
+            RawStat(id: "d", type: "local-candidate", strings: ["candidateType": "relay", "address": "198.51.100.7"]),
+            RawStat(id: "e", type: "remote-candidate", strings: ["candidateType": "host", "address": "2001:db8::9"]),
+        ]
+        #expect(CallDiagnostics.candidateCountsLine(stats, remote: false) == "iceCandidates host=2 srflx=1 relay=1 v6=1")
+        #expect(CallDiagnostics.candidateCountsLine(stats, remote: true) == "iceRemoteCandidates host=1 srflx=0 relay=0 v6=1")
+        #expect(CallDiagnostics.candidateCountsLine([], remote: true) == nil)
+    }
+
+    @Test func networkLine() {
+        #expect(CallDiagnostics.networkLine(from: "wifi", to: "cellular") == "callNetwork wifi->cellular")
     }
 }

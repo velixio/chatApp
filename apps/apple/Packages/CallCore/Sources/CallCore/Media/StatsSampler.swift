@@ -10,6 +10,7 @@ public actor StatsSampler {
     private let source: StatsSource
     private var aggregator = MediaStatsAggregator()
     private var icePath = IcePathTracker()
+    private var countsLogged = false
     public init(source: StatsSource) { self.source = source }
 
     public func sample() async -> MediaStats {
@@ -17,6 +18,12 @@ public actor StatsSampler {
         let stats = aggregator.aggregate(raw)
         if let line = CallDiagnostics.videoStatsLine(raw, derived: stats) { CallDiagnostics.log(line) }
         if let line = icePath.update(raw) { CallDiagnostics.log(line) }
+        if !countsLogged, CallDiagnostics.icePath(raw) != nil {
+            countsLogged = true
+            for remote in [false, true] {
+                if let line = CallDiagnostics.candidateCountsLine(raw, remote: remote) { CallDiagnostics.log(line) }
+            }
+        }
         return stats
     }
 }
