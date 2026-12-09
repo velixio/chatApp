@@ -30,6 +30,7 @@ import org.example.app.calls.session.HangupDelivery
 import org.example.app.calls.session.OutFrame
 import org.example.app.calls.session.OutboundQueue
 import org.example.app.calls.session.endedBy
+import org.example.app.calls.session.isClosing
 import org.example.app.calls.session.MediaSession
 import org.example.app.calls.session.MediaSessionFactory
 import org.example.app.contracts.CallSignalPayload
@@ -117,9 +118,11 @@ class LiveCallEngine(
     private val outbox = OutboundQueue()
     private val hangupLock = Any()
     /** The call whose hang-up is on its way, and the phone's "ended" report that waits for it. Under [hangupLock]. */
-    private var hangupFor: String? = null
-    private var endReportWaiting: Pair<String, CallEndReason>? = null
+    private val closingInFlight = HashSet<String>()
+    private val endReportWaiting = HashMap<String, CallEndReason>()
     private val _hangupPending = MutableStateFlow(false)
+    /** The signal the pump is sending now, and its call: a hang-up of that call cancels it. Under [hangupLock]. */
+    private var signalInFlight: Pair<String, Job>? = null
     override val hangupPending: StateFlow<Boolean> = _hangupPending.asStateFlow()
 
     // Only touched from the queue.
@@ -285,10 +288,11 @@ class LiveCallEngine(
         // The queue's part, then the hang-up itself (it is sent from the outbox, and sign-out must not cut it off).
         if (withTimeoutOrNull(SHUTDOWN_MS) { done.await(); _hangupPending.first { !it } } == null) {
             // The hang-up did not go in time: the phone's call ends now (a report that waited for the hang-up goes here).
-            val waiting = synchronized(hangupLock) { endReportWaiting.also { endReportWaiting = null } }
-            val id = waiting?.first ?: shownCall
+            val waiting = synchronized(hangupLock) { endReportWaiting.toMap().also { endReportWaiting.clear() } }
+            val shown = shownCall
             shownCall = null
-            if (id != null) safely { controller.reportEnded(id, waiting?.second ?: CallEndReason.HungUp) }
+            waiting.forEach { (id, reason) -> safely { controller.reportEnded(id, reason) } }
+            if (shown != null && shown !in waiting) safely { controller.reportEnded(shown, CallEndReason.HungUp) }
             // The queue is stuck behind the hang-up: close the peer connection and the microphone from here.
             closeMedia()
             stopAudio()
@@ -449,7 +453,7 @@ class LiveCallEngine(
     private suspend fun perform(effect: CallEffect): CallEvent? = when (effect) {
         is CallEffect.SendFrame -> when (effect.type) {
             CallFrame.INVITE -> sendInviteBesideMedia(effect)
-            CallFrame.SIGNAL, CallFrame.HANGUP -> { queueFrame(effect); null }
+            CallFrame.SIGNAL, CallFrame.HANGUP, CallFrame.DECLINE -> { queueFrame(effect); null }
             else -> { inviteJob?.join(); send(effect) }
         }
         is CallEffect.ConfigureMedia -> configure(effect)
@@ -522,7 +526,14 @@ class LiveCallEngine(
         } catch (_: Exception) {
             return // a lost signal is left to ICE and the deadlines
         }
-        if (frame.type == CallFrame.HANGUP) synchronized(hangupLock) { hangupFor = id; _hangupPending.value = true }
+        if (isClosing(frame.type)) {
+            val stuck = synchronized(hangupLock) {
+                closingInFlight += id
+                _hangupPending.value = true
+                signalInFlight?.takeIf { it.first == id }?.second
+            }
+            stuck?.cancel() // a signal of the ending call must not hold the hang-up back
+        }
         if (outbox.offer(OutFrame(id, frame, sealed))) scope.launch { pump() }
     }
 
@@ -530,8 +541,15 @@ class LiveCallEngine(
         while (true) {
             val item = outbox.poll() ?: return
             inviteJob?.join()
-            if (item.frame.type == CallFrame.HANGUP) deliverHangup(item.callID) else sendQueued(item)
+            if (isClosing(item.frame.type)) scope.launch { deliverClosing(item) } else sendSignal(item) // each hang-up has its own 10 s
         }
+    }
+
+    private suspend fun sendSignal(item: OutFrame) {
+        val job = scope.launch { sendQueued(item) }
+        synchronized(hangupLock) { signalInFlight = item.callID to job }
+        job.join()
+        synchronized(hangupLock) { if (signalInFlight?.second === job) signalInFlight = null }
     }
 
     private suspend fun sendQueued(item: OutFrame) {
@@ -548,11 +566,13 @@ class LiveCallEngine(
      * Sends the hang-up, again when the socket is back, for 10 s at most. The phone's "ended" report (which stops the
      * call service) and the app's socket wait for it, so the process stays alive until it went or was given up.
      */
-    private suspend fun deliverHangup(id: String) {
+    private suspend fun deliverClosing(item: OutFrame) {
+        val id = item.callID
+        val decline = item.frame.type == CallFrame.DECLINE
         try {
             val result = HangupDelivery.deliver(
                 nowMs = clock::nowMs,
-                send = { signaling.hangup(id) },
+                send = { if (decline) signaling.decline(id) else signaling.hangup(id) },
                 awaitConnected = { signaling.connected.first { it } },
                 onRetry = { attempt, e -> AppLog.retry(LogOp.CallsHangup, LogField.attempt(attempt), LogField.err(e)) },
             )
@@ -563,11 +583,11 @@ class LiveCallEngine(
             }
         } finally {
             val waiting = synchronized(hangupLock) {
-                if (hangupFor == id) hangupFor = null
-                _hangupPending.value = false
-                endReportWaiting?.takeIf { it.first == id }.also { if (it != null) endReportWaiting = null }
+                closingInFlight -= id
+                _hangupPending.value = closingInFlight.isNotEmpty()
+                endReportWaiting.remove(id)
             }
-            waiting?.let { safely { controller.reportEnded(it.first, it.second) } }
+            waiting?.let { safely { controller.reportEnded(id, it) } }
         }
     }
 
@@ -577,7 +597,6 @@ class LiveCallEngine(
             when (frame.type) {
                 CallFrame.INVITE -> signaling.invite(id, contact.id, frame.payload?.video ?: false, seal(frame))
                 CallFrame.ANSWER -> signaling.answer(id, seal(frame)).also { phase("answer.sent") }
-                CallFrame.DECLINE -> signaling.decline(id)
             }
             null
         } catch (e: CancellationException) {
@@ -741,7 +760,7 @@ class LiveCallEngine(
             is CallPhase.Ended -> {
                 // A hang-up still on its way keeps the call service (and so the process) up: its delivery reports the end.
                 val waits = synchronized(hangupLock) {
-                    (hangupFor == id).also { if (it) endReportWaiting = id to phase.reason }
+                    (id in closingInFlight).also { if (it) endReportWaiting[id] = phase.reason }
                 }
                 if (!waits) safely { controller.reportEnded(id, phase.reason) }
                 null

@@ -124,4 +124,24 @@ class HangupDeliveryTest {
         assertEquals(EndedBy.Remote, endedBy(CallEndReason.AnsweredElsewhere, false))
         assertEquals(EndedBy.Local, endedBy(CallEndReason.Failed, true))
     }
+
+    @Test
+    fun declineIsAClosingFrameLikeHangup() {
+        val q = OutboundQueue()
+        q.offer(f("a", CallFrame.SIGNAL))
+        q.offer(f("a", CallFrame.DECLINE))
+        q.offer(f("a", CallFrame.SIGNAL))
+        assertEquals(listOf(CallFrame.DECLINE), q.drain())
+    }
+
+    @Test
+    fun aSilentlyDeadSocketGetsSeveralTriesInsideTheBudget() = runTest {
+        var sent = 0
+        var result: HangupDelivery.Result? = null
+        launch { result = HangupDelivery.deliver({ currentTime }, { sent++; kotlinx.coroutines.awaitCancellation() }, { }) }
+        advanceTimeBy(HangupDelivery.BUDGET_MS + 1)
+        runCurrent()
+        assertTrue(sent >= 3, "tries: $sent")
+        assertIs<HangupDelivery.Result.GaveUp>(result)
+    }
 }

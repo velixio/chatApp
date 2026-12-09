@@ -91,7 +91,11 @@ class LiveCallEngineTest {
         /** The socket is down for this many hang-up tries: each fails like a send on a closed socket. */
         @Volatile var hangupFailures = 0
         var hangupTries = 0
-        override suspend fun decline(callID: String) { frames += CallFrame.DECLINE }
+        @Volatile var declineFailures = 0
+        override suspend fun decline(callID: String) {
+            if (declineFailures > 0) { declineFailures--; connectedFlow.value = false; throw org.example.app.contracts.ServerException(0, "network", null, null) }
+            frames += CallFrame.DECLINE
+        }
         var hangupBlocks = false
         @Volatile var hangupGate: CompletableDeferred<Unit>? = null
         override suspend fun hangup(callID: String) {
@@ -522,6 +526,48 @@ class LiveCallEngineTest {
         assertEquals(listOf("calls.hangup retry attempt=1 err=ServerException"), lines.filter { it.startsWith("calls.hangup retry") })
         assertTrue(lines.any { Regex("calls\\.hangup ok ms=\\d+ attempt=2").matches(it) }, lines.toString())
         assertTrue(lines.none { it.contains("c1") || it.contains("bob") })
+    }
+
+    @Test
+    fun twoOverlappingCallsEachReportTheirOwnEndWhenTheirOwnHangupSettles() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.engine.ring(ring())
+        runCurrent()
+        h.engine.answer(video = false)
+        runCurrent()
+        h.signaling.hangupFailures = 1000
+        h.engine.hangUp()
+        runCurrent()
+        // Call B rings and is hung up while A's hang-up is still being tried.
+        h.engine.ring(RingOutcome.Ring("c2", "bob", "Bob", false))
+        runCurrent()
+        h.engine.answer(video = false)
+        runCurrent()
+        h.engine.hangUp()
+        runCurrent()
+        assertTrue(h.engine.hangupPending.value)
+        advanceTimeBy(HangupDelivery.BUDGET_MS + 100)
+        runCurrent()
+        assertTrue("ended:c1:HungUp" in h.controller.log, h.controller.log.toString())
+        assertTrue("ended:c2:HungUp" in h.controller.log, h.controller.log.toString())
+        assertTrue(!h.engine.hangupPending.value)
+    }
+
+    @Test
+    fun declineIsTriedAgainLikeAHangup() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.engine.ring(ring())
+        runCurrent()
+        h.signaling.declineFailures = 1
+        h.engine.decline()
+        runCurrent()
+        assertTrue(h.engine.hangupPending.value)
+        h.signaling.connectedFlow.value = true
+        advanceTimeBy(HangupDelivery.PAUSE_MS + 1)
+        runCurrent()
+        assertEquals(CallFrame.DECLINE, h.signaling.frames.last())
+        assertTrue(!h.engine.hangupPending.value)
+        assertEquals("ended:c1:Declined", h.controller.log.last())
     }
 
     @Test

@@ -9,6 +9,9 @@ import org.example.app.core.calls.CallEndReason
 /** A frame waiting to go to the server, with the call it belongs to and its sealed payload (null for a hang-up). */
 class OutFrame(val callID: String, val frame: CallEffect.SendFrame, val sealed: ByteArray? = null)
 
+/** The frames that end a call on the server: they go first and are sent again when they fail. */
+fun isClosing(type: String): Boolean = type == CallFrame.HANGUP || type == CallFrame.DECLINE
+
 /**
  * The call frames waiting for the socket, in order (all but the invite, which goes beside the media setup). A hang-up
  * goes ahead of everything of its call: the offers, candidates and restarts still queued no longer matter once the
@@ -21,9 +24,9 @@ class OutboundQueue {
 
     /** Adds [item]; true when the caller must start the pump. */
     @Synchronized fun offer(item: OutFrame): Boolean {
-        val hangupQueued = frames.any { it.callID == item.callID && it.frame.type == CallFrame.HANGUP }
-        if (hangupQueued) return false // nothing follows a hang-up of its call, and a second one is not needed
-        if (item.frame.type == CallFrame.HANGUP) {
+        val closingQueued = frames.any { it.callID == item.callID && isClosing(it.frame.type) }
+        if (closingQueued) return false // nothing follows a hang-up or decline of its call, and a second one is not needed
+        if (isClosing(item.frame.type)) {
             frames.removeAll { it.callID == item.callID }
             frames.addFirst(item)
         } else {
@@ -51,6 +54,8 @@ object HangupDelivery {
     const val BUDGET_MS = 10_000L
     /** Least wait between two attempts, so a socket that says "connected" but refuses is not hammered. */
     const val PAUSE_MS = 500L
+    /** One try is cut off after this long, so a silently dead socket gets several tries inside the budget. */
+    const val ATTEMPT_MS = 3_000L
 
     sealed interface Result {
         /** The server took the hang-up, or answered it (it knows the call is over). */
@@ -77,7 +82,7 @@ object HangupDelivery {
             while (done == null) {
                 attempts += 1
                 try {
-                    send()
+                    if (withTimeoutOrNull(ATTEMPT_MS) { send() } == null) throw ServerException(0, "timeout", null, null)
                     done = Result.Done(attempts, nowMs() - start)
                 } catch (e: CancellationException) {
                     throw e
