@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/drag0n-flyer/myApp/server/internal/core"
@@ -55,6 +56,31 @@ type pendingRow struct {
 }
 
 type pendingKey struct{}
+
+// fanoutBudgetKiB is the fan-out budget of one account, in KiB: 1 GiB. It is a
+// token bucket: the whole amount can be spent at once and it refills
+// continuously over an hour, so up to about 2 GiB can be stored in the first
+// hour. Each message or commit costs its payload size times the number of
+// copies stored (recipient devices, plus one escrow copy). This is a flood
+// guard against one account filling the disk, not a product limit: a 4 KiB
+// message to 200 devices costs 800 KiB, so normal use stays far below.
+const fanoutBudgetKiB = 1 << 20
+
+// chargeFanout charges payload bytes times devices to the account's fan-out
+// budget (in KiB, rounded up) and refuses with rate_limited when it is spent.
+// *charged accumulates what was taken so the caller can refund it if the
+// transaction fails.
+func (m *Module) chargeFanout(w http.ResponseWriter, account string, charged *int, cost int64) error {
+	kib := int((cost + 1023) / 1024)
+	if kib <= 0 {
+		return nil
+	}
+	if err := takeTokens(w, m.fanoutBudget, account, kib); err != nil {
+		return err
+	}
+	*charged += kib
+	return nil
+}
 
 // inTx runs fn in a transaction. Devices are notified of everything fn
 // delivered, but only after the transaction has committed; if fn fails,

@@ -27,7 +27,7 @@ func TestRoleChangesAndPostsOnSharedDevicesDoNotDeadlock(t *testing.T) {
 	x := w.group(t)
 	y := w.group(t)
 	before := w.deadlocks(t)
-	const rounds = 60
+	const rounds = 50 // role changes are limited to 60 an hour per account
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var bad []string
@@ -76,7 +76,7 @@ func TestDirectPostsAndGroupRoleChangesDoNotDeadlock(t *testing.T) {
 	x := w.group(t)
 	dm := w.joined(t) // ana1, ana2, bob1, bob2 joined
 	before := w.deadlocks(t)
-	const rounds = 60
+	const rounds = 50 // role changes are limited to 60 an hour per account
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var bad []string

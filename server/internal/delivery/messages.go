@@ -65,6 +65,13 @@ func (m *Module) postMessage(w http.ResponseWriter, r *http.Request) error {
 	var seq int64
 	var missing []string
 	recipients, dup := 0, true
+	// Fan-out budget taken by a send that then fails is given back.
+	charged := 0
+	defer func() {
+		if charged > 0 {
+			m.fanoutBudget.Refund(p.AccountID, charged)
+		}
+	}()
 	err = m.inTx(r.Context(), func(ctx context.Context, tx pgx.Tx) error {
 		// The conversation row lock orders messages and commits, so seq
 		// order is commit order.
@@ -175,6 +182,16 @@ func (m *Module) postMessage(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 
+		// One copy per recipient device, one for the escrow copy when it is
+		// stored, and at least one: the client_messages row is written anyway.
+		copies := int64(len(to))
+		if escrow != nil {
+			copies++
+		}
+		copies = max(copies, 1)
+		if err := m.chargeFanout(w, p.AccountID, &charged, int64(len(ciphertext))*copies); err != nil {
+			return err
+		}
 		s := seq
 		recipients, dup = len(to), false
 		return m.deliver(ctx, tx, to, InboxItem{
@@ -185,6 +202,7 @@ func (m *Module) postMessage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	charged = 0 // kept: the message was stored
 	m.d.Log.Info("message accepted", "acct", core.ShortID(p.AccountID), "dev", core.ShortID(p.DeviceID),
 		"conv", core.ShortID(id), "seq", seq, "recipient_devices", recipients, "duplicate", dup)
 	httpx.JSON(w, http.StatusOK, struct {
