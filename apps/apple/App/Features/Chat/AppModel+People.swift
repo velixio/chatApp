@@ -155,19 +155,20 @@ extension AppModel {
 
     // MARK: Sample mode
 
-    /// UI tests (`-scriptedTyping`): Riya shows as online and typing in the sample chat for about twenty-four seconds, then her
-    /// message arrives and the typing line goes away.
+    /// UI tests (`-scriptedTyping`): Riya shows as online and typing in the sample chat until that chat has been opened,
+    /// then for ten more seconds, then her message arrives and the typing line goes away. Driven by the chat opening, not
+    /// by the clock from launch, so a slow runner (long launch, slow queries) cannot make the test miss the typing state.
     private func startScriptedTyping() {
         peopleTasks.append(Task { [weak self] in
             let chatID = "chat-riya"
             try? await Task.sleep(for: .milliseconds(500))
-            var waited = 0
-            while waited < 24_000, !Task.isCancelled {
+            var openedFor = 0
+            while openedFor < 10_000, !Task.isCancelled {
                 guard let self else { return }
                 self.people?.ingest(EphemeralSignal(chatID: chatID, accountID: "riya", body: .presence(.online)))
                 self.people?.ingest(EphemeralSignal(chatID: chatID, accountID: "riya", body: .typing(on: true)))
-                try? await Task.sleep(for: .seconds(3))
-                waited += 3_000
+                try? await Task.sleep(for: .seconds(1))
+                if ChatScreenState.shared.visibleChatID == chatID { openedFor += 1_000 }
             }
             guard let self, let riya = self.chatStore.contact(id: "riya") else { return }
             self.chatStore.receive(.text("On my way!"), from: riya)
