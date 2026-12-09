@@ -675,6 +675,17 @@
         }
       }
     },
+    "Calling…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calling…"
+          }
+        }
+      }
+    },
     "Calls" : {
       "extractionState" : "manual",
       "localizations" : {
