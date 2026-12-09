@@ -170,7 +170,7 @@ public enum AppEvent {
         let logger = Logger(subsystem: subsystem, category: area.rawValue)
         switch outcome {
         case .fail: logger.error("\(text, privacy: .public)")
-        case .retry: logger.warning("\(text, privacy: .public)")
+        case .retry: logger.notice("\(text, privacy: .public)") // not .warning: the system stores a warning as an error, and the admin Errors page then lists every retry
         case .ok: logger.info("\(text, privacy: .public)")
         }
         #endif
