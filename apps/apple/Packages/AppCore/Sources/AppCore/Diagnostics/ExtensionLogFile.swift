@@ -66,6 +66,14 @@ public struct ExtensionLogFile: Sendable {
         coordinated { try? FileManager.default.removeItem(at: takenURL) }
     }
 
+    /// Sign-out: forget the waiting lines and the side file, so one account's lines never go out under the next.
+    public func clear() {
+        coordinated {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: takenURL)
+        }
+    }
+
     static func decode(_ data: Data) -> [AppLogLine] {
         (try? JSONDecoder().decode([AppLogLine].self, from: data)) ?? []
     }

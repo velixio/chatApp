@@ -176,6 +176,13 @@ public struct DeviceMetricsQueue: Codable, Equatable, Sendable {
     public mutating func uploadSucceeded(at: Date) { lastSuccess = at; lastFailure = nil }
     public mutating func uploadFailed(at: Date) { lastFailure = at }
 
+    /// Sign-out: forget every waiting sample and MetricKit payload.
+    public mutating func clear() {
+        samples = []
+        metrickit = []
+        lastFailure = nil
+    }
+
     public func encoded() throws -> Data { try JSONEncoder().encode(self) }
     public static func decode(_ data: Data) -> DeviceMetricsQueue? { try? JSONDecoder().decode(DeviceMetricsQueue.self, from: data) }
 }

@@ -87,6 +87,8 @@ private struct ScanLinkCodeView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var request: LinkRequest?
     @State private var error: AccountError?
+    /// Bumped after a rejected code so the camera scans again.
+    @State private var attempt = 0
     /// Approved, but the contact list was too large to send.
     @State private var snapshotNotSent = false
 
@@ -97,9 +99,9 @@ private struct ScanLinkCodeView: View {
                     LinkApprovalView(request: request, approve: { await approve(request) }, cancel: { dismiss() })
                 } else {
                     VStack(spacing: 12) {
-                        QRScannerView { text in
+                        QRScannerView(onCode: { text in
                             Task { await read(text) }
-                        }
+                        }, attempt: attempt)
                         Text("Scan the code on your new device")
                             .multilineTextAlignment(.center)
                             .font(.callout)
@@ -128,7 +130,12 @@ private struct ScanLinkCodeView: View {
         do throws(AccountError) {
             request = try await model.account.linkRequest(qrText: text)
             error = nil
-        } catch { self.error = error }
+        } catch {
+            self.error = error
+            // The scanner stops after one code: give the person a moment to see the message, then scan again.
+            try? await Task.sleep(for: .seconds(1.5))
+            attempt += 1
+        }
     }
 
     /// Returns the error to show, or `nil` on success. On success it dismisses, or first says the new

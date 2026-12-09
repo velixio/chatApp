@@ -6,6 +6,8 @@ import VisionKit
 /// Scans a QR code with the camera (iPhone) or takes a pasted code (Mac, UI tests, no camera support).
 struct QRScannerView: View {
     let onCode: (String) -> Void
+    /// Change this after a rejected code to start the camera scanning again (it stops after the first code it reads).
+    var attempt = 0
 
     @State private var pasted = ""
     /// Set when the camera cannot start, so the paste field takes over.
@@ -24,6 +26,7 @@ struct QRScannerView: View {
         #if os(iOS)
         if usesCamera {
             CameraScanner(onCode: onCode, onFailure: { cameraFailed = true })
+                .id(attempt)
                 .accessibilityLabel("QR code scanner")
         } else {
             pasteField

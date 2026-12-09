@@ -33,6 +33,17 @@ import Testing
         file.confirmTaken()
     }
 
+    @Test func clearForgetsWaitingAndTakenLines() throws {
+        let file = ExtensionLogFile(container: try temp())
+        file.append(line(1))
+        _ = file.take()            // line 1 now waits in the side file
+        file.append(line(2))
+        file.clear()
+        #expect(file.take().isEmpty)
+        file.append(line(3))
+        #expect(file.take().map(\.msg) == ["m3"])
+    }
+
     @Test func unconfirmedLinesComeAgainAndNewOnesJoinThem() throws {
         let file = ExtensionLogFile(container: try temp())
         file.append(line(1))

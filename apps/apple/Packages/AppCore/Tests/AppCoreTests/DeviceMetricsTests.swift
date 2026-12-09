@@ -11,6 +11,18 @@ import Testing
     }
 
     #if canImport(Darwin)
+    @Test func clearForgetsSamplesAndMetricKit() {
+        var q = DeviceMetricsQueue()
+        q.add(sample(1))
+        q.addMetricKit(Data(#"{"a":1}"#.utf8))
+        q.uploadFailed(at: Date(timeIntervalSince1970: 1_800_000_000))
+        q.clear()
+        #expect(q.samples.isEmpty)
+        #expect(q.metrickit.isEmpty)
+        #expect(q.nextBatch() == nil)
+        #expect(q.lastFailure == nil)
+    }
+
     @Test func thermalMapping() {
         #expect(DeviceMetrics.thermal(.nominal) == 0)
         #expect(DeviceMetrics.thermal(.fair) == 1)

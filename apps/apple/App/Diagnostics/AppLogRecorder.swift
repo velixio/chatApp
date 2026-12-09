@@ -21,6 +21,8 @@ final class AppLogRecorder {
     private var callEndTask: Task<Void, Never>?
     private var running = false
     private var pending: AppLogTrigger?
+    /// Bumped by `clear()`: a read that started before it must not put the old account's lines back.
+    private var generation = 0
     private let crashReceiver = CrashDiagnosticReceiver()
     /// Runs just before a log upload starts (the app sends waiting call quality records here).
     var beforeUpload: (@MainActor () async -> Void)?
@@ -83,6 +85,16 @@ final class AppLogRecorder {
         await run(.background)
     }
 
+    /// Sign-out: forget every waiting line (and the notification extension's file), so one account's lines never go
+    /// out under the next session. The read position moves to now, so older log entries are not read again.
+    func clear() {
+        generation += 1
+        queue.clear(now: Date())
+        let extensionFile = MessagingLocations.appGroupID.flatMap(StoreLocation.appGroup).map(ExtensionLogFile.init(container:))
+        Task.detached(priority: .utility) { extensionFile?.clear() }
+        Task { await persist() }
+    }
+
     // MARK: - Collect and upload
 
     /// One pass at a time; a trigger that arrives meanwhile runs once more afterwards.
@@ -101,6 +113,7 @@ final class AppLogRecorder {
     }
 
     private func collect() async {
+        let startedAt = generation
         let since = queue.cursor
         let bundleID = Bundle.main.bundleIdentifier ?? ""
         let result = await Task.detached(priority: .utility) {
@@ -110,9 +123,11 @@ final class AppLogRecorder {
         // times. The file is read off the main thread, and only deleted after the queue is saved to disk.
         let extensionFile = MessagingLocations.appGroupID.flatMap(StoreLocation.appGroup).map(ExtensionLogFile.init(container:))
         let extensionLines = await Task.detached(priority: .utility) { extensionFile?.take() ?? [] }.value
-        queue.add(result.lines + extensionLines, newest: result.newest)
+        // Signed out while reading: these lines belong to the old account. The taken file is still emptied below.
+        let stale = startedAt != generation
+        if !stale { queue.add(result.lines + extensionLines, newest: result.newest) }
         if let extensionFile, !extensionLines.isEmpty {
-            await persist()
+            if !stale { await persist() }
             await Task.detached(priority: .utility) { extensionFile.confirmTaken() }.value
         }
     }
