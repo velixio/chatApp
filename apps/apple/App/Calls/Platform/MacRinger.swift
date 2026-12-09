@@ -168,9 +168,9 @@ final class MacRinger: NSObject, UNUserNotificationCenterDelegate {
         guard let center else { return }
         let text = CallNotificationText.content(callerName: name, video: video, ringAge: ringAge)
         let content = UNMutableNotificationContent()
-        // A live ring may name the caller; a missed-call notice does not when app lock is on.
-        let title = text.isCall ? text.title : NotificationPlan.callTitle(
-            callerName: text.title, appLockOn: NotificationHooks.appLockOn(), missedCall: true,
+        // With app lock on the caller is not named, live ring or missed call; "Nothing" also hides it for a missed call.
+        let title = NotificationPlan.callTitle(
+            callerName: text.title, appLockOn: NotificationHooks.appLockOn(), missedCall: !text.isCall,
             preview: NotificationHooks.preview())
         content.title = title.isEmpty ? AppBrand.name : title
         content.body = String(localized: String.LocalizationValue(text.body))
