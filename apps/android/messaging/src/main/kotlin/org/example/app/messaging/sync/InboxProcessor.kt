@@ -387,7 +387,7 @@ class InboxProcessor(
             // is kept, and the next drain retries.
             var failure: String? = if (serverMode == null) "not_welcome" else null
             val plan = if (serverMode == null) null else try {
-                conversations.planJoin(incoming.group, raw.conversationId, serverMode, group)
+                conversations.planJoin(incoming.group, raw.conversationId, serverMode, raw.senderAccount, group)
             } catch (e: Exception) {
                 val name = e.javaClass.simpleName.ifEmpty { "error" }
                 if (isPermanentJoinFailure(e)) AppLog.fail(LogOp.CryptoGroupJoin, LogField.err(e)) else AppLog.retry(LogOp.CryptoGroupJoin, LogField.err(e))
