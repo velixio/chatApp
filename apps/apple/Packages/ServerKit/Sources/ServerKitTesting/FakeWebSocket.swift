@@ -10,6 +10,7 @@ public actor FakeWebSocket: WebSocketChannel {
     public private(set) var sent: [String] = []
     public private(set) var clientCloseCode: Int?
     public var hangPings = false
+    public var failPings = false
     public private(set) var pingCount = 0
 
     private var incoming: [Item] = []
@@ -21,6 +22,7 @@ public actor FakeWebSocket: WebSocketChannel {
     public init() {}
 
     public func setHangPings(_ v: Bool) { hangPings = v }
+    public func setFailPings(_ v: Bool) { failPings = v }
 
     public func serverSends(_ text: String) { push(.text(text)) }
     public func serverCloses(code: Int) { push(.close(code)) }
@@ -66,7 +68,7 @@ public actor FakeWebSocket: WebSocketChannel {
 
     public func ping() async throws {
         pingCount += 1
-        if closed { throw FakeClosed() }
+        if closed || failPings { throw FakeClosed() }
         guard hangPings else { return }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in

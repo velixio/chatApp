@@ -5,6 +5,7 @@ import CallCore
 #if os(iOS)
 import AVFoundation
 import CallKit
+import UIKit
 #endif
 
 /// What the call engine tells the device metrics.
@@ -108,6 +109,9 @@ final class LiveCallEngine {
         await runner?.shutdown()
     }
 
+    /// Before the connection is stopped without a sign-out: a pending hang-up gets a short time to get out, then gives up.
+    func finishHangup() async { await runner?.finishHangup() }
+
     // MARK: - Settings and network
 
     func update(server: ServerPolicy, settings: UserSettings) {
@@ -142,6 +146,30 @@ final class LiveCallEngine {
     private var tapAt: Date?
     private var pendingBeforeInvite: (@Sendable () async -> Void)?
 
+    #if os(iOS)
+    private var hangupBackground = UIBackgroundTaskIdentifier.invalid
+    /// Hang-ups being sent, across calls: one call's hang-up settling must not end the protection of another's.
+    private var hangupsPending = 0
+
+    private func beginHangupBackground() {
+        hangupsPending += 1
+        guard hangupBackground == .invalid else { return }
+        hangupBackground = UIApplication.shared.beginBackgroundTask { [weak self] in self?.expireHangupBackground() }
+    }
+
+    private func endHangupBackground() {
+        hangupsPending = max(0, hangupsPending - 1)
+        if hangupsPending == 0 { expireHangupBackground() }
+    }
+
+    /// Ends the system task (when its time ran out, or when no hang-up is pending).
+    private func expireHangupBackground() {
+        guard hangupBackground != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(hangupBackground)
+        hangupBackground = .invalid
+    }
+    #endif
+
     private var hasLiveCall: Bool { runner.map { !$0.isFinished } ?? false }
 
     private func makeRunner(callID: String, contactID: String) -> CallRunner {
@@ -159,6 +187,10 @@ final class LiveCallEngine {
         runner = r
         shownToUI = false
         #if os(iOS)
+        // CallKit's end action is fulfilled at once, so iOS may suspend the app before the hang-up is on the wire: hold a
+        // background task from the hang-up until the runner has sent it or given up.
+        r.hangupStarted = { [weak self] in self?.beginHangupBackground() }
+        r.hangupSettled = { [weak self] in self?.endHangupBackground() }
         endLatch.begin()
         sawVideoOn = false
         #endif

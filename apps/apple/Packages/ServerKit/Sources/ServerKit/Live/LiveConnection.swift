@@ -17,6 +17,8 @@ public actor LiveConnection {
     private var runID = 0
     private var channel: (any WebSocketChannel)?
     private var stable = false
+    /// Set when this device itself closes a socket it found dead: the first reconnect after it has no back-off wait.
+    private var reconnectAtOnce = false
 
     private var nextID = 0
     private var pending: [String: CheckedContinuation<Data?, Error>] = [:]
@@ -51,6 +53,7 @@ public actor LiveConnection {
     }
 
     public func stop() async {
+        reconnectAtOnce = false
         runID += 1
         runTask?.cancel()
         runTask = nil
@@ -88,6 +91,26 @@ public actor LiveConnection {
         } onCancel: {
             Task { await self.cancelSend(id) }
         }
+    }
+
+    /// Checks that the open socket still works (a network change may have killed it): one ping, answered within
+    /// 2 s. False when there is no connected socket; a socket that does not answer is closed, so the run loop
+    /// reconnects it at once.
+    public func probe() async -> Bool {
+        guard state == .connected, let ch = channel else { return false }
+        reconnectAtOnce = true
+        let ok = await Self.pong(ch, clock, seconds: 2)
+        if ok { reconnectAtOnce = false } else { await ch.close(code: 1001) }   // a ping that failed at once, like one that timed out
+        return ok
+    }
+
+    /// For a caller whose send got no reply: closes the connected socket so the run loop connects afresh, with no
+    /// wait. Does nothing unless the loop is running and a socket is connected: a connect in progress is not
+    /// interrupted, and a connection that was stopped (sign-out, `stop()`) is never revived.
+    public func reconnectIfConnected() async {
+        guard runTask != nil, state == .connected, let ch = channel else { return }
+        reconnectAtOnce = true
+        await ch.close(code: 1001)
     }
 
     // MARK: - Run loop
@@ -180,6 +203,13 @@ public actor LiveConnection {
             default: break
             }
             if stable { backoff.reset(); stable = false }
+            if reconnectAtOnce {
+                // We closed the dead socket ourselves (a failed probe): the server is not to blame, so no wait this once.
+                reconnectAtOnce = false
+                attempts += 1
+                AppEvent.log(.socket, "reconnect", .retry, .attempt(attempts), .waitMs(0))
+                continue
+            }
             let wait = backoff.next()
             attempts += 1
             AppEvent.log(.socket, "reconnect", .retry, .attempt(attempts), .waitMs(Int(wait * 1000)))
@@ -221,11 +251,11 @@ public actor LiveConnection {
     }
 
     /// True when the pong arrived within 10 s.
-    private static func pong(_ ch: any WebSocketChannel, _ clock: any Clock<Duration>) async -> Bool {
+    private static func pong(_ ch: any WebSocketChannel, _ clock: any Clock<Duration>, seconds: Int = 10) async -> Bool {
         await withTaskGroup(of: Bool.self) { group in
             group.addTask { (try? await ch.ping()) != nil }
             group.addTask {
-                try? await clock.sleep(for: .seconds(10))
+                try? await clock.sleep(for: .seconds(seconds))
                 // Close so a ping that ignores cancellation (a real socket) fails now, not at the TCP timeout.
                 if !Task.isCancelled { await ch.close(code: 1001) }
                 return false
@@ -267,5 +297,23 @@ public actor LiveConnection {
     private func failAllPending() {
         for id in Array(pending.keys) { resolve(id, .failure(ServerError.network)) }
         for id in sending { early[id] = .failure(ServerError.network) }
+    }
+}
+
+/// What to do with the socket when the network path changes.
+public enum SocketAfterNetworkChange: Equatable, Sendable {
+    /// A connected socket may still work: probe it, and let the probe close it if it does not answer.
+    case probe
+    /// No working socket (connecting, or waiting out a back-off): start the connection loop again now.
+    case restart
+    /// Signed out, replaced, revoked, suspended: leave it.
+    case leave
+
+    public static func decide(_ state: ConnectionState) -> SocketAfterNetworkChange {
+        switch state {
+        case .connected: .probe
+        case .connecting, .waiting: .restart
+        default: .leave
+        }
     }
 }

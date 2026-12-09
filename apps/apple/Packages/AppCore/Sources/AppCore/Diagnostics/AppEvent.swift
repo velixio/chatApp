@@ -8,7 +8,7 @@ import os
 /// fixed words and 8-character ids can be passed, so message text, names, keys or tokens cannot be logged.
 
 public enum LogArea: String, CaseIterable, Sendable {
-    case signin, socket, sync, send, receive, crypto, push, media, db, app
+    case signin, socket, sync, send, receive, crypto, push, media, db, app, calls
 }
 
 public enum LogOutcome: String, Sendable {
@@ -97,6 +97,8 @@ public enum LogKey: Sendable {
     case appVersion(LogVersion)
     case osVersion(LogVersion)
     case reason(StaticString)
+    /// Who ended a call: a fixed word (`local`, `remote`, `timeout`).
+    case by(StaticString)
     case state(StaticString)
 
     public static func err(_ error: Error) -> LogKey { .err(LogErrorKind(error)) }
@@ -133,6 +135,7 @@ public enum AppEventFormat {
         case .osVersion(let v): return "os=\(v.text)"
         case .kind(let v): return "kind=\(v)"
         case .reason(let v): return "reason=\(v)"
+        case .by(let v): return "by=\(v)"
         case .state(let v): return "state=\(v)"
         }
     }

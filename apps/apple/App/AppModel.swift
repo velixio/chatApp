@@ -1061,11 +1061,26 @@ final class AppModel {
         let monitor = PathMonitor()
         monitor.onChange = { [weak self] network, meaningful in
             guard let self else { return }
-            if self.network != network { self.network = network }
+            let old = self.network
+            if old != network { self.network = network }
+            if old != network, network != .offline, meaningful || old == .offline { self.reconnectLive() }
             self.liveCalls?.networkChanged(network, meaningful: meaningful)
         }
         monitor.start()
         pathMonitor = monitor
+    }
+
+    /// The network path changed (Wi-Fi to mobile data, back from offline). A connected socket is probed first (one ping,
+    /// 2 s): if it answers it is left alone, so the call's ICE restart offer and incoming frames are not cut off; if
+    /// not, the probe closes it and the connection loop reconnects. With no connected socket the loop is restarted at
+    /// once. Calls retry signals meanwhile (`CallRunner`). Not while signed out, replaced, revoked or suspended.
+    private func reconnectLive() {
+        guard let connection else { return }
+        switch SocketAfterNetworkChange.decide(connectionState) {
+        case .leave: return
+        case .probe: Task { _ = await connection.probe() }
+        case .restart: Task { await connection.stop(); await connection.start() }
+        }
     }
 
     #if os(iOS)
@@ -1122,6 +1137,7 @@ final class AppModel {
             await liveCalls?.shutdown()
         }
         await messaging?.reconciler.disconnected()
+        await liveCalls?.finishHangup()   // a hang-up still on its way gets a moment; then it gives up for good
         await connection?.stop()
         connectionState = .idle
         if signedOut {   // drop the connection and its listeners
