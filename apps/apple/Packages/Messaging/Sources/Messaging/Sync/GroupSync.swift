@@ -149,6 +149,8 @@ extension ConversationManager {
         let server = deps.server, mls = deps.mls, repo = deps.repo, serverID = conversation.serverID
         var claimed: [String: [ClaimedKeyPackage]] = [:]
         for account in accounts {
+            // An account whose last KeyPackages gave other leaves is not claimed from for `AddSkipList.skipFor`.
+            if AddSkipList.isAccountSkipped(account, repo: repo, now: deps.now()) { continue }
             do {
                 let list = try await server.claimKeyPackages(accountID: account)
                 if !list.isEmpty { claimed[account] = list }
@@ -158,6 +160,8 @@ extension ConversationManager {
             }
         }
         guard !claimed.isEmpty else { return }
+        let before = Set(try await Membership.members(of: group, conversationID: serverID, mls: mls, db: repo))
+        let beforeAccounts = Set(before.map(GroupSyncPlan.account(of:)))   // an account already in the group is not added
         do {
             _ = try await postCommitWithRetry(serverID: serverID, group: group) {
                 // After a stale epoch the inbox has been read: another member may have added them already.
@@ -170,6 +174,12 @@ extension ConversationManager {
         } catch is GroupAlreadyDone {
             return
         }
+        // A leaf that is not the device claimed for is taken out again, and that device is not claimed again for a day.
+        try await verifyAdded(
+            group: group, serverID: serverID, before: before,
+            claimed: claimed.filter { listed.contains($0.key) && !beforeAccounts.contains($0.key) }
+                .flatMap { account, packages in packages.map { (account, $0.deviceID) } },
+            allowedAccounts: listed)
         // The committer tells the new devices what a Welcome cannot: the mode (as for a new own device) and, from an owner or
         // admin, the group's name and photo with my own profile.
         guard let fresh = try repo.conversation(serverID: serverID) else { return }

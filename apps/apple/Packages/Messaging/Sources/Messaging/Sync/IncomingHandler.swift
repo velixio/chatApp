@@ -53,12 +53,16 @@ public struct IncomingHandler: Sendable {
     /// past it, there is nothing left to merge and the item is skipped. Otherwise (a crash between the
     /// server's 200 and `commitAccepted`) it goes to `mls.process`, which merges the pending commit.
     public func isEchoedOwnCommit(_ raw: RawInboxRecord, db: Repository) throws -> Bool {
+        guard raw.kind == "commit", raw.senderAccount == me.accountID, raw.senderDevice == me.deviceID else { return false }
         // The group and epoch come from the commit's own MLS framing, never from the server's fields: a server that labels
-        // someone else's commit as my echo must not make this device skip it. Unreadable framing is not an echo.
-        guard raw.kind == "commit", raw.senderAccount == me.accountID, raw.senderDevice == me.deviceID,
-              let framing = NotificationProcessor.framing(in: raw.payload),
-              let conversation = try db.conversation(groupID: framing.group) else { return false }
-        return conversation.epoch >= Int64(clamping: framing.epoch) + 1
+        // someone else's commit as my echo must not make this device skip it.
+        if let framing = NotificationProcessor.framing(in: raw.payload) {
+            guard framing.isCommit, let conversation = try db.conversation(groupID: framing.group) else { return false }
+            return conversation.epoch >= Int64(clamping: framing.epoch) + 1
+        }
+        // Framing this build cannot read (a format it does not know): the server's label, exactly as before the framing check.
+        guard let conversation = try db.conversation(serverID: raw.conversationID) else { return false }
+        return conversation.epoch >= raw.epoch + 1
     }
 
     // MARK: Apply
@@ -70,7 +74,7 @@ public struct IncomingHandler: Sendable {
     ///   whose sender the stored list does not hold. Empty when there was no need to look.
     public func apply(
         _ incoming: Incoming, raw: RawInboxRecord, db: Repository, memberKeys: [MemberKey]? = nil,
-        knownGroupAccounts: Set<String> = []
+        knownGroupAccounts: Set<String> = [], ownDeviceListUnreadable: Bool = false
     ) throws -> AppliedResult {
         switch incoming {
         case .joined(let group, let epoch):
@@ -110,7 +114,8 @@ public struct IncomingHandler: Sendable {
                 return try db.conversation(serverID: raw.conversationID) == nil ? .ignored : try parkMislabelled(raw, db: db)
             }
             return try applyApplication(
-                sender: sender, plaintext: plaintext, raw: raw, conversation: conversation, db: db, knownGroupAccounts: knownGroupAccounts)
+                sender: sender, plaintext: plaintext, raw: raw, conversation: conversation, db: db, knownGroupAccounts: knownGroupAccounts,
+                ownDeviceListUnreadable: ownDeviceListUnreadable)
         }
     }
 
@@ -206,7 +211,7 @@ public struct IncomingHandler: Sendable {
 
     private func applyApplication(
         sender: String, plaintext: Data, raw: RawInboxRecord, conversation: ConversationRecord, db: Repository,
-        knownGroupAccounts: Set<String> = []
+        knownGroupAccounts: Set<String> = [], ownDeviceListUnreadable: Bool = false
     ) throws -> AppliedResult {
         // The account and device come from the MLS sender alone (never from the server's item); an identity that is not
         // `"<account>/<device>"` is dropped with no side effect.
@@ -219,10 +224,16 @@ public struct IncomingHandler: Sendable {
         // A one-to-one chat takes messages only from its peer (the chat ID is the peer's account) or from my own account.
         if !ChatID.isGroup(chatID), account != chatID, account != me.accountID { return .ignored }
         // A leaf of my own account counts as one of my devices only when its device ID is on the device list this app has
-        // read from the server (`OwnDevices`). Any other (a peer can add `<me>/<anything>`) may still send content, which is
-        // too late to refuse (MLS has consumed the message), but can do nothing that acts on my data: no edit, delete,
-        // profile, receipt, reaction, vote, timer, group info, mode or call.
+        // read from the server (`OwnDevices`). One the server's list does not hold is not mine (a peer can add
+        // `<me>/<anything>`): everything from it is dropped, content included. Only when the list could not be read after the
+        // retries (`ownDeviceListUnreadable`) is it kept as content (MLS has consumed the message, and it may be my new
+        // device), still with nothing that acts on my data: no edit, delete, profile, receipt, reaction, vote, timer, group
+        // info, mode or call.
         if account == me.accountID, device != me.deviceID, !OwnDevices.isListed(device, repo: db) {
+            guard ownDeviceListUnreadable else {
+                log("own_device_not_listed conversation=\(conversation.serverID) cursor=\(raw.cursor)")
+                return .ignored
+            }
             switch envelope.body {
             case .text, .photo, .voice, .file, .poll, .unsupported: break
             default:

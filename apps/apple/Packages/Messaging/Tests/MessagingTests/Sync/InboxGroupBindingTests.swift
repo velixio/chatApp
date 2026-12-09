@@ -37,6 +37,8 @@ import MessagingTestKit
                 modeMismatch: false, epoch: 5, active: true, createdAt: testEpochDate))
             try repo.replaceMembers(conversationID: conv, [("\(chat)/d1", Data(repeating: 1, count: 32)), ("acc-me/d1", Data(repeating: 2, count: 32))])
         }
+        // My device list as the app has it from the server: this device and two others.
+        try OwnDevices.store(["d1", "d2", me.deps.me.deviceID], repo: repo, now: testEpochDate)
         let logs = LogBox()
         return Rig(repo: repo, handler: IncomingHandler(me: me.deps.me, now: me.deps.now, log: { logs.add($0) }), logs: logs)
     }

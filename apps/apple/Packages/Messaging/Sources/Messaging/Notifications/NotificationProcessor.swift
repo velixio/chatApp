@@ -192,23 +192,11 @@ public struct NotificationProcessor: Sendable {
         return out
     }
 
-    /// The group ID and the epoch an MLS PrivateMessage (an application message or a commit) was sent in, read from its
-    /// framing without decrypting: the group ID as in `groupID(in:)`, then the epoch as 8 big-endian bytes. Also the fake
-    /// engine's JSON (`group` hex; a commit's `epoch` is the one it leads to, so one less). `nil` when it cannot be read.
-    static func framing(in payload: Data) -> (group: Data, epoch: UInt64)? {
-        let b = [UInt8](payload.prefix(4096))
-        if b.count >= 5, b[0] == 0, b[1] == 1, b[2] == 0, b[3] == 2 {
-            let first = b[4], kind = first >> 6
-            guard kind < 3 else { return nil }
-            let width = 1 << Int(kind)
-            guard b.count >= 4 + width else { return nil }
-            var length = Int(first & 0x3f)
-            for i in 1..<width { length = length << 8 | Int(b[4 + i]) }
-            let start = 4 + width
-            guard length > 0, start + length + 8 <= b.count else { return nil }
-            let epoch = b[(start + length)..<(start + length + 8)].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
-            return (Data(b[start..<start + length]), epoch)
-        }
+    /// The group ID, the epoch a message was made in, and whether it is a commit, read from its MLS framing without
+    /// decrypting (`MLSFraming`: PublicMessage and PrivateMessage). Also the fake engine's JSON (`group` hex; a commit's
+    /// `epoch` is the one it leads to, so one less). `nil` when it cannot be read.
+    static func framing(in payload: Data) -> (group: Data, epoch: UInt64, isCommit: Bool)? {
+        if let framing = MLSFraming.read(payload) { return (framing.group, framing.epoch, framing.isCommit) }
         guard let object = try? JSONSerialization.jsonObject(with: payload) as? [String: Any],
               let kind = object["fake"] as? String, kind == "app" || kind == "commit",
               let hex = object["group"] as? String, hex.count % 2 == 0, !hex.isEmpty,
@@ -222,7 +210,7 @@ public struct NotificationProcessor: Sendable {
             index = next
         }
         guard let epoch else { return nil }
-        return (out, epoch)
+        return (out, epoch, kind == "commit")
     }
 
     static func sniffsAsWelcome(_ payload: Data) -> Bool {
@@ -253,6 +241,19 @@ public struct NotificationProcessor: Sendable {
         let applied: (Incoming, AppliedIncoming)? = try await deps.lock.withAsyncLock(timeout: Self.lockTimeout) {
             // Re-check under the lock: the app may have processed it while we waited.
             if try deps.repo.isProcessed(hash: hash) { return nil }
+            // A message from a device of my own account that my cached device list does not hold is the app's to handle: the
+            // app reads the list from the server first, and this process never does. The sender is only known after decrypting,
+            // so the message is staged and discarded here, which persists nothing and leaves its key unused; only then is it
+            // processed for real. (Staging, not `process`, so leaving it loses nothing.)
+            if let framing = Self.framing(in: payload), !framing.isCommit,
+               let staged = try? await deps.mls.stageProcess(GroupID(raw: framing.group), payload) {
+                defer { deps.mls.discard(staged) }
+                if case .application(_, let sender, _, _) = staged.incoming, let parsed = MLSIdentity.parse(sender),
+                   parsed.account == deps.me.accountID, parsed.device != deps.me.deviceID,
+                   !OwnDevices.isListed(parsed.device, repo: deps.repo) {
+                    throw LeaveForApp()
+                }
+            }
             let incoming = try await deps.mls.process(payload)
             // No local conversation row: the app has not joined this group yet. Do not consume it.
             if case .application(let group, _, _, _) = incoming,

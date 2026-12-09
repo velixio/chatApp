@@ -759,11 +759,12 @@ public final class Repository: @unchecked Sendable {
         }
     }
 
-    public func rawItems(limit: Int) throws -> [RawInboxRecord] {
+    /// The rows in cursor order; `after` skips every row up to and including that cursor.
+    public func rawItems(limit: Int, after: Int64 = 0) throws -> [RawInboxRecord] {
         try db.query("""
             SELECT cursor, kind, conversation_id, seq, epoch, sender_account, sender_device, payload, sent_at
-            FROM inbox_raw ORDER BY cursor LIMIT ?
-            """, [.int(Int64(limit))]) {
+            FROM inbox_raw WHERE cursor > ? ORDER BY cursor LIMIT ?
+            """, [.int(after), .int(Int64(limit))]) {
             RawInboxRecord(cursor: $0.int(0), kind: $0.text(1), conversationID: $0.text(2), seq: $0.isNull(3) ? nil : $0.int(3),
                            epoch: $0.int(4), senderAccount: $0.text(5), senderDevice: $0.text(6), payload: $0.blob(7),
                            sentAt: date($0.int(8)))

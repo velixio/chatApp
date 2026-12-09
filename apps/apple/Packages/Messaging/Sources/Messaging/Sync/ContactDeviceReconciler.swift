@@ -172,12 +172,19 @@ public actor ContactDeviceReconciler {
         // My own devices are left to `DeviceSync` (its two-lists-ten-minutes rule), so my account is never claimed from.
         let accounts = (info.kind == "group" ? info.members.map(\.account) : [record.chatID]).filter { $0 != deps.me.accountID }
         var claimed: [ClaimedKeyPackage] = []
+        var claimedFor: [(account: String, device: String)] = []
         for account in accounts {
-            let remaining = todo.filter { id in !claimed.contains { $0.deviceID == id } }
+            // A device whose last KeyPackage gave another leaf is left alone for `AddSkipList.skipFor`.
+            let remaining = todo.filter { id in
+                !claimed.contains { $0.deviceID == id }
+                    && !AddSkipList.isSkipped(account: account, device: id, repo: deps.repo, now: deps.now())
+            }
             if remaining.isEmpty { break }
             do {
-                claimed += try await deps.server.claimKeyPackages(accountID: account, deviceIDs: remaining)
+                let list = try await deps.server.claimKeyPackages(accountID: account, deviceIDs: remaining)
                     .filter { remaining.contains($0.deviceID) }
+                claimed += list
+                claimedFor += list.map { (account, $0.deviceID) }
             } catch {
                 guard error.status == 404 || error.status == 403 else { throw error }   // blocked or gone: skip this account
             }
@@ -185,6 +192,7 @@ public actor ContactDeviceReconciler {
         // No KeyPackage: skipped, tried again at the next trigger.
         guard !claimed.isEmpty else { return }
 
+        let before = Set(try await Membership.members(of: group, conversationID: serverID, mls: deps.mls, db: deps.repo))
         do {
             // The posted device list is the one of the commit built last (fewer after a stale epoch).
             _ = try await conversations.postCommitWithRetry(serverID: serverID, group: group) {
@@ -196,6 +204,10 @@ public actor ContactDeviceReconciler {
         } catch is AlreadyDone {
             return
         }
+        // A leaf that is not the device claimed for is taken out again, and that device is not claimed again for a day.
+        try await conversations.verifyAdded(
+            group: group, serverID: serverID, before: before, claimed: claimedFor,
+            allowedAccounts: Set(accounts + [deps.me.accountID]))
 
         // The committer sends the mode again so the new device learns it (Design 18); the marker retries a failed send.
         guard let fresh = try deps.repo.conversation(serverID: serverID), fresh.innerMode != nil else { return }

@@ -64,8 +64,24 @@ import MessagingTestKit
         #expect(try rig.repo.chat(id: "acc-ana")?.unread == 1)
         #expect(OwnProfile.storedVersion(rig.repo) == 0)
         #expect(try rig.repo.reactions(messageID: "in1").isEmpty)
-        // Plain content is still kept (the MLS message is consumed already, so a genuine one must not be lost).
-        guard case .stored = try send(rig, .text("hello", replyTo: nil), from: fake) else { Issue.record("content dropped"); return }
+        // The list says it is not mine: not even content is kept.
+        #expect(try send(rig, .text("hello", replyTo: nil), from: fake) == .ignored)
+    }
+
+    @Test func whenTheListCouldNotBeReadContentIsKeptButNothingActsOnMyData() async throws {
+        let rig = try await rig(listed: ["d-home"])
+        try seed(rig)
+        func apply(_ body: ContentEnvelope.Body, id: String) throws -> AppliedResult {
+            let plaintext = ContentEnvelope(id: id, at: 1_700_000_000_000, body: body).encoded()
+            return try rig.handler.apply(
+                .application(group: group, sender: "acc-me/new-phone", plaintext: plaintext, epoch: 5), raw: raw(), db: rig.repo,
+                ownDeviceListUnreadable: true)
+        }
+        guard case .stored = try apply(.text("from my new phone", replyTo: nil), id: "t1") else { Issue.record("content dropped"); return }
+        #expect(try apply(.delete(target: "own1"), id: "d1") == .ignored)
+        #expect(try apply(.receipt(.read, ids: ["in1"]), id: "r1") == .ignored)
+        #expect(try rig.repo.message(id: "own1")?.deleted == false)
+        #expect(try rig.repo.chat(id: "acc-ana")?.unread == 1)
     }
 
     @Test func aListedOtherDeviceActsNormally() async throws {

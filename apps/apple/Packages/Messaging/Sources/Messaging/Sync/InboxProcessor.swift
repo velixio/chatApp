@@ -221,6 +221,8 @@ public actor InboxProcessor {
         /// Not processed and not dropped: a lock timeout, a busy engine, a failed database write or a network
         /// error. The raw row stays and the next drain tries again.
         case stop
+        /// Not processed because this item has to wait (say, for the device list), while items of other conversations may go on.
+        case hold
     }
 
     /// Processes the raw rows in cursor order. Stops at the first row that cannot be handled for a
@@ -230,10 +232,20 @@ public actor InboxProcessor {
         groupLists = [:]
         var newMessages: [String: [String]] = [:]
         var storedFromOthers: [MessageRecord] = []
-        scan: while let items = try? deps.repo.rawItems(limit: Self.pageSize), !items.isEmpty {
+        // A held conversation keeps its items (and their order) for the next drain; the rest of the inbox goes on. Paging moves
+        // past what is held, so a held item is looked at once per drain.
+        var held: Set<String> = []
+        var after: Int64 = 0
+        scan: while let items = try? deps.repo.rawItems(limit: Self.pageSize, after: after), !items.isEmpty {
             for raw in items {
+                if held.contains(raw.conversationID) { after = max(after, raw.cursor); continue }
                 let (step, applied) = await process(raw)
                 if step == .stop { break scan }
+                if step == .hold {
+                    held.insert(raw.conversationID)
+                    after = max(after, raw.cursor)
+                    continue
+                }
                 if case .stored(let message)? = applied, message.senderAccount != deps.me.accountID, !message.undecryptable {
                     newMessages[message.chatID, default: []].append(message.id)
                     AppEvent.log(.receive, "stored", .ok, .messageID(message.id))
@@ -417,24 +429,29 @@ public actor InboxProcessor {
             // once now (before the lock; the item is not processed yet, so it can still wait). A failed read leaves the item for
             // the next drain, at most `maxOwnDeviceTries` times; after that it is processed and its sender stays unverified
             // (content only, no action on my data: `IncomingHandler`).
+            var ownDeviceListUnreadable = false
             if raw.kind == "message", raw.senderAccount == deps.me.accountID, raw.senderDevice != deps.me.deviceID,
                !raw.senderDevice.isEmpty, !OwnDevices.isListed(raw.senderDevice, repo: repo),
                !OwnDevices.refreshedRecently(repo: repo, now: deps.now()) {
                 let key = Self.ownDeviceTryPrefix + String(raw.cursor)
                 do {
                     let ids = Set(try await deps.server.devices().map(\.id))
-                    if ids.contains(deps.me.deviceID) { try OwnDevices.store(Array(ids), repo: repo, now: deps.now()) }
+                    // A list that does not name this device is not a list to go by.
+                    guard ids.contains(deps.me.deviceID) else { throw OwnDeviceListUnusable() }
+                    try OwnDevices.store(Array(ids), repo: repo, now: deps.now())
                     try? repo.set(key, Data())
                 } catch {
                     let tries = (try? repo.get(key)).flatMap { String(data: $0, encoding: .utf8) }.flatMap(Int.init) ?? 0
                     if tries + 1 < Self.maxOwnDeviceTries {
                         try repo.set(key, Data(String(tries + 1).utf8))
-                        return (.stop, nil)
+                        return (.hold, nil)
                     }
                     try? repo.set(key, Data())
+                    ownDeviceListUnreadable = true
                 }
             }
 
+            let listUnreadable = ownDeviceListUnreadable
             await beforeLock?(raw)
             let applied = try await deps.lock.withAsyncLock(timeout: Self.lockTimeout) { () async throws -> AppliedResult? in
                 // Another process (the notification extension) may have handled this payload since the check
@@ -466,6 +483,15 @@ public actor InboxProcessor {
                     } catch MLSError.storage(let reason) {
                         AppEvent.log(.receive, "decrypt", .retry, .reason("storage"))
                         throw MLSError.storage(reason)  // possibly temporary (disk): retry later
+                    } catch MLSError.duplicate where raw.kind == "commit" {
+                        // The engine has moved past this commit already (an echo of my own, or one applied before): it is applied,
+                        // not undecryptable.
+                        AppEvent.log(.receive, "decrypt", .ok, .reason("commit_duplicate"))
+                        try repo.transaction {
+                            try repo.markProcessed(hash: hash)
+                            try repo.deleteRaw(cursor: raw.cursor)
+                        }
+                        return nil
                     } catch {
                         AppEvent.log(.receive, "decrypt", .fail, .kind(raw.kind == "message" ? "message" : "handshake"), .err(error))
                         if raw.kind == "commit" { AppEvent.log(.crypto, "commit", .fail, .err(error)) }
@@ -540,7 +566,9 @@ public actor InboxProcessor {
                         if case .commit(let group, _, _) = incoming, let bound = try repo.conversation(groupID: group.raw) { target = bound.serverID }
                         try Membership.markUnreadable(conversationID: target, db: repo)
                     }
-                    let result = try handler.apply(incoming, raw: raw, db: repo, memberKeys: keys, knownGroupAccounts: knownGroupAccounts)
+                    let result = try handler.apply(
+                        incoming, raw: raw, db: repo, memberKeys: keys, knownGroupAccounts: knownGroupAccounts,
+                        ownDeviceListUnreadable: listUnreadable)
                     try repo.markProcessed(hash: hash)
                     try repo.deleteRaw(cursor: raw.cursor)
                     return result
@@ -555,6 +583,7 @@ public actor InboxProcessor {
         }
     }
 
+    private struct OwnDeviceListUnusable: Error {}
     static let ownDeviceTryPrefix = "ownDevice.refreshTries."
     static let maxOwnDeviceTries = 3
 

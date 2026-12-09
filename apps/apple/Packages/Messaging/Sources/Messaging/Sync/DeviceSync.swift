@@ -186,7 +186,10 @@ public actor DeviceSync {
             let members = Set(try await Membership.members(of: group, conversationID: serverID, mls: deps.mls, db: deps.repo))
             return own.filter { !members.contains("\(deps.me.accountID)/\($0)") }.sorted()
         }
-        let todo = try await missing()
+        // A device whose last KeyPackage gave another leaf is left alone for `AddSkipList.skipFor`.
+        let todo = try await missing().filter {
+            !AddSkipList.isSkipped(account: deps.me.accountID, device: $0, repo: deps.repo, now: deps.now())
+        }
         if todo.isEmpty { return }
 
         // Only the missing devices (never this one, never one already in the group).
@@ -194,6 +197,7 @@ public actor DeviceSync {
             .filter { todo.contains($0.deviceID) }
         guard !claimed.isEmpty else { throw SyncError.noKeyPackages }
 
+        let before = Set(try await Membership.members(of: group, conversationID: serverID, mls: deps.mls, db: deps.repo))
         do {
             // The posted device list is the one of the commit that was built last (fewer after a stale epoch).
             _ = try await conversations.postCommitWithRetry(serverID: serverID, group: group) {
@@ -207,6 +211,10 @@ public actor DeviceSync {
             return
         }
         // `postCommitWithRetry` merged the commit and stored the epoch in one locked step.
+        // A leaf that is not the device claimed for is taken out again, and that device is not claimed again for a day.
+        try await conversations.verifyAdded(
+            group: group, serverID: serverID, before: before, claimed: claimed.map { (deps.me.accountID, $0.deviceID) },
+            allowedAccounts: [deps.me.accountID])
 
         // The committer sends the mode again (Design 18). The marker makes a failed send retry on the next send.
         guard let fresh = try deps.repo.conversation(serverID: serverID), fresh.innerMode != nil else { return }

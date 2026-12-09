@@ -133,8 +133,21 @@ import MessagingTestKit
         }
         // Someone else's commit for group A (stored epoch 5, commit leads to 6), labelled as conv-b with a made-up epoch.
         #expect(try !rig.handler.isEchoedOwnCommit(item(label: "conv-b", payload: fakeCommit(group: group, epoch: 6), epoch: 0), db: rig.repo))
-        // Framing that cannot be read is never an echo.
-        #expect(try !rig.handler.isEchoedOwnCommit(item(label: "conv-a", payload: Data([1, 2, 3]), epoch: 0), db: rig.repo))
+        // A real PublicMessage commit (what the engine sends): group, epoch and content type come from its framing.
+        func publicCommit(epoch: UInt8, content: UInt8 = 3) -> Data {
+            var bytes: [UInt8] = [0, 1, 0, 1, UInt8(group.raw.count)]
+            bytes += [UInt8](group.raw)
+            bytes += [0, 0, 0, 0, 0, 0, 0, epoch]
+            bytes += [1, 0, 0, 0, 0, 0, content, 0xFF]   // member leaf 0, empty authenticated data, content type
+            return Data(bytes)
+        }
+        #expect(try rig.handler.isEchoedOwnCommit(item(label: "conv-b", payload: publicCommit(epoch: 4), epoch: 99), db: rig.repo))
+        #expect(try !rig.handler.isEchoedOwnCommit(item(label: "conv-b", payload: publicCommit(epoch: 5), epoch: 0), db: rig.repo))
+        // Not a commit (a proposal framed as public): never an echo.
+        #expect(try !rig.handler.isEchoedOwnCommit(item(label: "conv-b", payload: publicCommit(epoch: 4, content: 2), epoch: 99), db: rig.repo))
+        // Framing this build cannot read falls back to the server's label, as before: conv-a is at epoch 5.
+        #expect(try rig.handler.isEchoedOwnCommit(item(label: "conv-a", payload: Data([1, 2, 3]), epoch: 4), db: rig.repo))
+        #expect(try !rig.handler.isEchoedOwnCommit(item(label: "conv-a", payload: Data([1, 2, 3]), epoch: 5), db: rig.repo))
         // A real echo: the stored epoch of its own group is already past the commit.
         #expect(try rig.handler.isEchoedOwnCommit(item(label: "conv-b", payload: fakeCommit(group: group, epoch: 5), epoch: 99), db: rig.repo))
         // The same commit before the epoch moved is applied, whatever the server's fields say.
