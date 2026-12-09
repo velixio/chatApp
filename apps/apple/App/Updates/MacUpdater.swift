@@ -55,6 +55,16 @@ final class MacUpdater {
     /// `false` with sample data and UI tests: no network, no files.
     @ObservationIgnored var enabled = false
 
+    /// The Mac App Store build is updated by TestFlight / the App Store and has no helper to swap the app:
+    /// it never checks and never offers an update (project.yml sets MAC_APP_STORE for that build only).
+    static let isStoreBuild: Bool = {
+        #if MAC_APP_STORE
+        true
+        #else
+        false
+        #endif
+    }()
+
     private var offer: UpdateInfo.Mac?
     private var task: Task<Void, Never>?
 
@@ -77,7 +87,7 @@ final class MacUpdater {
 
     /// `userAsked`: the person pressed Check for updates, so a failure is reported.
     func check(userAsked: Bool) async {
-        guard enabled, !isChecking, let fetch else { return }
+        guard enabled, !Self.isStoreBuild, !isChecking, let fetch else { return }
         if case .downloading = state { return }
         isChecking = true
         notice = nil
