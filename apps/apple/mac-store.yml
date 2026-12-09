@@ -29,6 +29,9 @@ targets:
         product: WebRTC
       - target: AppNSEMac
   AppNSEMac:
+    info:
+      properties:
+        CFBundleDisplayName: Notification Service
     settings:
       base:
         CODE_SIGN_STYLE: Manual
