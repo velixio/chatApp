@@ -143,4 +143,29 @@ class CallServiceTest {
             assertEquals("c2", CallService.wantedForTest(), "round $it")
         }
     }
+
+    private fun deliverFailing(intent: Intent, startId: Int) =
+        Robolectric.buildService(CallService::class.java, intent).create().also {
+            shadowOf(it.get()).setThrowInStartForeground(IllegalStateException("not allowed"))
+        }.startCommand(0, startId)
+
+    @Test
+    fun aStartThatCannotGoForegroundStopsOnlyItsOwnStartId() {
+        CallService.answered(context, call, sendVideo = false)
+        val startA = assertNotNull(app.nextStartedService)
+        CallService.answered(context, callB, sendVideo = false) // B is already queued behind A
+        val a = deliverFailing(startA, startId = 1)
+        // stopSelf() without an ID would end the service before B's start calls startForeground.
+        assertEquals(1, shadowOf(a.get()).stopSelfId, "stopSelf(startId): a later queued start keeps the service")
+    }
+
+    @Test
+    fun aFailedForegroundStartLeavesNoRunningCallBehind() {
+        CallService.answered(context, callB, sendVideo = false)
+        val start = assertNotNull(app.nextStartedService)
+        deliverFailing(start, startId = 1)
+        while (app.nextStartedService != null) Unit
+        CallService.cameraGranted(context)
+        assertNull(app.nextStartedService, "no stale ongoing-call notification for a dead call")
+    }
 }

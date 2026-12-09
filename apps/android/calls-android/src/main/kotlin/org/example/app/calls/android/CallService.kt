@@ -12,6 +12,9 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import org.example.app.core.log.AppLog
+import org.example.app.core.log.LogField
+import org.example.app.core.log.LogOp
 import org.example.app.push.NotificationChannels
 
 /**
@@ -142,9 +145,8 @@ class CallService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_CAMERA) {
-            running = call
             val video = intent.getBooleanExtra(EXTRA_SEND_VIDEO, false)
-            foreground(CallNotifications.ongoing(this, call), allowed(serviceTypes(video)))
+            if (foreground(CallNotifications.ongoing(this, call), allowed(serviceTypes(video)))) running = call else stopSelf(startId)
         }
         return START_NOT_STICKY
     }
@@ -158,7 +160,7 @@ class CallService : Service() {
     private fun answeredStart(call: CallInfo?, intent: Intent, startId: Int): Int {
         val token = intent.getStringExtra(EXTRA_TOKEN)
         val wantedNow = call != null && synchronized(lock) { wanted == call.callId }
-        if (call != null && wantedNow) {
+        val entered = if (call != null && wantedNow) {
             val video = intent.getBooleanExtra(EXTRA_SEND_VIDEO, false)
             foreground(CallNotifications.ongoing(this, call), allowed(serviceTypes(video)), hangUpOnFailure = true)
         } else {
@@ -167,7 +169,7 @@ class CallService : Service() {
         // After startForeground: a stop that saw this start pending relied on it to stop the service.
         val keep = synchronized(lock) {
             if (token != null) pending -= token
-            val keep = call != null && wanted == call.callId
+            val keep = entered && call != null && wanted == call.callId
             if (keep) running = call else if (call != null && running?.callId == call.callId) running = null
             keep
         }
@@ -199,7 +201,8 @@ class CallService : Service() {
     private fun granted(permission: String) =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
-    private fun foreground(notification: android.app.Notification, types: Int, hangUpOnFailure: Boolean = true) {
+    /** Whether the service is in the foreground now. On false the caller stops it, with its start ID. */
+    private fun foreground(notification: android.app.Notification, types: Int, hangUpOnFailure: Boolean = true): Boolean {
         // Without the camera type the call keeps its microphone; as a phone call only is the last resort.
         @SuppressLint("InlinedApi") // the camera bit is only ever set from R on
         val withoutCamera = types and ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA.inv()
@@ -207,7 +210,8 @@ class CallService : Service() {
         for (candidate in listOf(types, withoutCamera, phone).distinct()) {
             try {
                 ServiceCompat.startForeground(this, CallNotifications.ID, notification, candidate)
-                return
+                logDowngrade(types, candidate)
+                return true
             } catch (_: RuntimeException) {
                 // A type not allowed here (SecurityException): try with less.
             }
@@ -215,12 +219,26 @@ class CallService : Service() {
         try {
             // The call's own notification may be what is refused: the generic one, phone-call type only.
             ServiceCompat.startForeground(this, CallNotifications.ID, genericOngoing(), phone)
-            return
+            logDowngrade(types, phone)
+            return true
         } catch (_: RuntimeException) {
             // ForegroundServiceStartNotAllowedException or a missing permission: no call without the service.
         }
-        // Nothing more can be done for a start made with startForegroundService; stopping is all that is left.
+        // Nothing more can be done for a start made with startForegroundService; the caller stops it.
         if (hangUpOnFailure) CallsRuntime.engine?.hangUp()
-        stopSelf()
+        return false
+    }
+
+    /**
+     * The microphone type was requested (its permission is granted) but refused: the call goes on as a phone call only,
+     * and on Android 14+ the microphone may go silent in the background. Behaviour is unchanged; this only leaves a trace
+     * in the uploaded logs: SDK level, the types requested and the types used (bit masks). No names or IDs.
+     */
+    @SuppressLint("InlinedApi")
+    private fun logDowngrade(requested: Int, used: Int) {
+        val mic = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (requested and mic != 0 && used and mic == 0) {
+            AppLog.fail(LogOp.CallsForeground, LogField.sdk(Build.VERSION.SDK_INT), LogField.from(requested), LogField.to(used))
+        }
     }
 }
