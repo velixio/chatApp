@@ -199,12 +199,12 @@ class GroupSync(
         val group = GroupId(conversation.groupId)
         val accounts = members.map { it.accountId }.toSet()
         var inGroup = identities(group)
-        val stale = inGroup.filter { it.substringBefore('/') !in accounts }.sorted()
+        val stale = inGroup.filter { MlsIdentity.accountOf(it) !in accounts }.sorted()
         if (stale.isNotEmpty()) {
             removeStale(conversation, group, stale, accounts)
             inGroup = identities(group)
         }
-        val present = inGroup.map { it.substringBefore('/') }.toSet()
+        val present = inGroup.mapNotNull(MlsIdentity::accountOf).toSet()
         val missing = accounts.filter { it != me.accountId && it !in present }.sorted()
         if (missing.isEmpty()) return emptyList()
         // Only an owner or admin claims KeyPackages and adds devices; a plain member still removes departed devices.
@@ -218,7 +218,7 @@ class GroupSync(
             // device that is no longer in the conversation: `removeDevices` stays empty, the commit itself removes them from MLS.
             conversations.postCommitWithRetry(conversation.serverId, group, emptyList(), emptyList()) {
                 // Under the lock; after a stale epoch the inbox has been read and another member may have done it.
-                val still = mls.members(group).filter { it in stale && it.substringBefore('/') !in accounts }
+                val still = mls.members(group).filter { it in stale && MlsIdentity.accountOf(it) !in accounts }
                 if (still.isEmpty()) throw AlreadyDone()
                 mls.remove(still, group)
             }
@@ -247,7 +247,7 @@ class GroupSync(
         var used: List<String> = claimed.keys.toList()
         try {
             conversations.postCommitWithRetry(conversation.serverId, group, used, emptyList(), addedBy = { used }) {
-                val present = mls.members(group).map { it.substringBefore('/') }.toSet()
+                val present = mls.members(group).mapNotNull(MlsIdentity::accountOf).toSet()
                 val use = claimed.filter { owner.getValue(it.key) !in present }
                 if (use.isEmpty()) throw AlreadyDone()
                 used = use.keys.toList()

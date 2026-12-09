@@ -324,7 +324,7 @@ class ConversationManager(
                 keys = keys, group = groupJoin,
             )
         }
-        val peer = keys.map { it.identity.substringBefore('/') }.toSet().minus(me.accountId).minOrNull()
+        val peer = keys.map { MlsIdentity.accountOf(it.identity) ?: throw SyncException.InvalidIdentity }.toSet().minus(me.accountId).minOrNull()
             ?: throw SyncException.NoPeer
         val epoch = mls.epoch(group)
         val isContact = repo.contact(peer)?.isContact ?: false

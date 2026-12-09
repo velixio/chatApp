@@ -48,6 +48,8 @@ class Membership(
     suspend fun keys(group: GroupId): List<MemberKey> {
         val keys = if (realMemberKeys) mls.memberKeys(group)
         else mls.members(group).map { MemberKey(it, "fake-sig:$it".encodeToByteArray()) }
+        // A member that is not exactly `<account>/<device>` cannot be placed under any account: the group is refused (join) or flagged unreadable (commit).
+        if (keys.any { MlsIdentity.parse(it.identity) == null }) throw SyncException.InvalidIdentity
         return keys.sortedWith { a, b -> compareUtf8(a.identity, b.identity) }
     }
 
@@ -100,7 +102,7 @@ class Membership(
             val change = if (stored.isEmpty()) MembershipChange() else diff(me, stored, keys)
             // A group's lines come from the server's member list (a later task), not from device changes.
             val isGroup = org.example.app.core.groups.ChatID.isGroup(current.chatId)
-            fun name(identity: String) = identity.substringBefore('/').takeIf { it != me.accountId }
+            fun name(identity: String) = MlsIdentity.accountOf(identity)?.takeIf { it != me.accountId }
             if (!isGroup) change.added.forEach { lines += "add-$it" to lineEnvelope("deviceAdded", name(it)) }
             if (!isGroup) change.removed.forEach { lines += "remove-$it" to lineEnvelope("deviceRemoved", name(it)) }
 

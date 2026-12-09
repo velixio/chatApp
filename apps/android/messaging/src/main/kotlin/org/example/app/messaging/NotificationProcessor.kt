@@ -176,8 +176,8 @@ class NotificationProcessor(
         }
         return RawInboxRecord(
             cursor = 0, kind = kind, conversationId = repo.conversationByGroup(group.raw)?.serverId.orEmpty(),
-            seq = null, epoch = epoch, senderAccount = identity.substringBefore('/'),
-            senderDevice = identity.substringAfter('/', ""), payload = payload, sentAt = clock.now(),
+            seq = null, epoch = epoch, senderAccount = org.example.app.messaging.sync.MlsIdentity.accountOf(identity).orEmpty(),
+            senderDevice = org.example.app.messaging.sync.MlsIdentity.deviceOf(identity).orEmpty(), payload = payload, sentAt = clock.now(),
         )
     }
 

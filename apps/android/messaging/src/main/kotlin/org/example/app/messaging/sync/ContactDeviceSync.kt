@@ -123,16 +123,16 @@ class ContactDeviceSync(
         failure?.let { throw it }
     }
 
-    private fun deviceOf(identity: String) = identity.substringAfter('/')
+    private fun deviceOf(identity: String) = MlsIdentity.deviceOf(identity)
 
     private suspend fun add(conversation: ConversationRecord, group: GroupId, missing: Set<String>) {
-        fun todo(members: Set<String>) = missing - members.map(::deviceOf).toSet()
+        fun todo(members: Set<String>) = missing - members.mapNotNull(::deviceOf).toSet()
         val members = membersOf(group)
         if (todo(members).isEmpty()) return
         // Only member accounts are asked, and only for the devices the server named.
         val claimed = LinkedHashMap<String, ByteArray>()
         // The user's own devices are DeviceSync's (two lists ten minutes apart): never touched here.
-        for (account in members.map { it.substringBefore('/') }.distinct().filter { it != me.accountId }) {
+        for (account in members.mapNotNull(MlsIdentity::accountOf).distinct().filter { it != me.accountId }) {
             val want = todo(members).filter { it !in claimed }.sorted()
             if (want.isEmpty()) break
             claimed += server.claimKeyPackages(account, want).filterKeys { it in want }
@@ -177,15 +177,15 @@ class ContactDeviceSync(
 
     private suspend fun remove(conversation: ConversationRecord, group: GroupId, stale: Set<String>) {
         fun victims(members: Set<String>) =
-            members.filter { deviceOf(it) in stale && it.substringBefore('/') != me.accountId }.sorted()
+            members.filter { deviceOf(it) in stale && MlsIdentity.accountOf(it) != me.accountId }.sorted()
         val first = victims(membersOf(group))
         if (first.isEmpty()) return
-        var removed = first.map(::deviceOf)
+        var removed = first.mapNotNull(::deviceOf)
         try {
             conversations.postCommitWithRetry(conversation.serverId, group, emptyList(), removed, removedBy = { removed }) {
                 val now = victims(membersHoldingLock(group))
                 if (now.isEmpty()) throw AlreadyDone()
-                removed = now.map(::deviceOf)
+                removed = now.mapNotNull(::deviceOf)
                 mls.remove(now, group)
             }
         } catch (_: AlreadyDone) {

@@ -184,7 +184,9 @@ class IncomingHandler(
     fun unlistedGroupConversation(incoming: Incoming, repo: Repository): String? {
         if (incoming !is Incoming.Application) return null
         val conversation = repo.conversationByGroup(incoming.group.raw) ?: return null
-        return conversation.serverId.takeIf { unlisted(incoming.sender.substringBefore('/'), conversation, repo) }
+        // An invalid identity is dropped by applyApplication; it needs no list.
+        val account = MlsIdentity.accountOf(incoming.sender) ?: return null
+        return conversation.serverId.takeIf { unlisted(account, conversation, repo) }
     }
 
     /**
@@ -210,8 +212,14 @@ class IncomingHandler(
     private fun applyApplication(
         sender: String, plaintext: ByteArray, raw: RawInboxRecord, conversation: ConversationRecord, repo: Repository,
     ): AppliedResult {
-        val account = sender.substringBefore('/')
-        val device = sender.substringAfter('/', "").ifEmpty { null }
+        // The sender is the MLS identity, read strictly: anything but `<account>/<device>` is dropped with no effect.
+        val id = MlsIdentity.parse(sender)
+        if (id == null) {
+            log("item_dropped reason=bad_sender_identity conversation=${conversation.serverId} cursor=${raw.cursor}")
+            return AppliedResult.Ignored
+        }
+        val account = id.accountId
+        val device: String? = id.deviceId
         val chatId = conversation.chatId
         // The server's list is the authority for who is in a group: nothing from anyone else is shown, counted or applied.
         if (unlisted(account, conversation, repo)) {
