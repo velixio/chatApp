@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 
@@ -77,7 +78,7 @@ class SystemRinger(context: Context) : Ringer {
                     }
                 }
                 Alert.Vibrate -> {
-                    vibrator()?.vibrate(VibrationEffect.createWaveform(PATTERN, 0))
+                    vibrator()?.let { vibrateAsRingtone(it) }
                     vibrating = true
                 }
                 Alert.Silent -> Unit
@@ -108,6 +109,26 @@ class SystemRinger(context: Context) : Ringer {
         val callsFromAnyone = policy.priorityCategories and NotificationManager.Policy.PRIORITY_CATEGORY_CALLS != 0 &&
             policy.priorityCallSenders == NotificationManager.Policy.PRIORITY_SENDERS_ANY
         return alert(audio.ringerMode, notifications.currentInterruptionFilter, callsFromAnyone)
+    }
+
+    /**
+     * Android 12+ ignores a vibration from the background unless its usage is ringtone, alarm or communication
+     * request, so the usage is set: `VibrationAttributes` from 33, `AudioAttributes` before.
+     */
+    @Suppress("DEPRECATION")
+    private fun vibrateAsRingtone(vibrator: Vibrator) {
+        val effect = VibrationEffect.createWaveform(PATTERN, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            vibrator.vibrate(effect, VibrationAttributes.Builder().setUsage(VibrationAttributes.USAGE_RINGTONE).build())
+        } else {
+            vibrator.vibrate(
+                effect,
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+        }
     }
 
     @Suppress("DEPRECATION")
