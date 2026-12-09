@@ -25,11 +25,17 @@ public struct MediaStats: Sendable, Equatable {
     public var audioCodec: String?                 // log only
     public var bweCeiling: Double?                 // bps, the estimator ceiling the session set (the estimate cannot pass it)
     // Video send health for the quality adaptor. nil = not reported (the adaptor then treats the condition as not met).
-    public var videoLimitReason: String?           // outbound video `qualityLimitationReason`: none, bandwidth, cpu, other
     public var videoLossFraction: Double?          // 0…1, packets of the sent video the peer reports lost, last 10 s
     public var videoSending: Bool?                 // video bytes left since the last sample
     public var videoSentBps: Double?               // bps really sent over the last sample period
     public var videoTargetBps: Double?             // bps, the encoder's target (`targetBitrate`)
+    // For the call quality record only. Words from fixed sets or counts, never an address or a candidate string.
+    public var pathLocal: String?                  // selected pair, local candidate type: host, srflx, prflx, relay, or unknown
+    public var pathRemote: String?
+    public var relayProto: String?                 // udp, tcp, tls or unknown; only when the local candidate is a relay
+    public var videoFreezeCount: Int?              // incoming video freezes so far (cumulative on this connection)
+    public var videoFreezeSeconds: Double?         // their total time so far
+    public var sendLimit: String?                  // outgoing video quality limitation: none, bandwidth, cpu or other
 
     /// Bytes on the wire with 28 bytes of packet overhead each: the count "Data used" shows.
     public var wireBytesSent: Int64 { bytesSent + 28 * packetsSent }
@@ -40,14 +46,18 @@ public struct MediaStats: Sendable, Equatable {
                 bytesSent: Int64 = 0, bytesReceived: Int64 = 0,
                 packetsSent: Int64 = 0, packetsReceived: Int64 = 0,
                 usingRelay: Bool = false, audioCodec: String? = nil, bweCeiling: Double? = nil,
-                videoLimitReason: String? = nil, videoLossFraction: Double? = nil, videoSending: Bool? = nil,
-                videoSentBps: Double? = nil, videoTargetBps: Double? = nil) {
+                sendLimit: String? = nil, videoLossFraction: Double? = nil, videoSending: Bool? = nil,
+                videoSentBps: Double? = nil, videoTargetBps: Double? = nil,
+                pathLocal: String? = nil, pathRemote: String? = nil, relayProto: String? = nil,
+                videoFreezeCount: Int? = nil, videoFreezeSeconds: Double? = nil) {
         self.availableOutgoingBitrate = availableOutgoingBitrate; self.roundTripTime = roundTripTime
         self.inboundLossFraction = inboundLossFraction; self.jitter = jitter
         self.bytesSent = bytesSent; self.bytesReceived = bytesReceived
         self.packetsSent = packetsSent; self.packetsReceived = packetsReceived
         self.usingRelay = usingRelay; self.audioCodec = audioCodec; self.bweCeiling = bweCeiling
-        self.videoLimitReason = videoLimitReason; self.videoLossFraction = videoLossFraction
+        self.videoLossFraction = videoLossFraction
         self.videoSending = videoSending; self.videoSentBps = videoSentBps; self.videoTargetBps = videoTargetBps
+        self.pathLocal = pathLocal; self.pathRemote = pathRemote; self.relayProto = relayProto
+        self.videoFreezeCount = videoFreezeCount; self.videoFreezeSeconds = videoFreezeSeconds; self.sendLimit = sendLimit
     }
 }

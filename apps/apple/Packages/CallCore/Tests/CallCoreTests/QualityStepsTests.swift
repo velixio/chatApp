@@ -7,7 +7,7 @@ import AppCore
 private func stat(_ avail: Double?, sending: Bool? = true, limit: String? = "none", loss: Double? = 0,
                   rtt: Double? = 0.03, audioLoss: Double = 0, capAt: Double? = nil) -> MediaStats {
     MediaStats(availableOutgoingBitrate: avail, roundTripTime: rtt, inboundLossFraction: audioLoss, bweCeiling: capAt,
-               videoLimitReason: limit, videoLossFraction: loss, videoSending: sending)
+               sendLimit: limit, videoLossFraction: loss, videoSending: sending)
 }
 
 private let tenSeconds = SamplePeriod.samples(10), twentySeconds = SamplePeriod.samples(20)
@@ -54,10 +54,10 @@ private func settled() -> QualityAdaptor {
     // Rule 2
     @Test func cappedEstimateAloneIsNotRoom() {
         var a = settled()
-        for _ in 0..<(twentySeconds * 3) { _ = a.ingest(MediaStats(availableOutgoingBitrate: cap(a), bweCeiling: cap(a))) }
+        for _ in 0..<5 { _ = a.ingest(MediaStats(availableOutgoingBitrate: cap(a), bweCeiling: cap(a))) }
         #expect(a.currentTier == .p540)
         // Within 2% of the cap counts as capped too.
-        for _ in 0..<(twentySeconds * 3) { _ = a.ingest(MediaStats(availableOutgoingBitrate: cap(a) * 0.985, bweCeiling: cap(a))) }
+        for _ in 0..<5 { _ = a.ingest(MediaStats(availableOutgoingBitrate: cap(a) * 0.985, bweCeiling: cap(a))) }
         #expect(a.currentTier == .p540)
     }
 
@@ -80,7 +80,7 @@ private func settled() -> QualityAdaptor {
         ]
         for (name, s) in cases {
             var a = settled()
-            for _ in 0..<(tenSeconds * 3) { _ = a.ingest(s) }
+            for _ in 0..<(SamplePeriod.samples(QualityAdaptor.blindSeconds) - QualityAdaptor.startupGraceSamples - 2) { _ = a.ingest(s) }
             #expect(a.currentTier == .p540, Comment(rawValue: name))
         }
     }
@@ -89,6 +89,29 @@ private func settled() -> QualityAdaptor {
         var d = settled()
         for i in 0..<(tenSeconds * 3) { _ = d.ingest(stat(4_575_000, rtt: i % 2 == 0 ? 0.01 : 0.05, capAt: 4_575_000)) }
         #expect(d.currentTier == .p540)   // every other sample is far above 1.25 x the median: never 5 in a row
+    }
+
+    // Safety net: loss and rtt never reported
+    @Test func missingLossAndRttFallBackToTheEstimateAfterThirtySeconds() {
+        let blindSamples = SamplePeriod.samples(QualityAdaptor.blindSeconds)
+        func blindCapped(_ a: QualityAdaptor) -> MediaStats { stat(cap(a), limit: "none", loss: nil, rtt: nil, capAt: cap(a)) }
+        var a = settled()                                    // 5 samples without loss or rtt already
+        for _ in 0..<(blindSamples - QualityAdaptor.startupGraceSamples - 1) { _ = a.ingest(blindCapped(a)) }
+        #expect(a.currentTier == .p540)                      // under 30 s: still waiting for health
+        var n = 0
+        while a.currentTier == .p540, n < 40 { n += 1; _ = a.ingest(blindCapped(a)) }
+        #expect(a.currentTier == .p720 && n == QualityAdaptor.goodSamplesToStepUp)   // at 30 s the estimate rule starts: 5 good samples
+        // Rule 4 still holds afterwards: nothing in the next 10 s.
+        for _ in 0..<(tenSeconds - 1) { _ = a.ingest(blindCapped(a)) }
+        #expect(a.currentTier == .p720)
+        // Loss reported but rtt missing is blind too.
+        var c = settled()
+        for _ in 0..<(blindSamples + tenSeconds) { _ = c.ingest(stat(cap(c), limit: "none", loss: 0, rtt: nil, capAt: cap(c))) }
+        #expect(c.currentTier != .p540)
+        // Reported but bad: no fallback.
+        var d = settled()
+        for _ in 0..<(blindSamples * 3) { _ = d.ingest(stat(4_575_000, limit: "bandwidth", capAt: 4_575_000)) }
+        #expect(d.currentTier == .p540)
     }
 
     // Rule 3
@@ -157,7 +180,7 @@ private func settled() -> QualityAdaptor {
         // A good-looking estimate without the health conditions is not enough either.
         var b = settled()
         for _ in 0..<tenSeconds { _ = b.ingest(stat(2_000_000)) }
-        for _ in 0..<(twentySeconds * 3) { _ = b.ingest(MediaStats(availableOutgoingBitrate: 4_000_000)) }
+        for _ in 0..<(twentySeconds * 3) { _ = b.ingest(stat(4_000_000, limit: "bandwidth")) }
         #expect(b.currentTier == .p720)
     }
 

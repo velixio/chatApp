@@ -112,7 +112,7 @@ public enum CallDiagnostics {
         return "icePath local=\(p.local) remote=\(p.remote) proto=\(p.proto)\(p.relayProto.map { " relayProto=\($0)" } ?? "") rtt=\(p.rtt)"
     }
 
-    fileprivate static func icePath(_ stats: [RawStat]) -> (local: String, remote: String, proto: String, relayProto: String?, rtt: String)? {
+    static func icePath(_ stats: [RawStat]) -> (local: String, remote: String, proto: String, relayProto: String?, rtt: String)? {
         guard let tid = stats.first(where: { $0.type == "transport" })?.strings["selectedCandidatePairId"],
               let pair = stats.first(where: { $0.id == tid }),
               let lid = pair.strings["localCandidateId"], let rid = pair.strings["remoteCandidateId"],

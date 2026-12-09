@@ -21,6 +21,10 @@ import Testing
             ["app", "calls", "crypto", "db", "media", "push", "receive", "send", "signin", "socket", "sync"])
     }
 
+    @Test func callRecordFailureLine() {
+        #expect(AppEventFormat.line(.calls, "record", .fail, [.code(400)]) == "calls.record fail code=400")
+    }
+
     @Test func errorKeepsCaseNameNotPayload() {
         let s = AppEventFormat.line(.receive, "decrypt", .fail, [.err(Sample.bad("alice@example.com secret text"))])
         #expect(s == "receive.decrypt fail err=Sample.bad")

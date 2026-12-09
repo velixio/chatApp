@@ -148,6 +148,14 @@ public struct MediaStatsAggregator: Sendable {
             if let lid = p.strings["localCandidateId"], let l = byId[lid] { out.usingRelay = l.strings["candidateType"] == "relay" }
         }
 
+        // No pair round-trip time (some platforms): the peer's report of our video, else of our audio.
+        if out.roundTripTime == nil {
+            for k in ["video", "audio"] {
+                if let r = stats.first(where: { $0.type == "remote-inbound-rtp" && ($0.strings["kind"] ?? $0.strings["mediaType"]) == k }),
+                   let rtt = r.numbers["roundTripTime"] { out.roundTripTime = rtt; break }
+            }
+        }
+
         var received = 0.0, lost = 0.0
         for s in stats {
             switch (s.type, s.strings["kind"] ?? s.strings["mediaType"]) {
@@ -173,6 +181,19 @@ public struct MediaStatsAggregator: Sendable {
             if let v = t.numbers["packetsReceived"] { out.packetsReceived = Int64(v) }
         }
         aggregateVideoSend(stats, into: &out)
+        if let p = CallDiagnostics.icePath(stats) {
+            out.pathLocal = p.local; out.pathRemote = p.remote; out.relayProto = p.relayProto
+        }
+        for s in stats {
+            switch (s.type, s.strings["kind"] ?? s.strings["mediaType"]) {
+            case ("inbound-rtp", "video"):
+                if let c = s.numbers["freezeCount"] { out.videoFreezeCount = Int(c) }
+                if let d = s.numbers["totalFreezesDuration"] { out.videoFreezeSeconds = d }
+            case ("outbound-rtp", "video"):
+                if let r = s.strings["qualityLimitationReason"] { out.sendLimit = r }
+            default: break
+            }
+        }
         let dRecv = received - lastReceived, dLost = max(0, lost - lastLost)
         if dRecv >= 0, dRecv + dLost > 0 { out.inboundLossFraction = dLost / (dRecv + dLost) }
         lastReceived = received; lastLost = lost
@@ -184,8 +205,7 @@ public struct MediaStatsAggregator: Sendable {
     private mutating func aggregateVideoSend(_ stats: [RawStat], into out: inout MediaStats) {
         func kind(_ s: RawStat) -> String? { s.strings["kind"] ?? s.strings["mediaType"] }
         guard let o = stats.first(where: { $0.type == "outbound-rtp" && kind($0) == "video" }) else { return }
-        out.videoLimitReason = o.strings["qualityLimitationReason"]
-        out.videoTargetBps = o.numbers["targetBitrate"]
+                out.videoTargetBps = o.numbers["targetBitrate"]
         if let bytes = o.numbers["bytesSent"] {
             let delta = max(0, bytes - lastVideoBytes)
             lastVideoBytes = bytes

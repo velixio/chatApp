@@ -5,14 +5,14 @@ import AppCore
 
 private func sample(_ avail: Double?, loss: Double = 0, healthy: Bool = false) -> MediaStats {
     MediaStats(availableOutgoingBitrate: avail, roundTripTime: healthy ? 0.03 : nil, inboundLossFraction: loss,
-               videoLimitReason: healthy ? "none" : nil, videoLossFraction: healthy ? 0 : nil, videoSending: healthy ? true : nil)
+               sendLimit: healthy ? "none" : nil, videoLossFraction: healthy ? 0 : nil, videoSending: healthy ? true : nil)
 }
 
 /// The estimate WebRTC reports while the session caps it at `cap` (the current level's ceiling): it sits at the cap.
 /// A healthy link (no limit, no video loss, steady rtt) unless `healthy` is false: only a healthy link steps up from it.
 private func capped(_ cap: Int, loss: Double = 0, healthy: Bool = true) -> MediaStats {
     MediaStats(availableOutgoingBitrate: Double(cap), roundTripTime: healthy ? 0.03 : nil, inboundLossFraction: loss,
-               bweCeiling: Double(cap), videoLimitReason: healthy ? "none" : nil,
+               bweCeiling: Double(cap), sendLimit: healthy ? "none" : nil,
                videoLossFraction: healthy ? 0 : nil, videoSending: healthy ? true : nil)
 }
 

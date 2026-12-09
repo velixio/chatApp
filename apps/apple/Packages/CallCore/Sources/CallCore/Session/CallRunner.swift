@@ -18,6 +18,12 @@ public final class CallRunner {
     private let publish: @MainActor (CallState?) -> Void
     private let record: @MainActor (CallSummary, String, Bool, Date) -> Void
     private let onStats: @MainActor (MediaStats) -> Void
+    /// Called once when the call ends, with its quality record (a call that never connected has one too).
+    private let onQuality: @MainActor (CallQualityRecord) -> Void
+    private var quality: CallQualityRecorder?
+    private var tapDate: Date?
+    /// The device is on wired Ethernet at the start of the call (for the quality record only).
+    private let wired: Bool
     private let log: @Sendable (String) -> Void
     private let tickInterval: Duration
     private let statsEveryTicks: Int
@@ -65,13 +71,15 @@ public final class CallRunner {
                 publish: @escaping @MainActor (CallState?) -> Void,
                 record: @escaping @MainActor (CallSummary, String, Bool, Date) -> Void,
                 onStats: @escaping @MainActor (MediaStats) -> Void = { _ in },
+                onQuality: @escaping @MainActor (CallQualityRecord) -> Void = { _ in },
+                wired: Bool = false,
                 log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.machine = CallSessionMachine(context: context, clock: clock)
         self.phases = CallPhaseTimer(callID: callID, caller: true, clock: clock)
         self.callID = callID; self.contactID = contactID
         self.signaling = signaling; self.sealer = sealer; self.clock = clock
         self.makeMedia = makeMedia; self.publish = publish; self.record = record
-        self.onStats = onStats; self.log = log
+        self.onStats = onStats; self.onQuality = onQuality; self.wired = wired; self.log = log
         self.hangupRetry = hangupRetry; self.signalRetry = signalRetry; self.shutdownLimit = shutdownLimit
         self.tickInterval = tickInterval; self.statsEveryTicks = max(1, statsEveryTicks)
     }
@@ -85,6 +93,7 @@ public final class CallRunner {
     public func handle(_ input: CallInput) {
         lastInput = input
         notePhase(for: input)
+        noteQuality(for: input)
         process(machine.handle(input))
         firePendingRestart()
     }
@@ -99,6 +108,34 @@ public final class CallRunner {
         guard canRestart else { return }
         pendingRestart = false
         process(machine.handle(.pathChanged))
+    }
+
+    // MARK: - Call quality record
+
+    /// Feeds the call's quality recorder from what the call is told (never from payloads, only from their kind).
+    private func noteQuality(for input: CallInput) {
+        switch input {
+        case .start(_, let video, _): quality = CallQualityRecorder(role: .caller, startedAt: tapDate ?? clock.now, video: video)
+        case .incoming: quality = CallQualityRecorder(role: .callee, startedAt: clock.now, video: false)
+        case .answer: quality?.noteAnswered(at: clock.now)
+        case .hangup, .decline: quality?.noteLocalEnd()
+        case .localFailure: quality?.noteLocalFailure()
+        case .server(.ended(_, let reason)): quality?.noteRemoteEnd(reason: reason)
+        case .media(.iceState(let s)): quality?.noteIce(s)
+        case .previewMedia(let device, .iceState(let s)) where previewPromoted[device] != nil: quality?.noteIce(s)
+        case .stats(let s): quality?.noteStats(s, at: clock.now)
+        default: break
+        }
+    }
+
+    /// After each state change: the start context, the phase, and the record when the call has ended.
+    private func noteQualityState() {
+        guard let s = machine.state, quality != nil else { return }
+        quality?.noteContext(network: s.network, mode: s.effectiveMode, wired: wired)
+        quality?.noteState(phase: s.phase, video: s.isVideoCall || s.isVideoOn, at: clock.now)
+        if case .ended(let reason) = s.phase, let record = quality?.finish(reason: reason, at: clock.now) {
+            onQuality(record)
+        }
     }
 
     private func phase(_ name: String) {
@@ -123,6 +160,7 @@ public final class CallRunner {
     /// The call's moment of origin is the button press, which came before the runner did: `call.tap` is logged at t=0 for
     /// that moment and every later phase is measured from it.
     public func noteTap(at date: Date) {
+        tapDate = date
         if let line = phases.mark("call.tap", at: date) { log(line) }
     }
 
@@ -189,7 +227,7 @@ public final class CallRunner {
             default: queued.append(effect)
             }
         }
-        if publishState { publish(machine.state) }
+        if publishState { publish(machine.state); noteQualityState() }
         logEndOnce()
         if !queued.isEmpty { enqueue(queued) }
         if machine.state != nil, !isFinished { startTicker() }
@@ -529,6 +567,7 @@ public final class CallRunner {
         case .addCandidate(let c): try await media?.add(c)
         case .setAudioMaxBitrate(let bps): await media?.setAudioMaxBitrate(bps)
         case .setVideo(let tier, let ceiling):
+            quality?.noteVideo(tier: tier, ceiling: ceiling)
             await media?.setVideo(tier, ceiling: ceiling)
         case .setMuted(let on): await media?.setMuted(on)
         case .setNoiseSuppression(let mode): await media?.setNoiseSuppression(mode)

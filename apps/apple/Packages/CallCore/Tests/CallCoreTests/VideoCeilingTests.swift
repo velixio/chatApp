@@ -16,7 +16,7 @@ private func videoEffects(_ fx: [CallEffect]) -> [(VideoTier?, DataMode)] {
 }
 private func good() -> MediaStats {
     MediaStats(availableOutgoingBitrate: 4_000_000, roundTripTime: 0.05,
-               videoLimitReason: "none", videoLossFraction: 0, videoSending: true)
+               sendLimit: "none", videoLossFraction: 0, videoSending: true)
 }
 
 @Suite struct VideoCeilingTests {

@@ -702,6 +702,9 @@ final class AppModel {
     /// keeps its data when it records its device; the next sign-in, always a new device, wipes it before opening it
     /// (`LocalAccountData`). Steps and their order: `SignOutPlan`.
     private func resetToWelcome(revoked: Bool = true) {
+        // First, before the slower wipe steps: unsent call quality records belong to the account that is leaving.
+        callQualityUploader?.clear()
+        CallQualityUploader.deleteFile()
         isSuspended = false
         sessionGeneration += 1
         AppLinks.coordinator.clear()
@@ -859,8 +862,21 @@ final class AppModel {
     @ObservationIgnored private var appLogRecorder: AppLogRecorder?
     private func appLogs() -> AppLogRecorder? {
         guard !isSampleData else { return nil }
-        if appLogRecorder == nil { appLogRecorder = AppLogRecorder(client: { [weak self] in self?.live?.client }) }
+        if appLogRecorder == nil {
+            let recorder = AppLogRecorder(client: { [weak self] in self?.live?.client })
+            // Call quality records that could not be sent go out with the next log upload.
+            recorder.beforeUpload = { [weak self] in await self?.callQuality()?.flush() }
+            appLogRecorder = recorder
+        }
         return appLogRecorder
+    }
+
+    /// Call quality records: one per call, sent when it ends. Off with sample data.
+    @ObservationIgnored private var callQualityUploader: CallQualityUploader?
+    private func callQuality() -> CallQualityUploader? {
+        guard !isSampleData else { return nil }
+        if callQualityUploader == nil { callQualityUploader = CallQualityUploader(client: { [weak self] in self?.live?.client }) }
+        return callQualityUploader
     }
 
     /// The incoming call screen or banner appeared or went away.
@@ -1012,6 +1028,7 @@ final class AppModel {
             case .video: self?.metrics()?.callVideoChanged(video)
             }
         }
+        engine.onQuality = { [weak self] record in self?.callQuality()?.submit(record) }
         engine.onHistory = { [weak self] in self?.revision += 1 }
         #if os(iOS)
         engine.callKit = callKit
@@ -1021,6 +1038,7 @@ final class AppModel {
         #else
         engine.ringer = macRinger
         #endif
+        engine.isWired = pathMonitor?.isWired ?? false
         liveCalls = engine
         // Pushes that woke the app before this point can now be opened and handed to the engine.
         Task { await callReady.open() }
@@ -1059,8 +1077,9 @@ final class AppModel {
         reachability.start()
         self.reachability = reachability
         let monitor = PathMonitor()
-        monitor.onChange = { [weak self] network, meaningful in
+        monitor.onChange = { [weak self, weak monitor] network, meaningful in
             guard let self else { return }
+            self.liveCalls?.isWired = monitor?.isWired ?? false
             let old = self.network
             if old != network { self.network = network }
             if old != network, network != .offline, meaningful || old == .offline { self.reconnectLive() }
