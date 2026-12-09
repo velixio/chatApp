@@ -22,6 +22,8 @@ final class AppLogRecorder {
     private var running = false
     private var pending: AppLogTrigger?
     private let crashReceiver = CrashDiagnosticReceiver()
+    /// Runs just before a log upload starts (the app sends waiting call quality records here).
+    var beforeUpload: (@MainActor () async -> Void)?
 
     init(client: @escaping @MainActor () -> ServerClient?) {
         self.client = client
@@ -117,6 +119,7 @@ final class AppLogRecorder {
 
     private func upload(_ trigger: AppLogTrigger) async {
         guard let client = client(), queue.uploadDue(now: Date(), trigger: trigger) else { return }
+        await beforeUpload?()
         let info = Self.info()
         // Batches of 2,000 until the queue is empty or one fails.
         while let batch = queue.nextBatch() {

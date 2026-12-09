@@ -859,8 +859,21 @@ final class AppModel {
     @ObservationIgnored private var appLogRecorder: AppLogRecorder?
     private func appLogs() -> AppLogRecorder? {
         guard !isSampleData else { return nil }
-        if appLogRecorder == nil { appLogRecorder = AppLogRecorder(client: { [weak self] in self?.live?.client }) }
+        if appLogRecorder == nil {
+            let recorder = AppLogRecorder(client: { [weak self] in self?.live?.client })
+            // Call quality records that could not be sent go out with the next log upload.
+            recorder.beforeUpload = { [weak self] in await self?.callQuality()?.flush() }
+            appLogRecorder = recorder
+        }
         return appLogRecorder
+    }
+
+    /// Call quality records: one per call, sent when it ends. Off with sample data.
+    @ObservationIgnored private var callQualityUploader: CallQualityUploader?
+    private func callQuality() -> CallQualityUploader? {
+        guard !isSampleData else { return nil }
+        if callQualityUploader == nil { callQualityUploader = CallQualityUploader(client: { [weak self] in self?.live?.client }) }
+        return callQualityUploader
     }
 
     /// The incoming call screen or banner appeared or went away.
@@ -1012,6 +1025,7 @@ final class AppModel {
             case .video: self?.metrics()?.callVideoChanged(video)
             }
         }
+        engine.onQuality = { [weak self] record in self?.callQuality()?.submit(record) }
         engine.onHistory = { [weak self] in self?.revision += 1 }
         #if os(iOS)
         engine.callKit = callKit

@@ -58,6 +58,9 @@ final class LiveCallEngine {
     /// Device health metrics: the call became active (`start`), its camera changed (`video`) or it ended (`end`).
     /// The third value is the call's totals so far, given with `end` (the last stats the call had).
     var onMetrics: ((CallMetricsEvent, Bool, MetricCallTotals?) -> Void)?
+    /// A call ended: its quality record (no one is named in it). See `CallQualityUploader`.
+    var onQuality: ((CallQualityRecord) -> Void)?
+    private var lastBusyCallID: String?
     private var metricsVideo = false
     private var lastStats: MediaStats?
 
@@ -155,6 +158,7 @@ final class LiveCallEngine {
                 self?.onHistory?()
             },
             onStats: { [weak self] in self?.lastStats = $0; self?.onStats?($0) },
+            onQuality: { [weak self] in self?.onQuality?($0) },
             log: { log.debug("\($0, privacy: .public)") })
         runner = r
         shownToUI = false
@@ -236,7 +240,16 @@ final class LiveCallEngine {
 
     private func handleRing(callID: String, from account: String, device: String, video: Bool, payload: Data) async {
         if let runner, runner.callID == callID { return }   // the push path already has it
-        guard !hasLiveCall else { log.debug("ring ignored: already in a call"); return }
+        guard !hasLiveCall else {
+            log.debug("ring ignored: already in a call")
+            // Busy: this device was rung while in another call. One quality record per ringing call.
+            if lastBusyCallID != callID {
+                lastBusyCallID = callID
+                let mode = DataModePolicy.ceiling(server: server, settings: settings.call, network: network, inCall: nil)
+                onQuality?(CallQualityRecorder.busy(startedAt: clock.now, video: video, network: network, mode: mode))
+            }
+            return
+        }
         // The ring must come from the device the server names: the MLS credential's device binds the call to it.
         guard let opened = try? await sealer.open(payload, from: account), opened.senderDeviceID == device,
               opened.payload.kind == .ring, opened.payload.callID == callID else { return }
