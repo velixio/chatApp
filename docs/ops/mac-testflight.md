@@ -50,9 +50,9 @@ Off by default. For every release tag to reach TestFlight on its own you need:
 4. The export compliance decision (below).
 5. After the first green manual run: `gh variable set MAC_TESTFLIGHT --body 1`. Set it to anything else, or delete it, to turn the automatic path off. Manual runs always work.
 
-## Export compliance (your decision)
+## Export compliance
 
-The Mac app and its notification extension declare `ITSAppUsesNonExemptEncryption = YES`; the iPhone app says false. With YES, every Mac build waits on "Missing Compliance" in App Store Connect until compliance documents are uploaded there and we add the `ITSEncryptionExportComplianceCode` key. Decide whether Mac should match the iPhone answer. Nothing was changed.
+Initial Mac distribution excludes France. For Yapp’s use of standard encryption libraries beyond macOS, Apple’s questionnaire indicated that no documents were required with this distribution choice. The store app and its notification extension set `ITSAppUsesNonExemptEncryption` to false. Revisit the declaration before adding France or changing the encryption implementation.
 
 ## Unsigned build verification
 
@@ -63,4 +63,3 @@ Both the store and default AppMac Release builds passed for `v0.4.18` with Xcode
 - Whether the shared keychain group and app group IDs in the Mac App Store profiles match the app's (`<TeamID>.<APP_ID>.shared`, `group.<APP_ID>`).
 - Whether WebRTC.framework signs and passes validation inside the sandboxed store build.
 - The export step uploads directly (`destination: upload`, as on iPhone).
-- The export compliance answer above.

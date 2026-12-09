@@ -7,10 +7,14 @@
 include: [project.yml]
 targets:
   AppMac:
+    info:
+      properties:
+        ITSAppUsesNonExemptEncryption: false
     settings:
       base:
         CODE_SIGN_ENTITLEMENTS: App/AppMacStore.entitlements
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: '$(inherited) MAC_APP_STORE'
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: 'NO'
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: Apple Distribution
     dependencies:REPLACE:
@@ -32,7 +36,9 @@ targets:
     info:
       properties:
         CFBundleDisplayName: Notification Service
+        ITSAppUsesNonExemptEncryption: false
     settings:
       base:
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: 'NO'
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: Apple Distribution
