@@ -534,6 +534,7 @@ public final class CallRunner {
             guard let m = media else { throw RunnerError.noMedia }
             try await m.configure(iceServers: servers, policy: policy, video: video, caller: machine.isOutgoing)
             phase("pc.configured")
+            handle(.relayAvailable(policy == .all && MediaLogic.hasTurn(servers)))
         case .sendInvite(let p):
             await beforeInvite?()
             guard !isFinished else { return }   // hung up while the device reconcile ran: the callee is not rung
@@ -570,6 +571,9 @@ public final class CallRunner {
         case .setVideo(let tier, let ceiling):
             quality?.noteVideo(tier: tier, ceiling: ceiling)
             await media?.setVideo(tier, ceiling: ceiling)
+        case .setRelayOnly(let attempt):
+            await media?.setRelayOnly()
+            AppEvent.log(.calls, "reconnect", .ok, .kind("relayOnly"), .attempt(attempt))
         case .setMuted(let on): await media?.setMuted(on)
         case .setNoiseSuppression(let mode): await media?.setNoiseSuppression(mode)
         case .closeMedia:

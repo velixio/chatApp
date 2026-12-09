@@ -33,6 +33,7 @@ public final class FakeMediaSession: MediaSession, @unchecked Sendable {
         rec("configure")
         if let configureError { throw configureError }
     }
+    public func setRelayOnly() async { rec("setRelayOnly") }
     public func makeOffer(receive: AudioProfile, iceRestart: Bool) async throws -> String { rec("makeOffer"); recOffer(receive, iceRestart); return offerSDP }
     public func acceptOffer(_ sdp: String, send: AudioProfile, receive: AudioProfile) async throws -> String { rec("acceptOffer"); return answerSDP }
     public func acceptAnswer(_ sdp: String, send: AudioProfile) async throws { rec("acceptAnswer") }

@@ -33,6 +33,9 @@ public protocol MediaSession: AnyObject, Sendable {
     func rollback() async throws
     func add(_ candidate: IceCandidate) async throws
     func setAudioMaxBitrate(_ bps: Int) async
+    /// Reconnect: from now on this connection uses relay candidates only (ICE transport policy `relay`); it takes
+    /// effect with the next ICE restart and lasts until the call ends. Never goes back.
+    func setRelayOnly() async
     /// `ceiling` is the call's data-mode ceiling (own setting and peer's, whichever is lower); the tier must be clamped to it.
     func setVideo(_ tier: VideoTier?, ceiling: DataMode) async
     func setMuted(_ on: Bool) async
@@ -56,6 +59,7 @@ public extension MediaSession {
     func configure(iceServers: [IceServer], policy: IceTransportPolicy, video: Bool, caller: Bool) async throws {
         try await configure(iceServers: iceServers, policy: policy, video: video)
     }
+    func setRelayOnly() async {}
     /// A session that cannot share its camera makes no preview connections.
     func makePreviewSession() async -> MediaSession? { nil }
     func adoptCamera(from other: MediaSession) async {}

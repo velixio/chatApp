@@ -11,6 +11,8 @@ public enum CallEffect: Sendable, Equatable {
     case rollback, addCandidate(IceCandidate)
     case setAudioMaxBitrate(Int), setVideo(VideoTier?, ceiling: DataMode), setMuted(Bool), setNoiseSuppression(NoiseSuppression)
     case closeMedia
+    /// Reconnect: from now on this call gathers and uses relay candidates only (`MediaSession.setRelayOnly`), before the restart.
+    case setRelayOnly(attempt: Int)
     /// Opens the microphone and remote audio (`MediaSession.setAudioOpen(true)`). Never before `call.answered` (caller)
     /// or Accept (callee).
     case openAudio
