@@ -226,6 +226,16 @@ func (m *Module) postCommit(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	var newEpoch int64
+	// A commit that then fails costs nothing against the account's limit.
+	if err := takeTokens(w, m.commitAcctLimit, p.AccountID, 1); err != nil {
+		return err
+	}
+	acctCharged := true
+	defer func() {
+		if acctCharged {
+			m.commitAcctLimit.Refund(p.AccountID, 1)
+		}
+	}()
 	// Fan-out budget taken by a commit that then fails is given back.
 	charged := 0
 	defer func() {
@@ -421,7 +431,7 @@ func (m *Module) postCommit(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	charged = 0 // kept: the commit was stored
+	charged, acctCharged = 0, false // kept: the commit was stored
 	httpx.JSON(w, http.StatusOK, struct {
 		Epoch int64 `json:"epoch"`
 	}{newEpoch})

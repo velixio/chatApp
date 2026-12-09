@@ -13,6 +13,19 @@ import (
 	"github.com/drag0n-flyer/myApp/server/internal/realtime"
 )
 
+// Commit limits. The apps cannot yet recover from a refused (429) commit: they
+// keep the pending commit and block later adds and removes in that chat. So
+// these are set far above any real burst (a new device makes one add commit per
+// chat, with retries) and are a flood guard only.
+const (
+	commitsPerMinute = 600  // per device
+	commitsPerHour   = 3000 // per account
+)
+
+// roleChangesPerHour limits role changes per account; each one writes a
+// members row to every device in the group.
+const roleChangesPerHour = 60
+
 // Module is the delivery module.
 type Module struct {
 	d                core.Deps
@@ -20,8 +33,10 @@ type Module struct {
 	msgLimit         *ratelimit.Limiter // messages: 600/minute per device
 	groupCreateLimit *ratelimit.Limiter // group creates: 20/hour per account
 	groupAddLimit    *ratelimit.Limiter // accounts named in add-accounts: 200/hour per account
-	commitLimit      *ratelimit.Limiter // commits: 60/minute per device
-	fanoutBudget     *ratelimit.Limiter // stored inbox KiB: fanoutBudgetKiB/hour per account
+	commitLimit      *ratelimit.Limiter // commits: commitsPerMinute per device
+	commitAcctLimit  *ratelimit.Limiter // commits: commitsPerHour per account
+	roleLimit        *ratelimit.Limiter // role changes: roleChangesPerHour per account
+	fanoutBudget     *ratelimit.Limiter // stored KiB: fanoutBudgetKiB, refilling over an hour, per account
 
 	frames   realtime.FrameRouter // set by HandleFrames (ephemeral.go)
 	ephLimit *ratelimit.Limiter   // conv.ephemeral: 30/minute per device and conversation
@@ -36,7 +51,9 @@ func New(d core.Deps) *Module {
 		msgLimit:         ratelimit.New(600, time.Minute, d.Now),
 		groupCreateLimit: ratelimit.New(20, time.Hour, d.Now),
 		groupAddLimit:    ratelimit.New(200, time.Hour, d.Now),
-		commitLimit:      ratelimit.New(60, time.Minute, d.Now),
+		commitLimit:      ratelimit.New(commitsPerMinute, time.Minute, d.Now),
+		commitAcctLimit:  ratelimit.New(commitsPerHour, time.Hour, d.Now),
+		roleLimit:        ratelimit.New(roleChangesPerHour, time.Hour, d.Now),
 		fanoutBudget:     ratelimit.New(fanoutBudgetKiB, time.Hour, d.Now),
 	}
 }

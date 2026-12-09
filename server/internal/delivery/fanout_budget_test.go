@@ -62,7 +62,7 @@ func TestFanoutBudgetCoversCommits(t *testing.T) {
 func TestCommitRateLimit(t *testing.T) {
 	w := newWorld(t)
 	id := w.newConvo(t)
-	for i := 1; i <= 60; i++ {
+	for i := 1; i <= 600; i++ {
 		// A stale epoch is refused with 409 but still counts.
 		if r := w.commit(t, w.ana1, id, 99, nil, nil, false); r.Status == 429 {
 			t.Fatalf("commit %d limited: %s", i, r)
@@ -70,7 +70,7 @@ func TestCommitRateLimit(t *testing.T) {
 	}
 	r := w.commit(t, w.ana1, id, 99, nil, nil, false)
 	if r.Status != 429 || r.Header.Get("Retry-After") == "" {
-		t.Fatalf("61st: %s", r)
+		t.Fatalf("601st: %s", r)
 	}
 	// Another device has its own bucket.
 	if r := w.commit(t, w.bob1, id, 99, nil, nil, false); r.Status == 429 {

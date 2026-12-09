@@ -182,7 +182,14 @@ func (m *Module) postMessage(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 
-		if err := m.chargeFanout(w, p.AccountID, &charged, int64(len(ciphertext))*int64(len(to))); err != nil {
+		// One copy per recipient device, one for the escrow copy when it is
+		// stored, and at least one: the client_messages row is written anyway.
+		copies := int64(len(to))
+		if escrow != nil {
+			copies++
+		}
+		copies = max(copies, 1)
+		if err := m.chargeFanout(w, p.AccountID, &charged, int64(len(ciphertext))*copies); err != nil {
 			return err
 		}
 		s := seq

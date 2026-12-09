@@ -57,11 +57,13 @@ type pendingRow struct {
 
 type pendingKey struct{}
 
-// fanoutBudgetKiB is how much inbox data one account may cause to be stored
-// per rolling hour: 1 GiB, counted in KiB. Each message or commit costs its
-// payload size times the number of recipient devices it is written for. This
-// is a flood guard against one account filling the disk, not a product limit:
-// a 4 KiB message to 200 devices costs 800 KiB, so normal use stays far below.
+// fanoutBudgetKiB is the fan-out budget of one account, in KiB: 1 GiB. It is a
+// token bucket: the whole amount can be spent at once and it refills
+// continuously over an hour, so up to about 2 GiB can be stored in the first
+// hour. Each message or commit costs its payload size times the number of
+// copies stored (recipient devices, plus one escrow copy). This is a flood
+// guard against one account filling the disk, not a product limit: a 4 KiB
+// message to 200 devices costs 800 KiB, so normal use stays far below.
 const fanoutBudgetKiB = 1 << 20
 
 // chargeFanout charges payload bytes times devices to the account's fan-out
@@ -72,9 +74,6 @@ func (m *Module) chargeFanout(w http.ResponseWriter, account string, charged *in
 	kib := int((cost + 1023) / 1024)
 	if kib <= 0 {
 		return nil
-	}
-	if kib > fanoutBudgetKiB {
-		kib = fanoutBudgetKiB + 1 // can never fit; AllowN refuses
 	}
 	if err := takeTokens(w, m.fanoutBudget, account, kib); err != nil {
 		return err

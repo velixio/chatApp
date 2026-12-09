@@ -475,6 +475,13 @@ func (m *Module) setRole(w http.ResponseWriter, r *http.Request) error {
 		return httpx.Err("not_found", "no such conversation")
 	}
 	var out versionResponse
+	// Taken once the caller is known to be the owner; given back if the change fails.
+	roleCharged := false
+	defer func() {
+		if roleCharged {
+			m.roleLimit.Refund(p.AccountID, 1)
+		}
+	}()
 	err := m.inTx(r.Context(), func(ctx context.Context, tx pgx.Tx) error {
 		g, err := lockGroup(ctx, tx, id, p.AccountID)
 		if err != nil {
@@ -504,6 +511,10 @@ func (m *Module) setRole(w http.ResponseWriter, r *http.Request) error {
 		if targetRole == in.Role {
 			return nil
 		}
+		if err := takeTokens(w, m.roleLimit, p.AccountID, 1); err != nil {
+			return err
+		}
+		roleCharged = true
 		if in.Role == "owner" {
 			// Demote first: at most one owner exists at any instant.
 			if _, err := tx.Exec(ctx, `update conversation_accounts set role = 'admin' where conversation_id = $1 and account_id = $2`, id, p.AccountID); err != nil {
@@ -523,6 +534,7 @@ func (m *Module) setRole(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	roleCharged = false // kept: the change was made
 	httpx.JSON(w, http.StatusOK, out)
 	return nil
 }
