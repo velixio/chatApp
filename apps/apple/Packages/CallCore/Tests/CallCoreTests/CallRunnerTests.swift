@@ -585,3 +585,64 @@ private final class FlakyIceSignaling: CallSignaling, @unchecked Sendable {
         r.signaling.socketDead = false
     }
 }
+
+@MainActor @Suite struct CallRunnerRelayReconnectTests {
+    /// An active outgoing call, then the connection drops.
+    private func disconnected(_ r: Rig, servers: [IceServer]) async {
+        r.signaling.ice = servers
+        r.runner.handle(.start(contact: bob, video: false, callID: "c1"))
+        await r.runner.settled()
+        let offer = CallSignalPayload(kind: .offer, callID: "c1", sdp: sdp(calleeFP), dtlsFingerprint: calleeFP, ceiling: .high)
+        await r.runner.ingest(.answered(callID: "c1", deviceID: "d1", payload: r.sealed(offer)))
+        await r.runner.settled()
+        r.media.emit(.iceState(.connected))
+        try? await Task.sleep(for: .milliseconds(50))
+        r.media.emit(.iceState(.disconnected))
+        try? await Task.sleep(for: .milliseconds(30))
+    }
+
+    private func restartOffers(_ r: Rig) -> Int { r.media.offers.filter(\.iceRestart).count }
+
+    private func waitForRestarts(_ r: Rig, _ n: Int) async {
+        for _ in 0..<200 where restartOffers(r) < n { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    @Test func relayOnlyIsSetBeforeTheThirdRestartOffer() async {
+        let r = Rig()
+        await disconnected(r, servers: [IceServer(urls: ["stun:h"]), IceServer(urls: ["turn:h"], username: "u", credential: "c")])
+        for _ in 0..<3 {
+            r.clock.advance(5)
+            await waitForRestarts(r, restartOffers(r) + 1)
+        }
+        let calls = r.media.calls
+        #expect(calls.filter { $0 == "setRelayOnly" }.count == 1)
+        let relay = calls.firstIndex(of: "setRelayOnly")!
+        let offers = calls.indices.filter { calls[$0] == "makeOffer" }.suffix(3)
+        #expect(offers.count == 3)
+        #expect(relay > offers[offers.startIndex + 1])
+        #expect(relay < offers[offers.startIndex + 2])
+    }
+
+    @Test func aFailedSwitchDoesNotStopTheRestart() async {
+        let r = Rig()
+        r.media.relayOnlyResult = false
+        await disconnected(r, servers: [IceServer(urls: ["turn:h"], username: "u", credential: "c")])
+        for _ in 0..<3 {
+            r.clock.advance(5)
+            await waitForRestarts(r, restartOffers(r) + 1)
+        }
+        #expect(r.media.calls.contains("setRelayOnly"))
+        #expect(restartOffers(r) >= 3)
+    }
+
+    @Test func noRelayServerNeverSwitches() async {
+        let r = Rig()
+        await disconnected(r, servers: [IceServer(urls: ["stun:h"])])
+        for _ in 0..<4 {
+            r.clock.advance(5)
+            await waitForRestarts(r, restartOffers(r) + 1)
+        }
+        #expect(restartOffers(r) >= 3)
+        #expect(!r.media.calls.contains("setRelayOnly"))
+    }
+}

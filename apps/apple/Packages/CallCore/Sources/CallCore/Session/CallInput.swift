@@ -50,4 +50,6 @@ public enum CallInput: Sendable {
     case localFailure
     case tick
     case contextChanged(CallContext)
+    /// The engine reports whether the server gave a relay for this call (and the call is not already relay-only).
+    case relayAvailable(Bool)
 }

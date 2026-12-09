@@ -32,6 +32,7 @@ public struct CallSessionMachine: Sendable {
     public var isOutgoing: Bool { outgoing }
     private var adaptor = QualityAdaptor(ceiling: .ultraLow, videoWanted: false)
     private var reconnect = ReconnectPolicy(isCaller: true)
+    private var escalation = RelayEscalation()
     private var peerCeiling: DataMode?
 
     private var answeringDevice: String?
@@ -121,6 +122,7 @@ public struct CallSessionMachine: Sendable {
         case .pathChanged: return reconnectActions(reconnect.pathChanged(at: clock.now))
         case .tick: return tick()
         case .contextChanged(let c): return contextChanged(c)
+        case .relayAvailable(let on): escalation.setRelayAvailable(on); return []
         }
     }
 
@@ -180,6 +182,7 @@ public struct CallSessionMachine: Sendable {
         activeSince = nil; ringingSince = nil; setupSince = nil
         everActive = false; lastSentMode = nil; lastSentTier = nil; lastSentCeiling = nil
         reconnect = ReconnectPolicy(isCaller: isOutgoing)
+        escalation = RelayEscalation()
         previews = [:]; promotedDevice = nil; ringOfferedPreview = false
         ringHadPreview = false; previewSent = false; previewStopped = false; previewIceUp = false
     }
@@ -499,6 +502,12 @@ public struct CallSessionMachine: Sendable {
         }
     }
 
+    /// A restart during a reconnect counts as an attempt; a path change while connected does not.
+    private mutating func relayOnlyBeforeRestart() -> [CallEffect] {
+        guard state?.phase == .reconnecting, let n = escalation.restartStarted() else { return [] }
+        return [.setRelayOnly(attempt: n)]
+    }
+
     private mutating func reconnectActions(_ actions: [ReconnectAction]) -> [CallEffect] {
         guard isLive else { return [] }
         var fx: [CallEffect] = []
@@ -514,11 +523,14 @@ public struct CallSessionMachine: Sendable {
                 if renegotiateOutstanding, let since = outstandingSince, now.timeIntervalSince(since) < Self.restartWindow { break }
                 renegotiateOutstanding = true
                 outstandingSince = now
+                fx += relayOnlyBeforeRestart()
                 fx.append(.makeOffer(receive: .for(ownCeiling), iceRestart: true))
             case .requestRestart:
                 if let since = pendingRenegotiateSince, clock.now.timeIntervalSince(since) < Self.staleAnswerAfter { break }
+                fx += relayOnlyBeforeRestart()
                 fx.append(.sendSignal(CallSignalPayload(kind: .renegotiate, callID: callID)))   // callee asks; no SDP
             case .recovered:
+                escalation.recovered()
                 markActive()
                 update { $0.phase = .active; $0.banner = nil }
                 fx.append(.publish(state))
