@@ -61,6 +61,8 @@ final class LiveCallEngine {
     /// A call ended: its quality record (no one is named in it). See `CallQualityUploader`.
     var onQuality: ((CallQualityRecord) -> Void)?
     private var lastBusyCallID: String?
+    /// The device is on wired Ethernet (Mac); only the call quality record tells it apart from Wi-Fi.
+    var isWired = false
     private var metricsVideo = false
     private var lastStats: MediaStats?
 
@@ -159,6 +161,7 @@ final class LiveCallEngine {
             },
             onStats: { [weak self] in self?.lastStats = $0; self?.onStats?($0) },
             onQuality: { [weak self] in self?.onQuality?($0) },
+            wired: isWired,
             log: { log.debug("\($0, privacy: .public)") })
         runner = r
         shownToUI = false
@@ -240,19 +243,20 @@ final class LiveCallEngine {
 
     private func handleRing(callID: String, from account: String, device: String, video: Bool, payload: Data) async {
         if let runner, runner.callID == callID { return }   // the push path already has it
-        guard !hasLiveCall else {
-            log.debug("ring ignored: already in a call")
-            // Busy: this device was rung while in another call. One quality record per ringing call.
-            if lastBusyCallID != callID {
-                lastBusyCallID = callID
-                let mode = DataModePolicy.ceiling(server: server, settings: settings.call, network: network, inCall: nil)
-                onQuality?(CallQualityRecorder.busy(startedAt: clock.now, video: video, network: network, mode: mode))
-            }
-            return
-        }
         // The ring must come from the device the server names: the MLS credential's device binds the call to it.
         guard let opened = try? await sealer.open(payload, from: account), opened.senderDeviceID == device,
               opened.payload.kind == .ring, opened.payload.callID == callID else { return }
+        guard !hasLiveCall else {
+            log.debug("ring ignored: already in a call")
+            // Busy: this device was rung while in another call, by a ring that passed the checks above. One quality
+            // record per ringing call.
+            if lastBusyCallID != callID {
+                lastBusyCallID = callID
+                let mode = DataModePolicy.ceiling(server: server, settings: settings.call, network: network, inCall: nil)
+                onQuality?(CallQualityRecorder.busy(startedAt: clock.now, video: video, network: network, mode: mode, wired: isWired))
+            }
+            return
+        }
         let ring = opened.payload
         let contact = chat.contact(id: account)
             ?? Contact(id: account, displayName: String(localized: "Unknown"), username: "")

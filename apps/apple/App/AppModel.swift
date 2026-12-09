@@ -709,6 +709,9 @@ final class AppModel {
         ChatScreenState.shared.reset()
         // App lock goes back to off with its default delay; a prompt still open changes nothing.
         lock.reset()
+        // Unsent call quality records belong to the account that is leaving.
+        callQualityUploader?.clear()
+        CallQualityUploader.deleteFile()
         settings.appLock = false
         settings.lockAfterSeconds = AppLockPolicy.defaultSeconds
         // Decoded pictures and plaintext copies made for previews and sends belong to it too.
@@ -1035,6 +1038,7 @@ final class AppModel {
         #else
         engine.ringer = macRinger
         #endif
+        engine.isWired = pathMonitor?.isWired ?? false
         liveCalls = engine
         // Pushes that woke the app before this point can now be opened and handed to the engine.
         Task { await callReady.open() }
@@ -1073,8 +1077,9 @@ final class AppModel {
         reachability.start()
         self.reachability = reachability
         let monitor = PathMonitor()
-        monitor.onChange = { [weak self] network, meaningful in
+        monitor.onChange = { [weak self, weak monitor] network, meaningful in
             guard let self else { return }
+            self.liveCalls?.isWired = monitor?.isWired ?? false
             if self.network != network { self.network = network }
             self.liveCalls?.networkChanged(network, meaningful: meaningful)
         }

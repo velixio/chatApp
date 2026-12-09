@@ -15,9 +15,24 @@ final class CallQualityUploader {
 
     init(client: @escaping @MainActor () -> ServerClient?) {
         self.client = client
-        let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        fileURL = base?.appendingPathComponent("call-records.json")
+        fileURL = Self.fileURL
         queue = fileURL.flatMap { try? Data(contentsOf: $0) }.flatMap(CallQualityQueue.decode) ?? CallQualityQueue()
+    }
+
+    private nonisolated static var fileURL: URL? {
+        let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        return base?.appendingPathComponent("call-records.json")
+    }
+
+    /// Sign-out or wipe: forget every waiting record, so one account's records never go out under the next session.
+    func clear() {
+        queue = CallQualityQueue()
+        Self.deleteFile()
+    }
+
+    /// Deletes the queue file (also when no uploader exists yet in this launch).
+    nonisolated static func deleteFile() {
+        if let url = fileURL { try? FileManager.default.removeItem(at: url) }
     }
 
     /// A call ended: keep its record and try to send it now.
@@ -66,6 +81,14 @@ final class CallQualityUploader {
 
     private func persist() {
         guard let fileURL, let data = try? queue.encoded() else { return }
+        #if canImport(Darwin)
+        try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
         try? data.write(to: fileURL, options: .atomic)
+        #endif
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var url = fileURL
+        try? url.setResourceValues(values)
     }
 }

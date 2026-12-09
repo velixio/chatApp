@@ -56,11 +56,12 @@ public struct CallQualityRecorder: Sendable {
     // MARK: - Feeding
 
     /// The network and data mode at the start of the call. Only the first call of this counts.
-    public mutating func noteContext(network: NetworkType, mode: DataMode) {
+    /// `wired` is true when the device's path is wired Ethernet (the network type itself has no such case).
+    public mutating func noteContext(network: NetworkType, mode: DataMode, wired: Bool = false) {
         guard !contextKnown else { return }
         contextKnown = true
         switch network {
-        case .wifi: self.network = .wifi
+        case .wifi: self.network = wired ? .wired : .wifi
         case .mobile: self.network = .cellular
         case .offline: self.network = .other
         }
@@ -250,9 +251,9 @@ public struct CallQualityRecorder: Sendable {
     }
 
     /// The record for an incoming call this device refused because it was already in a call.
-    public static func busy(startedAt: Date, video: Bool, network: NetworkType, mode: DataMode) -> CallQualityRecord {
+    public static func busy(startedAt: Date, video: Bool, network: NetworkType, mode: DataMode, wired: Bool = false) -> CallQualityRecord {
         var r = CallQualityRecorder(role: .callee, startedAt: startedAt, video: video)
-        r.noteContext(network: network, mode: mode)
+        r.noteContext(network: network, mode: mode, wired: wired)
         var rec = r.finish(reason: .declined, at: startedAt)!
         rec.outcome = .busy
         rec.endReason = .other

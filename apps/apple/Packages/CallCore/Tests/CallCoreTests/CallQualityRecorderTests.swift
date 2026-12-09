@@ -134,6 +134,15 @@ final class CallQualityRecorderTests: XCTestCase {
 
     // MARK: Context
 
+    func testWiredEthernetIsRecordedAsWiredOnlyWhenOnline() {
+        var w = CallQualityRecorder(role: .caller, startedAt: t0, video: false)
+        w.noteContext(network: .wifi, mode: .high, wired: true)
+        XCTAssertEqual(w.finish(reason: .missed, at: at(1))!.network, .wired)
+        var m = CallQualityRecorder(role: .caller, startedAt: t0, video: false)
+        m.noteContext(network: .mobile, mode: .high, wired: true)
+        XCTAssertEqual(m.finish(reason: .missed, at: at(1))!.network, .cellular)
+    }
+
     func testNetworkAndModeMapping() {
         var r = CallQualityRecorder(role: .caller, startedAt: t0, video: false)
         r.noteContext(network: .mobile, mode: .ultraLow)

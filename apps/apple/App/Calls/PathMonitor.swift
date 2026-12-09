@@ -14,6 +14,9 @@ final class PathMonitor {
     private var settleTask: Task<Void, Never>?
 
     /// `meaningful` is true when a running call should restart ICE.
+    /// The satisfied path uses wired Ethernet (and not Wi-Fi or cellular). Updated before `onChange` runs.
+    private(set) var isWired = false
+
     var onChange: ((_ network: NetworkType, _ meaningful: Bool) -> Void)?
 
     func start() {
@@ -23,7 +26,9 @@ final class PathMonitor {
             let snapshot = Self.snapshot(path)
             // No usable path is "no connection". Expensive paths (cellular, personal hotspot) count as mobile data.
             let network: NetworkType = path.status != .satisfied ? .offline : (path.isExpensive ? .mobile : .wifi)
-            Task { @MainActor in self?.apply(snapshot, network) }
+            let wired = path.status == .satisfied && path.usesInterfaceType(.wiredEthernet)
+                && !path.usesInterfaceType(.wifi) && !path.usesInterfaceType(.cellular)
+            Task { @MainActor in self?.isWired = wired; self?.apply(snapshot, network) }
         }
         monitor.start(queue: DispatchQueue(label: "app.calls.path"))
     }

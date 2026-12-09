@@ -22,6 +22,8 @@ public final class CallRunner {
     private let onQuality: @MainActor (CallQualityRecord) -> Void
     private var quality: CallQualityRecorder?
     private var tapDate: Date?
+    /// The device is on wired Ethernet at the start of the call (for the quality record only).
+    private let wired: Bool
     private let log: @Sendable (String) -> Void
     private let tickInterval: Duration
     private let statsEveryTicks: Int
@@ -53,13 +55,14 @@ public final class CallRunner {
                 record: @escaping @MainActor (CallSummary, String, Bool, Date) -> Void,
                 onStats: @escaping @MainActor (MediaStats) -> Void = { _ in },
                 onQuality: @escaping @MainActor (CallQualityRecord) -> Void = { _ in },
+                wired: Bool = false,
                 log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.machine = CallSessionMachine(context: context, clock: clock)
         self.phases = CallPhaseTimer(callID: callID, caller: true, clock: clock)
         self.callID = callID; self.contactID = contactID
         self.signaling = signaling; self.sealer = sealer; self.clock = clock
         self.makeMedia = makeMedia; self.publish = publish; self.record = record
-        self.onStats = onStats; self.onQuality = onQuality; self.log = log
+        self.onStats = onStats; self.onQuality = onQuality; self.wired = wired; self.log = log
         self.tickInterval = tickInterval; self.statsEveryTicks = max(1, statsEveryTicks)
     }
 
@@ -109,7 +112,7 @@ public final class CallRunner {
     /// After each state change: the start context, the phase, and the record when the call has ended.
     private func noteQualityState() {
         guard let s = machine.state, quality != nil else { return }
-        quality?.noteContext(network: s.network, mode: s.effectiveMode)
+        quality?.noteContext(network: s.network, mode: s.effectiveMode, wired: wired)
         quality?.noteState(phase: s.phase, video: s.isVideoCall || s.isVideoOn, at: clock.now)
         if case .ended(let reason) = s.phase, let record = quality?.finish(reason: reason, at: clock.now) {
             onQuality(record)
