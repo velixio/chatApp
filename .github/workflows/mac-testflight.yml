@@ -82,25 +82,25 @@ jobs:
           ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           # The iPhone "Apple Distribution" identity also signs Mac apps, so it is the fallback.
-          CHATAPP_MAS_DISTRIBUTION_P12: ${{ secrets.CHATAPP_MAS_DISTRIBUTION_P12 || secrets.CHATAPP_DISTRIBUTION_P12 }}
-          CHATAPP_MAS_INSTALLER_P12: ${{ secrets.CHATAPP_MAS_INSTALLER_P12 }}
-          CHATAPP_MAS_P12_PASSWORD: ${{ secrets.CHATAPP_MAS_P12_PASSWORD }}
-          # Needed only when the iPhone identity stands in for CHATAPP_MAS_DISTRIBUTION_P12.
-          USES_IPHONE_IDENTITY: ${{ secrets.CHATAPP_MAS_DISTRIBUTION_P12 == '' }}
+          YAPP_MAS_DISTRIBUTION_P12: ${{ secrets.YAPP_MAS_DISTRIBUTION_P12 || secrets.CHATAPP_DISTRIBUTION_P12 }}
+          YAPP_MAS_INSTALLER_P12: ${{ secrets.YAPP_MAS_INSTALLER_P12 }}
+          YAPP_MAS_P12_PASSWORD: ${{ secrets.YAPP_MAS_P12_PASSWORD }}
+          # Needed only when the iPhone identity stands in for YAPP_MAS_DISTRIBUTION_P12.
+          USES_IPHONE_IDENTITY: ${{ secrets.YAPP_MAS_DISTRIBUTION_P12 == '' }}
           CHATAPP_P12_PASSWORD: ${{ secrets.CHATAPP_P12_PASSWORD }}
-          CHATAPP_MAS_APP_PROFILE: ${{ secrets.CHATAPP_MAS_APP_PROFILE }}
-          CHATAPP_MAS_NSE_PROFILE: ${{ secrets.CHATAPP_MAS_NSE_PROFILE }}
+          YAPP_MAS_APP_PROFILE: ${{ secrets.YAPP_MAS_APP_PROFILE }}
+          YAPP_MAS_NSE_PROFILE: ${{ secrets.YAPP_MAS_NSE_PROFILE }}
         run: |
           missing=()
-          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY TEAM_ID CHATAPP_MAS_DISTRIBUTION_P12 CHATAPP_MAS_INSTALLER_P12 \
-                      CHATAPP_MAS_P12_PASSWORD CHATAPP_MAS_APP_PROFILE CHATAPP_MAS_NSE_PROFILE; do
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY TEAM_ID YAPP_MAS_DISTRIBUTION_P12 YAPP_MAS_INSTALLER_P12 \
+                      YAPP_MAS_P12_PASSWORD YAPP_MAS_APP_PROFILE YAPP_MAS_NSE_PROFILE; do
             test -n "${!name}" || missing+=("$name")
           done
           if [[ "$USES_IPHONE_IDENTITY" == true ]]; then
-            test -n "$CHATAPP_P12_PASSWORD" || missing+=("CHATAPP_P12_PASSWORD (for the iPhone identity used as CHATAPP_MAS_DISTRIBUTION_P12)")
+            test -n "$CHATAPP_P12_PASSWORD" || missing+=("CHATAPP_P12_PASSWORD (for the iPhone identity used as YAPP_MAS_DISTRIBUTION_P12)")
           fi
           if (( ${#missing[@]} )); then
-            echo "::error::Missing secrets: ${missing[*]}. ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY and TEAM_ID are the App Store Connect secrets APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_API_KEY and APPLE_TEAM_ID. CHATAPP_MAS_DISTRIBUTION_P12 may be CHATAPP_DISTRIBUTION_P12. See docs/ops/mac-testflight.md"
+            echo "::error::Missing secrets: ${missing[*]}. ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY and TEAM_ID are the App Store Connect secrets APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_API_KEY and APPLE_TEAM_ID. YAPP_MAS_DISTRIBUTION_P12 may be CHATAPP_DISTRIBUTION_P12. See docs/ops/mac-testflight.md"
             exit 1
           fi
           if [[ -n "$PUSH_GATEWAY_URL" || -n "$PUSH_GATEWAY_KEY" ]]; then
@@ -156,13 +156,13 @@ jobs:
         env:
           APP_ID: ${{ vars.APP_ID }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APP_P12: ${{ secrets.CHATAPP_MAS_DISTRIBUTION_P12 || secrets.CHATAPP_DISTRIBUTION_P12 }}
+          APP_P12: ${{ secrets.YAPP_MAS_DISTRIBUTION_P12 || secrets.CHATAPP_DISTRIBUTION_P12 }}
           # The password that goes with the Mac secret, or with the iPhone one when that identity is reused.
-          APP_P12_PASSWORD: ${{ secrets.CHATAPP_MAS_DISTRIBUTION_P12 != '' && secrets.CHATAPP_MAS_P12_PASSWORD || secrets.CHATAPP_P12_PASSWORD }}
-          INSTALLER_P12: ${{ secrets.CHATAPP_MAS_INSTALLER_P12 }}
-          INSTALLER_P12_PASSWORD: ${{ secrets.CHATAPP_MAS_P12_PASSWORD }}
-          APP_PROFILE: ${{ secrets.CHATAPP_MAS_APP_PROFILE }}
-          NSE_PROFILE: ${{ secrets.CHATAPP_MAS_NSE_PROFILE }}
+          APP_P12_PASSWORD: ${{ secrets.YAPP_MAS_DISTRIBUTION_P12 != '' && secrets.YAPP_MAS_P12_PASSWORD || secrets.CHATAPP_P12_PASSWORD }}
+          INSTALLER_P12: ${{ secrets.YAPP_MAS_INSTALLER_P12 }}
+          INSTALLER_P12_PASSWORD: ${{ secrets.YAPP_MAS_P12_PASSWORD }}
+          APP_PROFILE: ${{ secrets.YAPP_MAS_APP_PROFILE }}
+          NSE_PROFILE: ${{ secrets.YAPP_MAS_NSE_PROFILE }}
         run: |
           set -euo pipefail
           umask 077
@@ -187,7 +187,7 @@ jobs:
           security find-identity -v -p codesigning "$keychain" | grep -qE '"(Apple|3rd Party Mac) Distribution: ' ||
             { echo "::error::No Apple Distribution identity in the app .p12"; exit 1; }
           security find-identity -v "$keychain" | grep -qE '"(3rd Party Mac Developer Installer|Mac Installer Distribution): ' ||
-            { echo "::error::No Mac Installer Distribution identity in CHATAPP_MAS_INSTALLER_P12"; exit 1; }
+            { echo "::error::No Mac Installer Distribution identity in YAPP_MAS_INSTALLER_P12"; exit 1; }
           profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
           mkdir -p "$profiles"
           for var in APP_PROFILE NSE_PROFILE; do

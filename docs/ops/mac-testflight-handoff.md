@@ -27,7 +27,7 @@ a new build with no manual step.
   the code was written on Linux and reviewed by reading.
 - Secrets present in the `app-store-connect` environment today: the App Store Connect API key
   (three secrets), `APPLE_TEAM_ID`, the iPhone identity and profiles, and the Developer ID Mac set
-  (`CHATAPP_MAC_*`). None of the five `CHATAPP_MAS_*` secrets exists yet.
+  (`CHATAPP_MAC_*`). None of the five `YAPP_MAS_*` secrets exists yet.
 - The automatic path is off: repository variable `MAC_TESTFLIGHT` is not set.
 
 ## Limits
@@ -53,7 +53,7 @@ a new build with no manual step.
    to confirm it is unaffected. Known risk: the overlay relies on XcodeGen's `dependencies:REPLACE`
    merge syntax; if the updater is still embedded, fix the overlay.
 2. **Owner setup** (steps 1 to 7 of `docs/ops/mac-testflight.md`): the Mac app record, App IDs,
-   two Mac App Store profiles, the installer certificate, the five `CHATAPP_MAS_*` secrets in the
+   two Mac App Store profiles, the installer certificate, the five `YAPP_MAS_*` secrets in the
    `app-store-connect` environment, an internal tester group. Verify by name:
    `gh api repos/velixio/yapp/environments/app-store-connect/secrets -q '.secrets[].name'`.
 3. **First manual run:** `gh workflow run mac-testflight.yml --ref main -f release_tag=v0.4.18`,

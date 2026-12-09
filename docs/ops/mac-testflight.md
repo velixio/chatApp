@@ -20,16 +20,16 @@ Workflow: `.github/workflows/mac-testflight.yml`. Store variant of the project: 
 6. Add the secrets from files, never pasted into chat, to the `app-store-connect` environment (the same environment the iPhone secrets live in):
 
    ```
-   base64 -i dist.p12      | gh secret set CHATAPP_MAS_DISTRIBUTION_P12 --env app-store-connect
-   base64 -i installer.p12 | gh secret set CHATAPP_MAS_INSTALLER_P12 --env app-store-connect
-   gh secret set CHATAPP_MAS_P12_PASSWORD --env app-store-connect < password.txt
-   base64 -i app.provisionprofile | gh secret set CHATAPP_MAS_APP_PROFILE --env app-store-connect
-   base64 -i nse.provisionprofile | gh secret set CHATAPP_MAS_NSE_PROFILE --env app-store-connect
+   base64 -i dist.p12      | gh secret set YAPP_MAS_DISTRIBUTION_P12 --env app-store-connect
+   base64 -i installer.p12 | gh secret set YAPP_MAS_INSTALLER_P12 --env app-store-connect
+   gh secret set YAPP_MAS_P12_PASSWORD --env app-store-connect < password.txt
+   base64 -i app.provisionprofile | gh secret set YAPP_MAS_APP_PROFILE --env app-store-connect
+   base64 -i nse.provisionprofile | gh secret set YAPP_MAS_NSE_PROFILE --env app-store-connect
    ```
 
    Then delete `password.txt` and the exported .p12 and .provisionprofile files from your disk.
 
-   The Developer ID release has its own `CHATAPP_MAC_*` secrets; they are untouched, and all the new ones start with `CHATAPP_MAS_`. Both .p12 files need the same password (`CHATAPP_MAS_P12_PASSWORD`). If you reuse the iPhone identity, its password stays in `CHATAPP_P12_PASSWORD`.
+   The Developer ID release has its own `CHATAPP_MAC_*` secrets; they are untouched, and all the new ones start with `YAPP_MAS_`. Both .p12 files need the same password (`YAPP_MAS_P12_PASSWORD`). If you reuse the iPhone identity, its password stays in `CHATAPP_P12_PASSWORD`.
 7. App Store Connect: add testers (an internal group).
 
 ## Run it
