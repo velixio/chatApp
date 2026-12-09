@@ -3,6 +3,7 @@ package org.example.app.calls.android.media
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -22,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.example.app.calls.android.CallService
 import org.example.app.calls.policy.AudioProfile
+import org.example.app.calls.policy.CapturePlan
 import org.example.app.calls.policy.IceTransportPolicy
 import org.example.app.calls.policy.MediaStats
 import org.example.app.calls.policy.SdpMunger
@@ -137,7 +139,9 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     private var pendingTier: VideoTier? = null // video wanted while the camera permission was missing
     private var capturer: CameraVideoCapturer? = null
     private var textureHelper: SurfaceTextureHelper? = null
-    private var capturing: VideoTier? = null
+    private var capturing: VideoTier? = null // the tier whose format the camera runs at
+    private var lastAdaptedTier: VideoTier? = null // the tier the video source output was last adapted to
+    private var lastIcePath: String? = null
     private var sendProfile: AudioProfile? = null
     private var bweAudioBitrate: Int? = null // the Opus cap the estimator ceiling is derived from; null until known
     private var requestedAudioBitrate: Int? = null // the last setAudioMaxBitrate request; renegotiation keeps it
@@ -411,6 +415,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             val track = localTrack
             val sender = videoSender
             if (effective == null) {
+                lastAdaptedTier = null
                 track.setEnabled(false)
                 pendingTier = null
                 cameraFailed.value = false
@@ -427,7 +432,14 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
                 }
                 sender.setParameters(params)
             }
-            if (capturing != effective) startCapture(effective)
+            // The camera runs at the ceiling's format; a tier inside it only scales the picture down.
+            val plan = CapturePlan.decide(effective, ceiling, capturing)
+            if (plan.restartCapture) startCapture(plan.captureTier)
+            if (plan.restartCapture || lastAdaptedTier != effective) {
+                videoSource?.adaptOutputFormat(plan.outputWidth, plan.outputHeight, plan.outputFps)
+                lastAdaptedTier = effective
+                callLog(plan.logLine(effective))
+            }
             track.setEnabled(true)
             bweVideoBitrate = MediaLogic.bweVideoCeiling(effective, ceiling)
         }
@@ -741,9 +753,31 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         }
     }
 
+    /** Logs the selected candidate pair's types (never addresses); [onlyIfChanged] skips a repeat of the last line. */
+    private fun logIcePath(onlyIfChanged: Boolean) {
+        scope.launch {
+            val line = CallDiagnostics.icePathLine(rawStats()) ?: return@launch
+            val same = synchronized(lock) { (line == lastIcePath).also { lastIcePath = line } }
+            if (!(onlyIfChanged && same)) callLog(line)
+        }
+    }
+
+    private fun callLog(line: String) {
+        Log.i("Calls", line)
+    }
+
     private suspend fun rawStats(): List<RawStat> {
-        val peer = synchronized(lock) { pc } ?: return emptyList()
-        val report: RTCStatsReport = suspendCancellableCoroutine { k -> peer.getStats { k.resume(it) } }
+        // getStats is called under the lock, after the closed check, so close() cannot dispose the connection in between.
+        val report: RTCStatsReport = suspendCancellableCoroutine<RTCStatsReport?> { k ->
+            val started = synchronized(lock) {
+                val peer = pc
+                if (closed || peer == null || !k.isActive) false else {
+                    peer.getStats { r -> if (k.isActive) runCatching { k.resume(r) } } // at most once; a late report after cancel is dropped
+                    true
+                }
+            }
+            if (!started && k.isActive) k.resume(null)
+        } ?: return emptyList()
         return report.statsMap.values.map { StatsMapper.flatten(it.id, it.type, it.members) }
     }
 
@@ -751,9 +785,15 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     private fun startRemoteVideoMonitor() {
         scope.launch {
             val detector = RemoteVideoDetector()
+            var n = 0
             while (isActive) {
                 delay(1_000)
-                val frames = rawStats().firstOrNull { it.type == "inbound-rtp" && it.strings["kind"] == "video" }?.numbers?.get("framesDecoded")
+                val report = rawStats()
+                val frames = report.firstOrNull { it.type == "inbound-rtp" && it.strings["kind"] == "video" }?.numbers?.get("framesDecoded")
+                // Every 2 s while video is on either way.
+                if (++n % 2 == 0 && (remoteOn.value || synchronized(lock) { videoTrack?.enabled() == true })) {
+                    CallDiagnostics.videoStatsLine(report)?.let { callLog(it) }
+                }
                 detector.sample(frames)?.let {
                     remoteOn.value = it
                     channel.trySend(MediaEvent.RemoteVideo(it))
@@ -818,6 +858,10 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
             if (!active) return
             val d = device
+            if (d == null) {
+                callLog(CallDiagnostics.iceStateLine(state.name))
+                if (state == PeerConnection.IceConnectionState.CONNECTED) logIcePath(onlyIfChanged = false)
+            }
             MediaLogic.iceState(state.name)?.let { channel.trySend(if (d == null) MediaEvent.IceStateChanged(it) else MediaEvent.PreviewIce(d, it)) }
         }
 
@@ -826,6 +870,10 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             val c = IceCandidate(candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex)
             val d = device
             channel.trySend(if (d == null) MediaEvent.LocalCandidate(c) else MediaEvent.PreviewCandidate(d, c))
+        }
+
+        override fun onSelectedCandidatePairChanged(event: org.webrtc.CandidatePairChangeEvent) {
+            if (active && device == null) logIcePath(onlyIfChanged = true)
         }
 
         override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
