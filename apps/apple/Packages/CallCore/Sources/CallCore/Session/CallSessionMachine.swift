@@ -300,6 +300,11 @@ public struct CallSessionMachine: Sendable {
         case .ended(let id, let reason):
             guard id == callID, isLive else { return [] }
             return end(Self.reason(reason), notifyServer: false)
+        case .ringing(let id):
+            // A notice only: the label changes, nothing else. Before the answer, for this call, once.
+            guard outgoing, id == callID, isLive, answeringDevice == nil,
+                  state?.phase == .ringing, state?.peerRinging == false else { return [] }
+            return live { $0.peerRinging = true } ?? []
         case .ring, .signal:
             return []   // payloads reach the machine as `.remote` after the engine opens them
         }

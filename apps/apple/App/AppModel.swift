@@ -1012,12 +1012,14 @@ final class AppModel {
         messaging?.ephemeralSender.use(c)
         let signaling = LiveCallSignaling(connection: c, client: client)
         // A VoIP push can wake a suspended iPhone whose socket was stopped: every call request first starts it.
-        let gated = GatedCallSignaling(base: signaling, connection: AppCallConnection(
+        let callConnection = AppCallConnection(
             isConnected: { [weak self] in await self?.connectionState == .connected },
-            connect: { [weak self] in if let self { await self.startLive() } }))
+            connect: { [weak self] in if let self { await self.startLive() } })
+        let gated = GatedCallSignaling(base: signaling, connection: callConnection)
         let engine = LiveCallEngine(chat: chatStore, signaling: gated, sealer: callSealer,
                                     server: server, settings: settings, network: network,
                                     deviceID: sessions?.current?.deviceID ?? "")
+        engine.ringingReporter = RingingReporter(signaling: gated, connection: callConnection)
         engine.onPreview = { [weak self] on in self?.incomingPreview = on }
         engine.onChange = { [weak self] state in self?.callStateChanged(state) }
         engine.onStats = { [weak self] stats in self?.callStatsChanged(stats) }

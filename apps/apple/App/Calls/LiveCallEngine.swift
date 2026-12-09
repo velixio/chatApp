@@ -35,6 +35,9 @@ final class LiveCallEngine {
     private var lastPreviewing = false
 
     private var runner: CallRunner?
+    /// Tells the caller this device is ringing (once per call). Set by AppModel; nil in tests.
+    var ringingReporter: RingingReporter?
+    private var ringingTask: Task<Void, Never>?
     private var eventsTask: Task<Void, Never>?
     /// Whether the UI has been shown this call's state (an unanswered Mac ring stays out of the UI).
     private var shownToUI = false
@@ -214,6 +217,7 @@ final class LiveCallEngine {
     /// Takes the machine's state to the UI and reacts to the end of the call.
     private func apply(_ s: CallState?, callID: String) {
         guard runner?.callID == callID else { return }
+        if s?.phase != .incoming { ringingTask?.cancel() }   // answered, declined or ended: stop waiting for the socket
         let hidden = s?.phase == .incoming && !showsIncoming
         if !hidden { shownToUI = true }
         state = shownToUI ? s : nil
@@ -304,13 +308,31 @@ final class LiveCallEngine {
             guard let kit = UUID(uuidString: callID), let callKit else { return }
             callKit.reportIncoming(callID: kit, name: contact.displayName, handle: contact.id, video: video) { [weak self] error in
                 // CallKit refused (Do Not Disturb, blocked): the call never rings, so it is missed.
-                guard error != nil else { return }
+                guard error != nil else { self?.reportRinging(callID: callID, callerID: account); return }
                 self?.runner?.handle(.server(.ended(callID: callID, reason: "missed")))
             }
         }
         #else
-        ringer?.ring(callID: callID, caller: contact, video: video)
+        if ringer?.ring(callID: callID, caller: contact, video: video) == true { reportRinging(callID: callID, callerID: account) }
         #endif
+    }
+
+    /// The ring UI is showing for a verified incoming call: tell the caller, once. Never for a call that is no longer
+    /// ringing here by the time the socket is up; a failure is ignored (see `RingingReporter`).
+    /// Both paths go through `RingingReportRule`: a blocked caller, a stranger, or a store that cannot tell yet gets none.
+    private func reportRinging(callID: String, callerID: String) {
+        guard let reporter = ringingReporter,
+              RingingReportRule.shouldReport(callerID: callerID, blockedIDs: chat.blockedIDs,
+                                             savedContact: chat.contact(id: callerID)) else { return }
+        ringingTask?.cancel()
+        ringingTask = Task {
+            await reporter.ringing(callID: callID) { [weak self] in
+                await MainActor.run {
+                    guard let self, let r = self.runner else { return false }
+                    return r.callID == callID && !r.isFinished && r.state?.phase == .incoming
+                }
+            }
+        }
     }
 
     // MARK: Platform
@@ -549,6 +571,7 @@ extension LiveCallEngine: VoIPPushHandling {
         if answer { earlyActions[ring.callID.lowercased()] = .answer(video: ring.video ?? false) }
         // Bound to the caller's device from the push's MLS credential: answers from other devices are dropped.
         beginIncoming(callID: ring.callID, contact: contact, device: device, ring: ring)
+        reportRinging(callID: ring.callID, callerID: contact.id)   // CallKit has reported this call: its ring UI is up
     }
 
     func voipPushDeclined(kitCallID: UUID, contact: Contact, ring: CallSignalPayload) {

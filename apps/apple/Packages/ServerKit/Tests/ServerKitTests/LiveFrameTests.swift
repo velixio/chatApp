@@ -34,6 +34,10 @@ final class LiveFrameTests: XCTestCase {
         XCTAssertEqual(
             decodeFrame(#"{"type":"call.ended","data":{"callID":"c","reason":"declined"}}"#),
             .event(.callEnded(callID: "c", reason: "declined")))
+        XCTAssertEqual(
+            decodeFrame(#"{"type":"call.ringing","data":{"callID":"c"}}"#),
+            .event(.callRinging(callID: "c")))
+        XCTAssertEqual(decodeFrame(#"{"type":"call.ringing","data":{}}"#), .malformed(type: "call.ringing"))
     }
 
     func testDecodesAckAndError() throws {

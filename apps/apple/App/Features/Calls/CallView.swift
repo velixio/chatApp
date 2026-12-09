@@ -201,12 +201,12 @@ private extension CallVideoHint {
     }
 }
 
-/// The line under the contact's name: ringing, connecting, the running time or why the call ended.
+/// The line under the contact's name: calling, ringing, connecting, the running time or why the call ended.
 private extension CallState {
     var statusText: String {
         switch phase {
         case .connecting: String(localized: "Connecting…")
-        case .ringing: String(localized: "Ringing…")
+        case .ringing: peerRinging ? String(localized: "Ringing…") : String(localized: "Calling…")
         case .incoming: isVideoCall ? String(localized: "Incoming video call") : String(localized: "Incoming call")
         case .active, .reconnecting: elapsedText
         case .ended(let reason):

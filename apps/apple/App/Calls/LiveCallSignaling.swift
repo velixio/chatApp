@@ -32,6 +32,7 @@ final class LiveCallSignaling: CallSignaling {
         case let .callAnswered(callID, device, payload): return .answered(callID: callID, deviceID: device, payload: payload)
         case let .callSignal(callID, device, payload): return .signal(callID: callID, fromDeviceID: device, payload: payload)
         case let .callEnded(callID, reason): return .ended(callID: callID, reason: reason)
+        case let .callRinging(callID): return .ringing(callID: callID)
         case .inbox, .deviceRevoked, .conversationEphemeral: return .other
         }
     }
@@ -54,6 +55,10 @@ final class LiveCallSignaling: CallSignaling {
     /// A send got no reply: the socket may be dead without knowing it. Closes it if it is connected, and the one
     /// connection loop connects afresh at once. Never starts a connection that was stopped.
     func reconnect() async { await connection.reconnectIfConnected() }
+
+    /// Any reply, error or not, is ignored by the caller of this: an old server that does not know the frame says
+    /// `bad_request`, which must cause no error and no retry.
+    func ringing(callID: String) async throws { try await send(FrameMapping.frame("call.ringing", callID: callID)) }
 
     func status(callID: String) async throws -> CallStatus {
         let f = FrameMapping.frame("call.status", callID: callID)
