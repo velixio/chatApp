@@ -171,6 +171,13 @@ class LiveConnection internal constructor(
         }
     }
 
+    /** A close that ends the loop with no reconnect (revoked 4003, replaced 4001) is a failure; any other unclean close is followed by a reconnect, so it is a retry. */
+    internal fun closeOutcome(code: Int): org.example.app.core.log.LogOutcome = when {
+        code == 1000 || code == 1001 -> org.example.app.core.log.LogOutcome.Ok
+        code == 4003 || code == 4001 -> org.example.app.core.log.LogOutcome.Fail
+        else -> org.example.app.core.log.LogOutcome.Retry
+    }
+
     private class Outcome(val code: Int?, val httpStatus: Int?, val suspendedBody: Boolean = false)
 
     private suspend fun run(id: Int) {
@@ -230,7 +237,7 @@ class LiveConnection internal constructor(
         fun logClose(code: Int) {
             if (!closeLogged.compareAndSet(false, true)) return
             val clean = code == 1000 || code == 1001
-            AppLog.event(LogOp.SocketDisconnect, if (clean) org.example.app.core.log.LogOutcome.Ok else org.example.app.core.log.LogOutcome.Retry, LogField.code(code), LogField.clean(clean))
+            AppLog.event(LogOp.SocketDisconnect, closeOutcome(code), LogField.code(code), LogField.clean(clean))
         }
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {

@@ -131,7 +131,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     private var mainObserver: Observer? = null
     private var iceServers: List<IceServer> = emptyList()
     private var icePolicy = IceTransportPolicy.All
-    @Volatile private var configuredAsCaller = false
+    private var pcConfig: PeerConnection.RTCConfiguration? = null // what `pc` was created with
     private var muted = false
     private var audioOpen = false
     private val previews = LinkedHashMap<String, PreviewConnection>() // early video, caller: one connection per ringing callee device
@@ -213,12 +213,12 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         synchronized(lock) {
             this.iceServers = iceServers
             icePolicy = policy
-            configuredAsCaller = caller
         }
         val observer = Observer(null)
-        val peer = f.createPeerConnection(rtcConfig(iceServers, policy, caller), observer) ?: throw MediaSessionException("no peer connection")
+        val config = rtcConfig(iceServers, policy, caller)
+        val peer = f.createPeerConnection(config, observer) ?: throw MediaSessionException("no peer connection")
         try {
-            attach(f, peer, video)
+            attach(f, peer, video, config)
         } catch (e: Exception) {
             peer.dispose()
             synchronized(lock) {
@@ -273,22 +273,6 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         track
     }
 
-    private fun rtcConfig(iceServers: List<IceServer>, policy: IceTransportPolicy, caller: Boolean = false) = PeerConnection.RTCConfiguration(
-        iceServers.map {
-            PeerConnection.IceServer.builder(it.urls).setUsername(it.username).setPassword(it.credential).createIceServer()
-        },
-    ).apply {
-        sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-        continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
-        bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
-        rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
-        iceCandidatePoolSize = org.example.app.calls.session.CallPhaseTimer.candidatePoolSize(caller)
-        iceTransportsType = when (policy) {
-            IceTransportPolicy.Relay -> PeerConnection.IceTransportsType.RELAY
-            IceTransportPolicy.All -> PeerConnection.IceTransportsType.ALL
-        }
-    }
-
     /**
      * Every call negotiates one audio line and one video line, even an audio call ([video] is not used here): that way
      * video can be turned on in the middle of the call with no new offer. Nothing is captured or sent on the video line
@@ -299,7 +283,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
      * sent nothing and its remote video track was a dead one.
      */
     @Suppress("UNUSED_PARAMETER")
-    private fun attach(f: PeerConnectionFactory, peer: PeerConnection, video: Boolean) {
+    private fun attach(f: PeerConnectionFactory, peer: PeerConnection, video: Boolean, config: PeerConnection.RTCConfiguration) {
         val noise = settings.noiseSuppression
         CaptureHook.enabled = AudioSetup.processing(noise).rnnoise
         CaptureHook.resetForCall()
@@ -327,6 +311,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
                 remoteAudio = aRemote
                 if (closed) throw MediaSessionException("closed while configuring")
                 pc = peer
+                pcConfig = config
                 audioSource = aSource
                 audioTrack = aTrack
                 audioSender = aSender
@@ -353,10 +338,10 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         peer.transceivers.firstOrNull { it.sender.id() == sender.id() }?.receiver?.track()
 
     override suspend fun setRelayOnly(): Boolean {
-        val peer = synchronized(lock) { pc } ?: return false
+        val (peer, created) = synchronized(lock) { pc to pcConfig }
+        if (peer == null || created == null) return false
         return try {
-            val config = rtcConfig(synchronized(lock) { iceServers }, IceTransportPolicy.Relay, configuredAsCaller)
-            peer.setConfiguration(config).also { ok -> if (ok) synchronized(lock) { icePolicy = IceTransportPolicy.Relay } }
+            peer.setConfiguration(relayOnlyConfig(created)).also { ok -> if (ok) synchronized(lock) { icePolicy = IceTransportPolicy.Relay } }
         } catch (_: Exception) {
             false
         }
@@ -484,7 +469,8 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             Quad(iceServers, icePolicy, audioSource ?: throw MediaSessionException("no audio source"), videoSource ?: throw MediaSessionException("no video source"))
         }
         val observer = Observer(device)
-        val peer = f.createPeerConnection(rtcConfig(servers, policy), observer) ?: throw MediaSessionException("no peer connection")
+        val config = rtcConfig(servers, policy)
+        val peer = f.createPeerConnection(config, observer) ?: throw MediaSessionException("no peer connection")
         try {
             val aTrack = f.createAudioTrack("audio0", aSource)
             val aSender = peer.addTrack(aTrack, STREAM_IDS)
@@ -494,7 +480,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             val transceiver = peer.transceivers.first { it.sender.id() == vSender.id() }
             preferH264(f, transceiver)
             val connection = PreviewConnection(
-                peer, observer, aTrack, aSender, vTrack, vSender, transceiver.receiver.track() as? VideoTrack, remoteAudioOf(peer, aSender), send,
+                peer, observer, aTrack, aSender, vTrack, vSender, transceiver.receiver.track() as? VideoTrack, remoteAudioOf(peer, aSender), send, config,
             )
             setRemote(peer, SessionDescription(SessionDescription.Type.OFFER, SdpMunger.apply(send, sdp)))
             val answer = create(peer, offer = false, MediaConstraints())
@@ -574,6 +560,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             oldObserver = mainObserver
             oldObserver?.active = false
             pc = promoted.pc
+            pcConfig = promoted.config
             mainObserver = promoted.observer
             promoted.observer.device = null // its events are the call's from now on
             audioTrack = promoted.audioTrack
@@ -862,6 +849,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         val remoteVideo: VideoTrack?,
         val remoteAudio: MediaStreamTrack?,
         val send: AudioProfile,
+        val config: PeerConnection.RTCConfiguration,
         var sending: Boolean = false,
     )
 
@@ -906,3 +894,27 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
         override fun onRenegotiationNeeded() = Unit
     }
 }
+
+/** The configuration a peer connection is created with. */
+internal fun rtcConfig(iceServers: List<IceServer>, policy: IceTransportPolicy, caller: Boolean = false) = PeerConnection.RTCConfiguration(
+    iceServers.map {
+        PeerConnection.IceServer.builder(it.urls).setUsername(it.username).setPassword(it.credential).createIceServer()
+    },
+).apply {
+    sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+    continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+    bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+    rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+    iceCandidatePoolSize = org.example.app.calls.session.CallPhaseTimer.candidatePoolSize(caller)
+    iceTransportsType = when (policy) {
+        IceTransportPolicy.Relay -> PeerConnection.IceTransportsType.RELAY
+        IceTransportPolicy.All -> PeerConnection.IceTransportsType.ALL
+    }
+}
+
+/**
+ * Relay-only for a live connection: the configuration the connection was created with, with only the transport type
+ * changed (a different candidate pool size or server list would make `setConfiguration` refuse it).
+ */
+internal fun relayOnlyConfig(created: PeerConnection.RTCConfiguration): PeerConnection.RTCConfiguration =
+    created.apply { iceTransportsType = PeerConnection.IceTransportsType.RELAY }

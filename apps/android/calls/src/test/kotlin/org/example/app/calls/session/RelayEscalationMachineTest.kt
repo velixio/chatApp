@@ -104,6 +104,27 @@ class RelayEscalationMachineTest {
         assertEquals(listOf(CallEffect.SetRelayOnly(3)), seen[2].relayOnly())
     }
 
+    @Test fun escalationStateResetsBetweenCalls() {
+        val clock = ManualClock()
+        val m = caller(true, clock)
+        m.handle(CallEvent.Media(MediaEvent.IceStateChanged(IceState.Disconnected)))
+        val first = listOf(2.5, 5.0, 5.0).map { clock.advance(it); m.handle(CallEvent.Tick) }
+        assertEquals(listOf(CallEffect.SetRelayOnly(3)), first[2].relayOnly())
+        m.handle(CallEvent.Hangup)
+        // A second call on the same machine: no relay known yet, then a relay; counts from zero and switches again.
+        m.handle(CallEvent.Start(bob, false, "c2"))
+        m.handle(CallEvent.Server(CallServerEvent.Answered("c2", "d1")))
+        m.handle(RemoteSignal(CallSignalPayload(Kind.offer, "c2", sdp = sdp(CALLEE_FP), dtlsFingerprint = CALLEE_FP), "d1"))
+        m.handle(CallEvent.LocalAnswer(sdp(CALLER_FP)))
+        m.handle(CallEvent.Media(MediaEvent.IceStateChanged(IceState.Connected)))
+        clock.advance(10.0)
+        m.handle(CallEvent.Media(MediaEvent.IceStateChanged(IceState.Disconnected)))
+        val noRelay = listOf(2.5, 5.0, 5.0).map { clock.advance(it); m.handle(CallEvent.Tick) }
+        assertTrue(noRelay.all { it.relayOnly().isEmpty() }, "no relay known for the new call: availability did not carry over")
+        m.handle(CallEvent.RelayAvailable(true))
+        assertEquals(listOf(CallEffect.SetRelayOnly(4)), clock.advance(5.0).let { m.handle(CallEvent.Tick) }.relayOnly())
+    }
+
     @Test fun switchIsAnnouncedOnceAcrossRecovery() {
         val clock = ManualClock()
         val m = caller(true, clock)
