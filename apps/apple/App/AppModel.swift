@@ -1061,11 +1061,26 @@ final class AppModel {
         let monitor = PathMonitor()
         monitor.onChange = { [weak self] network, meaningful in
             guard let self else { return }
-            if self.network != network { self.network = network }
+            let old = self.network
+            if old != network { self.network = network }
+            if old != network, network != .offline, meaningful || old == .offline { self.reconnectLive() }
             self.liveCalls?.networkChanged(network, meaningful: meaningful)
         }
         monitor.start()
         pathMonitor = monitor
+    }
+
+    /// The network path changed (Wi-Fi to mobile data, back from offline): the socket on the old path is dead or about to
+    /// be, and the ping check would only notice after 35 s. Restarts the one connection loop at once (`stop`, then
+    /// `start`); pending sends fail and are retried by their owners (the call's hang-up is). Not while signed out, replaced,
+    /// revoked or suspended.
+    private func reconnectLive() {
+        guard let connection else { return }
+        switch connectionState {
+        case .connected, .connecting, .waiting: break
+        default: return
+        }
+        Task { await connection.stop(); await connection.start() }
     }
 
     #if os(iOS)

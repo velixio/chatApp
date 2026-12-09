@@ -5,6 +5,7 @@ import CallCore
 #if os(iOS)
 import AVFoundation
 import CallKit
+import UIKit
 #endif
 
 /// What the call engine tells the device metrics.
@@ -142,6 +143,21 @@ final class LiveCallEngine {
     private var tapAt: Date?
     private var pendingBeforeInvite: (@Sendable () async -> Void)?
 
+    #if os(iOS)
+    private var hangupBackground = UIBackgroundTaskIdentifier.invalid
+
+    private func beginHangupBackground() {
+        guard hangupBackground == .invalid else { return }
+        hangupBackground = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endHangupBackground() }
+    }
+
+    private func endHangupBackground() {
+        guard hangupBackground != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(hangupBackground)
+        hangupBackground = .invalid
+    }
+    #endif
+
     private var hasLiveCall: Bool { runner.map { !$0.isFinished } ?? false }
 
     private func makeRunner(callID: String, contactID: String) -> CallRunner {
@@ -159,6 +175,10 @@ final class LiveCallEngine {
         runner = r
         shownToUI = false
         #if os(iOS)
+        // CallKit's end action is fulfilled at once, so iOS may suspend the app before the hang-up is on the wire: hold a
+        // background task from the hang-up until the runner has sent it or given up.
+        r.hangupStarted = { [weak self] in self?.beginHangupBackground() }
+        r.hangupSettled = { [weak self] in self?.endHangupBackground() }
         endLatch.begin()
         sawVideoOn = false
         #endif

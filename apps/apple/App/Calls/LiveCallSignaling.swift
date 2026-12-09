@@ -44,7 +44,11 @@ final class LiveCallSignaling: CallSignaling {
     func answer(callID: String, payload: Data) async throws { try await send(FrameMapping.frame(answer: callID, payload: payload)) }
     func signal(callID: String, payload: Data) async throws { try await send(FrameMapping.frame(signal: callID, payload: payload)) }
     func decline(callID: String) async throws { try await send(FrameMapping.frame("call.decline", callID: callID)) }
-    func hangup(callID: String) async throws { try await send(FrameMapping.frame("call.hangup", callID: callID)) }
+    /// A server answer of "bad request" means the call is already over there (a hang-up sent twice): done, not an error.
+    func hangup(callID: String) async throws {
+        do { try await send(FrameMapping.frame("call.hangup", callID: callID)) }
+        catch let e as ServerError where e.code == "bad_request" { return }
+    }
 
     func status(callID: String) async throws -> CallStatus {
         let f = FrameMapping.frame("call.status", callID: callID)
