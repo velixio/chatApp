@@ -1,4 +1,5 @@
 import AppCore
+import Messaging
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
@@ -399,8 +400,22 @@ func openNotificationSettings() {
 
 /// Notifications: how they work and a button to the system page that holds the switches.
 struct NotificationSettingsForm: View {
+    /// "Show in notifications": per device, in the shared app-group defaults so the notification extension reads it.
+    @AppStorage(NotificationPreview.defaultsKey, store: MessagingLocations.appGroupID.flatMap { UserDefaults(suiteName: $0) })
+    private var preview = NotificationPreview.full.rawValue
+
     var body: some View {
         Form {
+            Section {
+                Picker("Show in notifications", selection: $preview) {
+                    Text("Name and message").tag(NotificationPreview.full.rawValue)
+                    Text("Name only").tag(NotificationPreview.nameOnly.rawValue)
+                    Text("Nothing").tag(NotificationPreview.none.rawValue)
+                }
+                .accessibilityIdentifier("notifications.preview")
+            } footer: {
+                Text("This is what appears on the lock screen and in banners.")
+            }
             Section {
                 Button("Open notification settings", systemImage: "gearshape") { openNotificationSettings() }
                     .formRowButton()

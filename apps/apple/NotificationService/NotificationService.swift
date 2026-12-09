@@ -97,9 +97,10 @@ private final class Delivery: @unchecked Sendable {
                     let plan = NotificationPlan.content(
                         chatID: threadID, sender: title, text: body,
                         muted: settings.mutedChatIDs.contains(threadID), appLockOn: settings.appLockOn,
-                        isRequest: settings.requestChatIDs.contains(threadID))
+                        isRequest: settings.requestChatIDs.contains(threadID), preview: NSESettings.preview())
                     content.title = plan.hidesContent ? strings.fallbackTitle : plan.title
-                    content.body = plan.hidesContent ? strings.fallbackBody : plan.body
+                    let genericBody = plan.hidesContent || (plan.bodyNeedsTranslation && plan.body == NotificationPlan.hiddenText)
+                    content.body = genericBody ? strings.fallbackBody : plan.body
                     content.threadIdentifier = plan.threadIdentifier
                     content.categoryIdentifier = plan.category
                     content.sound = sound && !plan.silent ? UNNotificationSound.default : nil
@@ -116,7 +117,8 @@ private final class Delivery: @unchecked Sendable {
                 let content = content ?? UNMutableNotificationContent()
                 let ringedAt = lock.withLock { startedAt }
                 NotificationService.applyCall(
-                    payload, from: contact, to: content, ringedAt: ringedAt, appLockOn: NSESettings.read().appLockOn)
+                    payload, from: contact, to: content, ringedAt: ringedAt, appLockOn: NSESettings.read().appLockOn,
+                    preview: NSESettings.preview())
                 handler(content)
             }
         }
