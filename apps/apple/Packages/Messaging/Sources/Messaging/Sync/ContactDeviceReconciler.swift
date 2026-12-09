@@ -158,7 +158,7 @@ public actor ContactDeviceReconciler {
         let serverID = record.serverID
         @Sendable func stillMissing() async throws -> [String] {
             let present = Set(try await Membership.members(of: group, conversationID: serverID, mls: deps.mls, db: deps.repo)
-                .compactMap { $0.split(separator: "/", maxSplits: 1).last.map(String.init) })
+                .compactMap(MLSIdentity.device(of:)))
             return missing.filter { !present.contains($0) }
         }
         let todo = try await stillMissing()
@@ -207,9 +207,8 @@ public actor ContactDeviceReconciler {
         let serverID = record.serverID
         @Sendable func present() async throws -> [(identity: String, device: String)] {
             try await Membership.members(of: group, conversationID: serverID, mls: deps.mls, db: deps.repo).compactMap { identity in
-                let parts = identity.split(separator: "/", maxSplits: 1)
-                guard parts.count == 2, String(parts[0]) != deps.me.accountID, stale.contains(String(parts[1])) else { return nil }
-                return (identity, String(parts[1]))
+                guard let parsed = MLSIdentity.parse(identity), parsed.account != deps.me.accountID, stale.contains(parsed.device) else { return nil }
+                return (identity, parsed.device)
             }
         }
         let todo = try await present()

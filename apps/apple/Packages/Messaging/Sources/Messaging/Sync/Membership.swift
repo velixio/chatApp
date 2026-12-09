@@ -105,6 +105,12 @@ struct Membership: Sendable {
     func apply(keys: [MemberKey], conversation: ConversationRecord, db: Repository) throws -> MembershipChange {
         // The epoch in the line IDs is the stored one: callers store the new epoch first.
         let conversation = try db.conversation(serverID: conversation.serverID) ?? conversation
+        // A member whose identity is not `"<account>/<device>"` is never read as some account: nothing is stored from this
+        // list, and the conversation is flagged like an unreadable one (no safety number, with the reason shown).
+        if keys.contains(where: { !MLSIdentity.isValid($0.identity) }) {
+            try Self.markUnreadable(conversationID: conversation.serverID, db: db)
+            return MembershipChange()
+        }
         let stored = try db.members(conversationID: conversation.serverID)
         if try Self.isUnreadable(conversationID: conversation.serverID, db: db) {
             try db.set(Self.unreadablePrefix + conversation.serverID, Data())
@@ -119,7 +125,7 @@ struct Membership: Sendable {
         if !stored.isEmpty {
             let old = Set(stored.map(\.identity)), new = Set(keys.map(\.identity))
             func event(_ identity: String, added: Bool) -> SystemEvent {
-                let account = String(SafetyNumberCalc.account(of: identity))
+                let account = SafetyNumberCalc.account(of: identity) ?? ""
                 // Others by account ID: the display name is resolved when the line is shown, never stored.
                 let name: String? = SafetyNumberCalc.isAccount(identity, me.accountID) ? nil : account
                 return added ? .deviceAdded(name: name) : .deviceRemoved(name: name)
@@ -128,7 +134,7 @@ struct Membership: Sendable {
                 change.added.append(identity)
                 if !isGroup { lines.append(("add-\(identity)", event(identity, added: true))) }
                 if SafetyNumberCalc.isAccount(identity, me.accountID) {
-                    change.ownDevicesAdded.append(String(identity.dropFirst(me.accountID.count + 1)))
+                    if let device = MLSIdentity.device(of: identity) { change.ownDevicesAdded.append(device) }
                 }
             }
             for identity in old.subtracting(new).sorted() where identity != myIdentity {

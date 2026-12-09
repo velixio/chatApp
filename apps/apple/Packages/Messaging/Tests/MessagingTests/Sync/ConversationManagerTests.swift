@@ -53,7 +53,7 @@ private func syncInbox(_ device: TestDevice, joinWith joiner: ConversationManage
         switch item.kind {
         case "welcome":
             if case .joined(let group, _) = try await deps.mls.process(item.payload) {
-                try await (joiner ?? ConversationManager(deps: deps)).joined(group: group, serverConversationID: item.conversationID)
+                try await (joiner ?? ConversationManager(deps: deps)).joined(group: group, serverConversationID: item.conversationID, adder: item.senderAccountID)
             }
         case "commit":
             _ = try? await deps.mls.process(item.payload)
@@ -215,7 +215,7 @@ private func syncInbox(_ device: TestDevice, joinWith joiner: ConversationManage
         let items = try await rig.bob1.deps.server.inbox(after: nil).items
         let welcome = try #require(items.first { $0.kind == "welcome" })
         guard case .joined(let group, _) = try await rig.bob1.deps.mls.process(welcome.payload) else { return }
-        try await ConversationManager(deps: rig.bob1.deps).joined(group: group, serverConversationID: record.serverID)
+        try await ConversationManager(deps: rig.bob1.deps).joined(group: group, serverConversationID: record.serverID, adder: "acc-ana")
         let stored = try #require(try rig.bob1.deps.repo.conversation(serverID: record.serverID))
         #expect(stored.innerMode == nil && stored.mode == "e2ee" && stored.epoch == 1)
     }

@@ -277,10 +277,11 @@ public struct NotificationProcessor: Sendable {
         case .commit(let g, let e, _): kind = "commit"; group = g; epoch = e; sender = ""
         case .joined(let g, let e): kind = "welcome"; group = g; epoch = e; sender = ""
         }
-        let parts = sender.split(separator: "/", maxSplits: 1).map(String.init)
+        // An invalid sender identity gives empty IDs here; `IncomingHandler` drops such a message.
+        let parsed = MLSIdentity.parse(sender)
         return RawInboxRecord(
             cursor: 0, kind: kind, conversationID: try deps.repo.conversation(groupID: group.raw)?.serverID ?? "",
-            seq: nil, epoch: Int64(epoch), senderAccount: parts.first ?? "", senderDevice: parts.count > 1 ? parts[1] : "",
+            seq: nil, epoch: Int64(epoch), senderAccount: parsed?.account ?? "", senderDevice: parsed?.device ?? "",
             payload: payload, sentAt: deps.now())
     }
 
@@ -291,7 +292,7 @@ public struct NotificationProcessor: Sendable {
         case .stored(let message):
             return try outcome(forStored: message)
         case .callSignal(let payload, let sender):
-            let account = Self.account(of: sender)
+            guard let account = MLSIdentity.account(of: sender) else { return .drop }
             let contact = try deps.repo.contact(id: account).map {
                 // The same display rule as every other screen (profile name once a contact, else the cleaned lookup name).
                 let name = ContactNames.display($0, repo: deps.repo)
@@ -302,10 +303,13 @@ public struct NotificationProcessor: Sendable {
             return try ownDeviceOutcome(ids)
         case .ignored:
             guard case .application(let group, let sender, let plaintext, _) = incoming,
-                  case .react(_, let emoji) = ContentEnvelope.decode(plaintext).body, !emoji.isEmpty
+                  case .react(let target, let emoji) = ContentEnvelope.decode(plaintext).body, !emoji.isEmpty,
+                  let account = MLSIdentity.account(of: sender)
             else { return .drop }
-            let account = Self.account(of: sender)
             guard account != deps.me.accountID else { return .drop }
+            // Only a reaction that was applied (a dropped one, say from a third account in a 1:1 chat, shows nothing).
+            guard try deps.repo.reactions(messageID: target).contains(where: { $0.accountID == account && $0.emoji == emoji })
+            else { return .drop }
             let chatID = try deps.repo.conversation(groupID: group.raw)?.chatID ?? account
             guard try shouldNotify(chatID: chatID, sender: account) else { return .drop }
             if ChatID.isGroup(chatID) {
@@ -370,9 +374,5 @@ public struct NotificationProcessor: Sendable {
         case .file(_, let name, _, _): return name.isEmpty ? strings.file : String(name.prefix(Self.previewLimit))
         default: return strings.unsupported
         }
-    }
-
-    private static func account(of identity: String) -> String {
-        identity.split(separator: "/", maxSplits: 1).first.map(String.init) ?? identity
     }
 }

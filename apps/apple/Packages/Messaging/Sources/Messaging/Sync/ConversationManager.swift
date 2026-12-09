@@ -332,14 +332,14 @@ public actor ConversationManager: ConversationManaging {
     // MARK: Join
 
     /// Called by the inbox processor after `mls.process` returned `.joined`.
-    public func joined(group: GroupID, serverConversationID: String) async throws {
+    public func joined(group: GroupID, serverConversationID: String, adder: String) async throws {
         let info = try await deps.server.conversation(id: serverConversationID)
-        try await joined(group: group, serverConversationID: serverConversationID, serverMode: info.mode, info: info)
+        try await joined(group: group, serverConversationID: serverConversationID, serverMode: info.mode, info: info, adder: adder)
     }
 
     /// The local part of `joined`, with the server's mode already fetched. The inbox processor fetches it
     /// before it takes the process lock, so no network call happens under the lock.
-    func joined(group: GroupID, serverConversationID: String, serverMode: String, info: NewConversation? = nil, adder: String? = nil) async throws {
+    func joined(group: GroupID, serverConversationID: String, serverMode: String, info: NewConversation? = nil, adder: String) async throws {
         let plan = try await planJoin(group: group, serverConversationID: serverConversationID, serverMode: serverMode, info: info, adder: adder)
         try deps.repo.transaction {
             try plan.store(in: deps.repo)
@@ -412,7 +412,7 @@ public actor ConversationManager: ConversationManaging {
     }
 
     func planJoin(
-        group: GroupID, serverConversationID: String, serverMode: String, info: NewConversation? = nil, adder: String? = nil
+        group: GroupID, serverConversationID: String, serverMode: String, info: NewConversation? = nil, adder: String
     ) async throws -> JoinPlan {
         // A server ID already bound to another group is never rebound (it would move that chat's messages), and a
         // group already bound to another server ID is never bound twice (`group_id` is unique: the write would fail
@@ -447,13 +447,15 @@ public actor ConversationManager: ConversationManaging {
                     ownAdd: adder == deps.me.accountID, at: now))
         }
         let identities = keys.map(\.identity)
-        let accounts = Set(identities.map { String($0.split(separator: "/", maxSplits: 1)[0]) })
+        // An identity that is not `"<account>/<device>"` (the members choose their own) refuses the join.
+        let parsed = identities.compactMap(MLSIdentity.account(of:))
+        guard parsed.count == identities.count else { throw SyncError.noPeer }
+        let accounts = Set(parsed)
         let others = accounts.subtracting([deps.me.accountID])
         guard let peer = others.first else { throw SyncError.noPeer }
         // A one-to-one chat holds exactly one other account, and that account is the one who added me (or I am the
         // adder: another device of mine made the chat). Anything else is a bigger group presented as a chat with someone.
-        // `adder == nil` is only the direct `joined(group:serverConversationID:)` call, which no inbox item uses.
-        guard others.count == 1, adder == nil || adder == peer || adder == deps.me.accountID else { throw SyncError.noPeer }
+        guard others.count == 1, adder == peer || adder == deps.me.accountID else { throw SyncError.noPeer }
         let epoch = try await deps.mls.epoch(of: group)
         let isContact = try deps.repo.contact(id: peer)?.isContact ?? false
         // `inner_mode` stays NULL until the creator's `mode` envelope arrives.

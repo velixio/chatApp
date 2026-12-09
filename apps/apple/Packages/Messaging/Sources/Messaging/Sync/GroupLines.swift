@@ -79,7 +79,8 @@ enum GroupSyncPlan {
     }
 
     static func account(of identity: String) -> String {
-        identity.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? identity
+        // An invalid identity gets a name no listed account can have (`:` is not in an account ID), so it is never "in the list".
+        MLSIdentity.account(of: identity) ?? "invalid:" + identity
     }
 
     static func plan(listed: Set<String>, mlsIdentities: [String], me: String) -> Plan {

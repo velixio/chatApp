@@ -1,3 +1,4 @@
+import AppCore
 import Foundation
 import SecureMessagingCore
 
@@ -26,13 +27,12 @@ public enum SafetyNumberCalc {
         return groups(of: try side(low, members)) + groups(of: try side(high, members))
     }
 
-    static func account(of identity: String) -> Substring {
-        identity.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
-    }
+    /// `nil` for an identity that is not `"<account>/<device>"` (`MLSIdentity`): it belongs to no account.
+    static func account(of identity: String) -> String? { MLSIdentity.account(of: identity) }
 
     /// Byte comparison, as the spec says (Swift's `==` on strings is Unicode canonical equivalence).
     static func isAccount(_ identity: String, _ account: String) -> Bool {
-        Self.account(of: identity).utf8.elementsEqual(account.utf8)
+        Self.account(of: identity)?.utf8.elementsEqual(account.utf8) ?? false
     }
 
     private static func side(_ account: String, _ members: [MemberKey]) throws -> Data {

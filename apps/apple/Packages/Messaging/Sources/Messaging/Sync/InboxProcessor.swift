@@ -512,7 +512,12 @@ public actor InboxProcessor {
                     do { keys = try await membership.keys(of: group) } catch { unreadable = true }
                 }
                 let committed = try repo.transaction {
-                    if unreadable { try Membership.markUnreadable(conversationID: raw.conversationID, db: repo) }
+                    if unreadable {
+                        // The conversation of the group the commit belongs to, not the one the server named.
+                        var target = raw.conversationID
+                        if case .commit(let group, _, _) = incoming, let bound = try repo.conversation(groupID: group.raw) { target = bound.serverID }
+                        try Membership.markUnreadable(conversationID: target, db: repo)
+                    }
                     let result = try handler.apply(incoming, raw: raw, db: repo, memberKeys: keys, knownGroupAccounts: knownGroupAccounts)
                     try repo.markProcessed(hash: hash)
                     try repo.deleteRaw(cursor: raw.cursor)

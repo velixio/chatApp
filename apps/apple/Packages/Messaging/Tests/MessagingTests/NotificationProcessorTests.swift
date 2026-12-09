@@ -186,14 +186,30 @@ private struct NSEPair {
         }
     }
 
+    /// The real handler: a reaction is only shown when it was applied (the stand-in `TestHandler` applies none).
+    private func realProcessor(_ pair: NSEPair) -> NotificationProcessor {
+        let deps = pair.bob.deps
+        return NotificationProcessor(
+            deps: deps, handler: IncomingHandler(me: deps.me, now: deps.now, log: { _ in }), inbox: pair.inbox, conversations: NoConversations())
+    }
+
     @Test func testReactionShowsEmoji() async throws {
         let pair = try await NSEPair()
-        let outcome = await pair.processor().process(
-            pushData: try await pair.push(.react(target: "x", emoji: "👍")), deadline: NSEPair.deadline)
+        _ = await realProcessor(pair).process(pushData: try await pair.push(.text("hi", replyTo: nil), id: "t1"), deadline: NSEPair.deadline)
+        let outcome = await realProcessor(pair).process(
+            pushData: try await pair.push(.react(target: "t1", emoji: "👍"), id: "r1"), deadline: NSEPair.deadline)
         #expect(outcome == .show(title: "Ana", body: "Reacted 👍", threadID: "acc-ana"))
-        let removed = await pair.processor().process(
-            pushData: try await pair.push(.react(target: "x", emoji: ""), id: "m2"), deadline: NSEPair.deadline)
+        let removed = await realProcessor(pair).process(
+            pushData: try await pair.push(.react(target: "t1", emoji: ""), id: "m2"), deadline: NSEPair.deadline)
         #expect(removed == .drop)
+    }
+
+    @Test func testAReactionThatWasNotAppliedShowsNothing() async throws {
+        let pair = try await NSEPair()
+        // The target is not a message of this chat, so the reaction is dropped and must not notify.
+        let outcome = await realProcessor(pair).process(
+            pushData: try await pair.push(.react(target: "x", emoji: "👍")), deadline: NSEPair.deadline)
+        #expect(outcome == .drop)
     }
 
     @Test func testLockBusyFallsBack() async throws {

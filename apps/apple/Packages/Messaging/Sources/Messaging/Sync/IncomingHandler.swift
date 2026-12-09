@@ -71,14 +71,16 @@ public struct IncomingHandler: Sendable {
     ) throws -> AppliedResult {
         switch incoming {
         case .joined(let group, let epoch):
-            // The conversation row exists here (written with the Welcome); it must be this group's.
-            let conversation = try db.conversation(serverID: raw.conversationID)
-            if let conversation, conversation.groupID != group.raw { return try parkMislabelled(raw, db: db) }
-            if let own = try updateMembership(memberKeys, conversation: conversation, db: db) { return own }
+            // The conversation row is written with the Welcome; it is found by group, whatever the server called it.
+            let conversation = try boundConversation(group, raw: raw, db: db)
+            if conversation == nil, try db.conversation(serverID: raw.conversationID) != nil { return try parkMislabelled(raw, db: db) }
+            if let own = try updateMembership(memberKeys, conversation: conversation, raw: raw, db: db) { return own }
             return .joined(group: group, epoch: epoch)
         case .commit(let group, let newEpoch, let removedMe):
-            guard var conversation = try db.conversation(serverID: raw.conversationID) else { return .ignored }
-            guard group.raw == conversation.groupID else { return try parkMislabelled(raw, db: db) }
+            // The MLS state of this group has already moved on, so the commit goes to the conversation of that group.
+            guard var conversation = try boundConversation(group, raw: raw, db: db) else {
+                return try db.conversation(serverID: raw.conversationID) == nil ? .ignored : try parkMislabelled(raw, db: db)
+            }
             if removedMe, ChatID.isGroup(conversation.chatID) {
                 // A group: the chat stays read-only and the conversation row goes (a later Welcome is a fresh join).
                 try GroupLines.iAmOut(chatID: conversation.chatID, state: "removed", at: now(), db: db)
@@ -98,17 +100,29 @@ public struct IncomingHandler: Sendable {
                 try db.upsertConversation(conversation)
                 try PendingCreate.clear(serverID: conversation.serverID, db: db)
             }
-            if let own = try updateMembership(memberKeys, conversation: conversation, db: db) { return own }
+            if let own = try updateMembership(memberKeys, conversation: conversation, raw: raw, db: db) { return own }
             return .commit(conversationID: conversation.serverID, newEpoch: newEpoch)
         case .application(let group, let sender, let plaintext, _):
-            guard let conversation = try db.conversation(serverID: raw.conversationID) else { return .ignored }
-            guard group.raw == conversation.groupID else { return try parkMislabelled(raw, db: db) }
+            guard let conversation = try boundConversation(group, raw: raw, db: db) else {
+                return try db.conversation(serverID: raw.conversationID) == nil ? .ignored : try parkMislabelled(raw, db: db)
+            }
             return try applyApplication(
                 sender: sender, plaintext: plaintext, raw: raw, conversation: conversation, db: db, knownGroupAccounts: knownGroupAccounts)
         }
     }
 
-    /// The server labelled an item with a conversation whose MLS group is not the one the item was processed in. Nothing is
+    /// The conversation of the MLS group an item was processed in, never the one the server named: the group's state has
+    /// already moved on, so that is the conversation the item belongs to. A different label is only logged (IDs, no content).
+    /// `nil` when no conversation has this group.
+    func boundConversation(_ group: GroupID, raw: RawInboxRecord, db: Repository) throws -> ConversationRecord? {
+        guard let conversation = try db.conversation(groupID: group.raw) else { return nil }
+        if conversation.serverID != raw.conversationID {
+            log("label_mismatch labelled=\(raw.conversationID) actual=\(conversation.serverID) kind=\(raw.kind) cursor=\(raw.cursor)")
+        }
+        return conversation
+    }
+
+    /// The server's label names a conversation of another group and no conversation has this item's group. Nothing is
     /// changed. The item is kept parked (not shown, never retried) rather than only deleted, so it can still be looked at.
     private func parkMislabelled(_ raw: RawInboxRecord, db: Repository) throws -> AppliedResult {
         try park(raw, reason: "group_mismatch", db: db)
@@ -127,8 +141,15 @@ public struct IncomingHandler: Sendable {
     static func pendingNoticeKey(_ deviceID: String) -> String { pendingNoticePrefix + deviceID }
 
     /// Device lines and the safety number for the conversation of `raw` (Design 19, 20), after its epoch is stored.
-    private func updateMembership(_ keys: [MemberKey]?, conversation: ConversationRecord?, db: Repository) throws -> AppliedResult? {
+    private func updateMembership(
+        _ keys: [MemberKey]?, conversation: ConversationRecord?, raw: RawInboxRecord, db: Repository
+    ) throws -> AppliedResult? {
         guard let keys, let conversation else { return nil }
+        // A member list holding an identity that is not `"<account>/<device>"` is never stored or read as accounts:
+        // the item is kept parked and the conversation is flagged (`Membership.apply` does the flagging).
+        if keys.contains(where: { !MLSIdentity.isValid($0.identity) }) {
+            try park(raw, reason: "invalid_member_identity", db: db)
+        }
         let change = try membership.apply(keys: keys, conversation: conversation, db: db)
         // Written in the caller's transaction, with the new members and the deleted raw item: the notice
         // survives a kill before it is shown. `InboxProcessor` clears the marker after posting it.
@@ -185,9 +206,9 @@ public struct IncomingHandler: Sendable {
         sender: String, plaintext: Data, raw: RawInboxRecord, conversation: ConversationRecord, db: Repository,
         knownGroupAccounts: Set<String> = []
     ) throws -> AppliedResult {
-        let parts = sender.split(separator: "/", maxSplits: 1).map(String.init)
-        let account = parts.first ?? raw.senderAccount
-        let device = parts.count > 1 ? parts[1] : raw.senderDevice
+        // The account and device come from the MLS sender alone (never from the server's item); an identity that is not
+        // `"<account>/<device>"` is dropped with no side effect.
+        guard let (account, device) = MLSIdentity.parse(sender) else { return .ignored }
         let envelope = ContentEnvelope.decode(plaintext)
         let chatID = conversation.chatID
         if ChatID.isGroup(chatID), try !Self.groupAccepts(account: account, chatID: chatID, known: knownGroupAccounts, db: db) {

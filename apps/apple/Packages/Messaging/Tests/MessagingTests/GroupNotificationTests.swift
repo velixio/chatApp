@@ -108,7 +108,8 @@ private struct GroupPush {
 
     @Test func aReactionNamesTheReactorUnderTheGroupName() async throws {
         let g = try await GroupPush()
-        let outcome = try await g.process(.react(target: "x", emoji: "👍"))
+        _ = try await g.process(.text("hi", replyTo: nil), id: "t1")
+        let outcome = try await g.process(.react(target: "t1", emoji: "👍"), id: "r1")
         #expect(outcome == .show(title: "Book club", body: "Ana: Reacted 👍", threadID: "g:conv-g"))
     }
 
