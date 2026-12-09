@@ -530,6 +530,7 @@ public struct CallSessionMachine: Sendable {
                 fx += relayOnlyBeforeRestart()
                 fx.append(.sendSignal(CallSignalPayload(kind: .renegotiate, callID: callID)))   // callee asks; no SDP
             case .recovered:
+                escalation.recovered()
                 markActive()
                 update { $0.phase = .active; $0.banner = nil }
                 fx.append(.publish(state))

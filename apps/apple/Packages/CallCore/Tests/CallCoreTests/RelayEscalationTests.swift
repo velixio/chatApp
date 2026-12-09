@@ -46,6 +46,19 @@ private func isRestartOffer(_ e: CallEffect) -> Bool { if case .makeOffer(_, tru
         #expect(e.isRelayOnly)
         #expect(e.restartStarted() == nil)   // announced once
         #expect(e.isRelayOnly)
+        e.recovered()
+        #expect(e.isRelayOnly)
+        for _ in 0..<5 { #expect(e.restartStarted() == nil) }
+    }
+
+    @Test func recoveryResetsTheCountBeforeTheSwitch() {
+        var e = RelayEscalation(relayAvailable: true)
+        #expect(e.restartStarted() == nil)
+        #expect(e.restartStarted() == nil)
+        e.recovered()
+        #expect(e.restartStarted() == nil)
+        #expect(e.restartStarted() == nil)
+        #expect(e.restartStarted() == 3)
     }
 
     @Test func noRelayNeverSwitches() {
@@ -95,19 +108,40 @@ private func isRestartOffer(_ e: CallEffect) -> Bool { if case .makeOffer(_, tru
         #expect(all[2].contains(.setRelayOnly(attempt: 3)))
     }
 
-    @Test func pathChangeWhileConnectedIsNotAnAttempt() {
-        var (m, _) = activeCaller(relay: true)
-        for _ in 0..<4 { #expect(!m.handle(.pathChanged).contains(where: isRelayOnly)) }
+    @Test func pathChangesWhileConnectedDoNotCountTowardsTheSwitch() {
+        var (m, clock) = activeCaller(relay: true)
+        for _ in 0..<4 {
+            clock.advance(6)
+            #expect(!m.handle(.pathChanged).contains(where: isRelayOnly))
+        }
+        clock.advance(6)   // the last path-change offer is no longer outstanding
+        _ = m.handle(.media(.iceState(.disconnected)))
+        var seen: [[CallEffect]] = []
+        for t in [2.5, 5.0, 5.0] { clock.advance(t); seen.append(m.handle(.tick)) }
+        #expect(!seen[0].contains(where: isRelayOnly) && !seen[1].contains(where: isRelayOnly))
+        #expect(seen[2].contains(.setRelayOnly(attempt: 3)))
     }
 
-    @Test func switchIsAnnouncedOnceAcrossRecovery() {
+    @Test func countIsPerEpisode() {
+        var (m, clock) = activeCaller(relay: true)
+        _ = m.handle(.media(.iceState(.disconnected)))
+        for t in [2.5, 5.0] { clock.advance(t); _ = m.handle(.tick) }   // restarts 1 and 2
+        _ = m.handle(.media(.iceState(.connected)))                     // recovered on restart 2
+        clock.advance(10)
+        _ = m.handle(.media(.iceState(.disconnected)))
+        var seen: [[CallEffect]] = []
+        for t in [2.5, 5.0, 5.0] { clock.advance(t); seen.append(m.handle(.tick)) }
+        #expect(!seen[0].contains(where: isRelayOnly) && !seen[1].contains(where: isRelayOnly))
+        #expect(seen[2].contains(.setRelayOnly(attempt: 3)))
+    }
+
+    @Test func relayOnlyStaysOnAfterRecovery() {
         var (m, clock) = activeCaller(relay: true)
         _ = m.handle(.media(.iceState(.disconnected)))
         for t in [2.5, 5.0, 5.0] { clock.advance(t); _ = m.handle(.tick) }
         _ = m.handle(.media(.iceState(.connected)))
         clock.advance(10)
         _ = m.handle(.media(.iceState(.disconnected)))
-        clock.advance(2.5)
-        #expect(!m.handle(.tick).contains(where: isRelayOnly))
+        for t in [2.5, 5.0, 5.0, 5.0] { clock.advance(t); #expect(!m.handle(.tick).contains(where: isRelayOnly)) }
     }
 }

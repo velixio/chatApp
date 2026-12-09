@@ -357,11 +357,11 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
     var audioSenderHasTrackForTesting: Bool { lock.withLock { audioSender }?.track != nil }
 
     /// Reconnect through the relay: the next ICE restart gathers and uses relay candidates only. One-way for the call.
-    public func setRelayOnly() async {
-        guard let pc = lock.withLock({ self.pc }) else { return }
+    public func setRelayOnly() async -> Bool {
+        guard let pc = lock.withLock({ self.pc }) else { return false }
         let config = pc.configuration
         config.iceTransportPolicy = .relay
-        pc.setConfiguration(config)
+        return pc.setConfiguration(config)
     }
 
     public func makeOffer(receive: AudioProfile, iceRestart: Bool) async throws -> String {

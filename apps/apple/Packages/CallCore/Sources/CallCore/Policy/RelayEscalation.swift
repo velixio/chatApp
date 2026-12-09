@@ -13,6 +13,9 @@ public struct RelayEscalation: Sendable, Equatable {
 
     public mutating func setRelayAvailable(_ on: Bool) { relayAvailable = on }
 
+    /// The call connected again: the next reconnect starts a new episode. Relay-only, once on, stays on.
+    public mutating func recovered() { attempts = 0 }
+
     /// Counts one reconnect restart. Returns the attempt number when the call must switch to relay-only now
     /// (once per call), otherwise nil.
     public mutating func restartStarted() -> Int? {

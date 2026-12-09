@@ -572,8 +572,8 @@ public final class CallRunner {
             quality?.noteVideo(tier: tier, ceiling: ceiling)
             await media?.setVideo(tier, ceiling: ceiling)
         case .setRelayOnly(let attempt):
-            await media?.setRelayOnly()
-            AppEvent.log(.calls, "reconnect", .ok, .kind("relayOnly"), .attempt(attempt))
+            let done = await media?.setRelayOnly() ?? false
+            AppEvent.log(.calls, "reconnect", done ? .ok : .fail, .kind("relayOnly"), .attempt(attempt))
         case .setMuted(let on): await media?.setMuted(on)
         case .setNoiseSuppression(let mode): await media?.setNoiseSuppression(mode)
         case .closeMedia:
