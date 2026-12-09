@@ -20,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -433,6 +434,17 @@ class IncomingCallTest {
         d.m.handle(CallEvent.LocalOffer(sdp(MY_FP)))
         d.m.handle(CallEvent.Answer(true))
         assertTrue(d.m.state?.videoOffForData == false)
+    }
+
+    @Test fun noHintAfterThePersonTurnsVideoOnThenOffAgain() {
+        val c = CallContext(server, UserSettings(call = CallSettings(callDataMode = ModePreference.Fixed(CoreMode.DataSaver))), NetworkType.Wifi, true)
+        val r = ringing(video = true, context = c)
+        r.m.handle(CallEvent.LocalOffer(sdp(MY_FP)))
+        r.m.handle(CallEvent.Answer(true))
+        assertEquals(org.example.app.core.calls.VideoHint.OffForDataModeNotMobile, org.example.app.core.calls.VideoHint.of(r.m.state!!))
+        r.m.handle(CallEvent.SetVideo(true))
+        r.m.handle(CallEvent.SetVideo(false))
+        assertNull(org.example.app.core.calls.VideoHint.of(r.m.state!!))
     }
 
     private fun callerConnected(clock: ManualClock = ManualClock()): CallMachine {

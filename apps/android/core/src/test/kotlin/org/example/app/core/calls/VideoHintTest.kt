@@ -7,12 +7,17 @@ import kotlin.test.assertNull
 class VideoHintTest {
     private fun call(
         phase: CallPhase = CallPhase.Active, videoCall: Boolean = true, videoOn: Boolean = false,
-        banner: CallBanner? = null, offForData: Boolean = false,
-    ) = CallState("bob", phase, videoCall, videoOn, DataMode.DataSaver, NetworkType.Mobile, banner = banner, videoOffForData = offForData)
+        banner: CallBanner? = null, offForData: Boolean = false, network: NetworkType = NetworkType.Mobile,
+    ) = CallState("bob", phase, videoCall, videoOn, DataMode.DataSaver, network, banner = banner, videoOffForData = offForData)
 
     @Test fun offForDataModeOnlyForThatReason() {
         assertEquals(VideoHint.OffForDataMode, VideoHint.of(call(offForData = true)))
         assertNull(VideoHint.of(call(offForData = false)))   // camera off for another reason (the person turned it off)
+    }
+
+    @Test fun notOnMobileDataUsesTheShorterLine() {
+        assertEquals(VideoHint.OffForDataModeNotMobile, VideoHint.of(call(offForData = true, network = NetworkType.Wifi)))
+        assertEquals("call_hint_video_off_data_any", VideoHint.OffForDataModeNotMobile.textKey)
     }
 
     @Test fun nothingWhenVideoIsOnOrNotAVideoCallOrEndedOrIncoming() {

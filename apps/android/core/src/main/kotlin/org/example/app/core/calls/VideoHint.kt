@@ -5,6 +5,9 @@ enum class VideoHint(val textKey: String) {
     /** Data saver or Ultra-low started the call with the camera off. */
     OffForDataMode("call_hint_video_off_data"),
 
+    /** Same, on Wi-Fi (a fixed Data saver or Ultra-low): the words "mobile" would be wrong. */
+    OffForDataModeNotMobile("call_hint_video_off_data_any"),
+
     /** The adaptor stopped video because the connection is too slow; it comes back by itself. */
     PausedSlowConnection("call_hint_video_paused"),
 
@@ -16,7 +19,7 @@ enum class VideoHint(val textKey: String) {
             if (call.isEnded || call.phase == CallPhase.Incoming || call.isVideoOn || !call.isVideoCall) return null
             return when {
                 call.banner == CallBanner.AudioOnly -> PausedSlowConnection
-                call.videoOffForData -> OffForDataMode
+                call.videoOffForData -> if (call.network == NetworkType.Mobile) OffForDataMode else OffForDataModeNotMobile
                 else -> null
             }
         }
