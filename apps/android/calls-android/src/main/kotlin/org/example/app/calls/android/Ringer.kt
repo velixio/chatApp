@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 
@@ -77,7 +78,7 @@ class SystemRinger(context: Context) : Ringer {
                     }
                 }
                 Alert.Vibrate -> {
-                    vibrator()?.vibrate(VibrationEffect.createWaveform(PATTERN, 0))
+                    vibrator()?.let { vibrateAsRingtone(it) }
                     vibrating = true
                 }
                 Alert.Silent -> Unit
@@ -110,6 +111,26 @@ class SystemRinger(context: Context) : Ringer {
         return alert(audio.ringerMode, notifications.currentInterruptionFilter, callsFromAnyone)
     }
 
+    /**
+     * Android 12+ ignores a vibration from the background unless its usage is ringtone, alarm or communication
+     * request, so the usage is set: `VibrationAttributes` from 33, `AudioAttributes` before.
+     */
+    @Suppress("DEPRECATION")
+    private fun vibrateAsRingtone(vibrator: Vibrator) {
+        val effect = VibrationEffect.createWaveform(PATTERN, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            vibrator.vibrate(effect, VibrationAttributes.Builder().setUsage(VibrationAttributes.USAGE_RINGTONE).build())
+        } else {
+            vibrator.vibrate(
+                effect,
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+        }
+    }
+
     @Suppress("DEPRECATION")
     private fun vibrator(): Vibrator? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -119,14 +140,32 @@ class SystemRinger(context: Context) : Ringer {
         }
 }
 
-/** The ringing call on screen and on the speaker, until it is answered, declined or ends. */
-class RingingCall(private val context: Context, private val ringer: Ringer) {
+/**
+ * The ringing call on screen and on the speaker, until it is answered, declined or ends. It rings only when there is
+ * a visible way to answer: the notification, or the app already on screen (its own incoming-call screen shows). With
+ * neither, the call does not ring; it stays open until the caller gives up and then ends as a missed call through
+ * the engine's usual path. The app is not started from the background here: neither Telecom's self-managed path
+ * nor a push wake-up is a documented exemption from Android's background activity start limits.
+ */
+class RingingCall(
+    private val context: Context,
+    private val ringer: Ringer,
+    private val appVisible: () -> Boolean = { appOnScreen(context) },
+) {
+    companion object {
+        /** The app has a visible activity now. */
+        fun appOnScreen(context: Context): Boolean {
+            val info = android.app.ActivityManager.RunningAppProcessInfo()
+            android.app.ActivityManager.getMyMemoryState(info)
+            return info.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        }
+    }
+
     @Volatile private var current: String? = null
 
     fun show(call: CallInfo) {
         current = call.callId
-        CallNotifications.showIncoming(context, call)
-        ringer.start()
+        if (CallNotifications.showIncoming(context, call) || appVisible()) ringer.start()
     }
 
     /** Stops the ringing of [callId]; does nothing when another call is the one ringing (a late end of an older call). */

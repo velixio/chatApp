@@ -94,6 +94,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AppGraphTest {
+    @org.junit.Before
+    fun resetCallService() = org.example.app.calls.android.CallService.resetForTest()
+
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
@@ -1156,6 +1159,7 @@ class AppGraphTest {
         val session = assertNotNull(graph.openSession())
         session.chatStore.settle()
         val app = shadowOf(context as android.app.Application)
+        var started: android.content.Intent? = null
         session.calls.ring(RingOutcome.Ring("c1", "bob", "Bob", video = false))
         waitFor { graph.callEngine.state.value?.phase == CallPhase.Incoming }
         if (refuseTelecom) {
@@ -1169,7 +1173,10 @@ class AppGraphTest {
             waitFor { graph.callEngine.state.value?.phase == CallPhase.Connecting }
             media.events.emit(MediaEvent.IceStateChanged(IceState.Connected))
             waitFor { graph.callEngine.state.value?.phase == CallPhase.Active }
-            if (refuseTelecom) assertEquals(CallService::class.java.name, app.nextStartedService?.component?.className)
+            if (refuseTelecom) {
+                started = app.nextStartedService
+                assertEquals(CallService::class.java.name, started?.component?.className)
+            }
         } else {
             assertNull(app.peekNextStartedService(), "no service while it rings")
         }
@@ -1177,7 +1184,12 @@ class AppGraphTest {
         assertTrue(telecom.open.isEmpty(), "Telecom connection")
         assertFalse(ringer.ringing, "ringtone")
         assertEquals(0, callNotifications(), "notification")
-        if (active && refuseTelecom) assertEquals(CallService::class.java.name, app.nextStoppedService?.component?.className)
+        if (active && refuseTelecom) {
+            // The start was never delivered: the end must not stopService (that would crash a real app); the start stops itself.
+            assertNull(app.nextStoppedService, "no stopService before the start is delivered")
+            val service = org.robolectric.Robolectric.buildService(CallService::class.java, started).create().startCommand(0, 1)
+            assertTrue(shadowOf(service.get()).isStoppedBySelf, "the call service")
+        }
         assertNull(app.peekNextStartedService(), "service")
         assertTrue(media.closed, "media")
         assertNull(graph.callEngine.state.value)

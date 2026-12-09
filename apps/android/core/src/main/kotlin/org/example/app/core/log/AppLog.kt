@@ -98,6 +98,9 @@ enum class LogOp(val area: LogArea, val op: String) {
     AppTask(LogArea.App, "task"),
 
     CallsRecord(LogArea.Calls, "record"),
+
+    /** The call service could not use the microphone foreground type it asked for (`from`/`to` are the type masks). */
+    CallsForeground(LogArea.Calls, "foreground"),
 }
 
 /** A fixed vocabulary for the `kind` and `reason` keys. */
