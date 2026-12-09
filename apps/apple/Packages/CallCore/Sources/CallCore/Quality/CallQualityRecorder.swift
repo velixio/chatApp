@@ -193,7 +193,7 @@ public struct CallQualityRecorder: Sendable {
         return CallQualityRecord(
             startedAt: startedAt, role: role, video: video,
             outcome: outcome(reason, connected: connected), endReason: endReason(reason, waited: waited),
-            setupMs: connectedAt.map { max(0, Int($0.timeIntervalSince(setupStart) * 1000)) },
+            setupMs: connectedAt.map { max(0, Int(($0.timeIntervalSince(setupStart) * 1000).rounded())) },
             durationS: connectedAt.map { max(0, Int(at.timeIntervalSince($0))) } ?? 0,
             pathLocal: lastPath?.local, pathRemote: lastPath?.remote, relayProto: lastPath?.proto,
             pathChanges: pathChanges, iceDisconnects: iceDisconnects,
