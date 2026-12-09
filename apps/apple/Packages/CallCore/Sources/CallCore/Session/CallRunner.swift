@@ -21,12 +21,24 @@ public final class CallRunner {
     private let log: @Sendable (String) -> Void
     private let tickInterval: Duration
     private let statsEveryTicks: Int
+    private let hangupRetry: HangupRetry
 
     private var media: MediaSession?
     /// Early video, caller: one preview connection per ringing callee device, with the task that feeds its events in.
     private var previews: [String: (session: MediaSession, events: Task<Void, Never>)] = [:]
     private var iceConfig: (servers: [IceServer], policy: IceTransportPolicy)?
     private var tail: Task<Void, Never>?
+    /// Batches queued on `tail` that have not started: a local hang-up prunes them (`HangupOrdering`).
+    private final class Batch { var effects: [CallEffect]; init(_ e: [CallEffect]) { effects = e } }
+    private var unstarted: [Batch] = []
+    /// The hang-up goes out beside the queue, not behind it.
+    private var hangupTask: Task<Void, Never>?
+    /// Called when a hang-up starts to be sent and when it has been sent or given up (the iPhone holds a background
+    /// task between the two so the app is not suspended with the hang-up unsent).
+    public var hangupStarted: (@MainActor () -> Void)?
+    public var hangupSettled: (@MainActor () -> Void)?
+    private var lastInput: CallInput?
+    private var endLogged = false
     /// The ring goes out beside the media setup, not behind it; later signals to the peer wait for it.
     private var inviteTask: Task<Void, Never>?
     private var ticker: Task<Void, Never>?
@@ -44,7 +56,7 @@ public final class CallRunner {
     public init(context: CallContext, callID: String, contactID: String,
                 signaling: CallSignaling, sealer: CallSignalSealer, clock: Clock,
                 makeMedia: @escaping @MainActor () -> MediaSession,
-                tickInterval: Duration = .milliseconds(500), statsEveryTicks: Int = 4,
+                tickInterval: Duration = .milliseconds(500), statsEveryTicks: Int = 4, hangupRetry: HangupRetry = .standard,
                 publish: @escaping @MainActor (CallState?) -> Void,
                 record: @escaping @MainActor (CallSummary, String, Bool, Date) -> Void,
                 onStats: @escaping @MainActor (MediaStats) -> Void = { _ in },
@@ -55,6 +67,7 @@ public final class CallRunner {
         self.signaling = signaling; self.sealer = sealer; self.clock = clock
         self.makeMedia = makeMedia; self.publish = publish; self.record = record
         self.onStats = onStats; self.log = log
+        self.hangupRetry = hangupRetry
         self.tickInterval = tickInterval; self.statsEveryTicks = max(1, statsEveryTicks)
     }
 
@@ -65,6 +78,7 @@ public final class CallRunner {
 
     /// Feeds the machine and runs what it asks for. State changes and history go out at once; I/O is queued in order.
     public func handle(_ input: CallInput) {
+        lastInput = input
         notePhase(for: input)
         process(machine.handle(input))
         firePendingRestart()
@@ -171,8 +185,18 @@ public final class CallRunner {
             }
         }
         if publishState { publish(machine.state) }
+        logEndOnce()
         if !queued.isEmpty { enqueue(queued) }
         if machine.state != nil, !isFinished { startTicker() }
+    }
+
+    /// `calls.end ok reason=<reason> by=<local|remote|timeout>`, once per call. No call ID, no peer.
+    private func logEndOnce() {
+        guard !endLogged, case .ended(let reason)? = machine.state?.phase else { return }
+        endLogged = true
+        let by = CallEndLog.by(reason: reason, input: lastInput ?? .tick)
+        AppEvent.log(.calls, "end", .ok, .reason(CallEndLog.reason(reason)), .by(by))
+        if reason == .connectionLost { AppEvent.log(.calls, "reconnect", .fail, .reason("timeout")) }
     }
 
     /// A server event for this call. Payloads are opened (by the contact's account) before the machine sees them,
@@ -247,11 +271,12 @@ public final class CallRunner {
     /// Waits until every queued effect (and the inputs they cause) has run.
     public func settled() async {
         while true {
-            let t = tail, i = inviteTask
-            guard t != nil || i != nil else { return }
+            let t = tail, i = inviteTask, h = hangupTask
+            guard t != nil || i != nil || h != nil else { return }
             await t?.value
             await i?.value
-            if tail == t, inviteTask == i { return }
+            await h?.value
+            if tail == t, inviteTask == i, hangupTask == h { return }
         }
     }
 
@@ -282,12 +307,78 @@ public final class CallRunner {
             }
             if effects.isEmpty { return }
         }
+        let split = HangupOrdering.split(effects)
+        if split.hangup {
+            // The call ended here: queued offers, candidates and restarts no longer matter, and the hang-up must not wait
+            // behind them.
+            for b in unstarted { b.effects = HangupOrdering.pruned(b.effects) }
+            startHangup()
+            effects = split.rest
+            if effects.isEmpty { return }
+        }
+        let batch = Batch(effects)
+        unstarted.append(batch)
         let previous = tail
         tail = Task { [weak self] in
             await previous?.value
             guard let self else { return }
-            await self.run(effects, generation: gen)
+            self.unstarted.removeAll { $0 === batch }
+            await self.run(batch.effects, generation: gen)
         }
+    }
+
+    /// Sends the hang-up after the ring (the server must know the call), again whenever the send fails because the
+    /// socket is down or silent, until `hangupRetry.budget` is used up. A server answer ends it: a hang-up for a call
+    /// the server already ended is answered "not found" or "bad request" and sends nothing to the peer.
+    private func startHangup() {
+        let previous = hangupTask
+        hangupStarted?()
+        hangupTask = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            await self.deliverHangup()
+            self.hangupSettled?()
+        }
+    }
+
+    private func deliverHangup() async {
+        await inviteTask?.value
+        let clock = ContinuousClock()
+        let started = clock.now
+        var attempt = 0
+        while true {
+            attempt += 1
+            let elapsed = clock.now - started
+            do {
+                let signaling = self.signaling, id = callID
+                try await Self.withLimit(hangupRetry.remaining(elapsed: elapsed)) { try await signaling.hangup(callID: id) }
+                AppEvent.log(.calls, "hangup", .ok, .ms(Self.ms(clock.now - started)), .attempt(attempt))
+                return
+            } catch is CancellationError {
+                return
+            } catch {
+                let now = clock.now - started
+                let wait = (error is TimedOut || HangupRetry.shouldRetry(error)) ? hangupRetry.wait(elapsed: now) : nil
+                if let wait {
+                    AppEvent.log(.calls, "hangup", .retry, .attempt(attempt), .err(error))
+                    try? await Task.sleep(for: wait)
+                    if Task.isCancelled { return }
+                    continue
+                }
+                if error as? CallError == .notFound {
+                    // The server answered: it no longer knows the call, so the peer is not waiting for this hang-up.
+                    AppEvent.log(.calls, "hangup", .ok, .ms(Self.ms(now)), .attempt(attempt))
+                } else {
+                    AppEvent.log(.calls, "hangup", .fail, .attempt(attempt), .err(error))
+                }
+                return
+            }
+        }
+    }
+
+    private static func ms(_ d: Duration) -> Int {
+        let c = d.components
+        return max(0, Int(c.seconds * 1000 + c.attoseconds / 1_000_000_000_000_000))
     }
 
     private func run(_ effects: [CallEffect], generation gen: Int) async {
@@ -341,7 +432,7 @@ public final class CallRunner {
             phase("answer.sent")
         case .sendSignal(let p): await inviteTask?.value; try await signaling.signal(callID: callID, payload: try await sealer.seal(p, to: contactID))
         case .sendDecline: await inviteTask?.value; try await signaling.decline(callID: callID)
-        case .sendHangup: await inviteTask?.value; try await signaling.hangup(callID: callID)
+        case .sendHangup: break   // sent by `startHangup`, outside the queue
         case .makeOffer(let receive, let restart):
             guard let m = media else { throw RunnerError.noMedia }
             handle(.localOffer(try await m.makeOffer(receive: receive, iceRestart: restart)))
