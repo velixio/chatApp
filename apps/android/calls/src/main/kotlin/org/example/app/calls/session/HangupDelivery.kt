@@ -6,8 +6,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.example.app.contracts.ServerException
 import org.example.app.core.calls.CallEndReason
 
-/** A frame waiting to go to the server, with the call it belongs to. */
-data class OutFrame(val callID: String, val frame: CallEffect.SendFrame)
+/** A frame waiting to go to the server, with the call it belongs to and its sealed payload (null for a hang-up). */
+class OutFrame(val callID: String, val frame: CallEffect.SendFrame, val sealed: ByteArray? = null)
 
 /**
  * The call frames waiting for the socket, in order (all but the invite, which goes beside the media setup). A hang-up

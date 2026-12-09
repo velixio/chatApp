@@ -58,6 +58,8 @@ data class CallState(
 /** Runs calls. `SimulatedCallEngine` now; the WebRTC engine after Phase 0. `state` is null when there is no call. */
 interface CallEngine {
     val state: StateFlow<CallState?>
+    /** True while a hang-up is still being sent (it is tried again for up to 10 s): the app keeps its socket open and the call service running. */
+    val hangupPending: StateFlow<Boolean> get() = NoHangupPending
     fun start(contactId: String, video: Boolean)
     fun answer(video: Boolean)
     fun decline()
@@ -72,3 +74,5 @@ interface CallEngine {
     /** The incoming-call screen is on screen (true) or gone (false): only then can a caller's video be shown before the answer. */
     fun setPreviewVisible(visible: Boolean) {}
 }
+
+private val NoHangupPending: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false)
