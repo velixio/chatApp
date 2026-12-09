@@ -288,10 +288,23 @@ public final class CallRunner {
     public func shutdown() async {
         if !isFinished { handle(.hangup) }
         // A hang-up that cannot get out (no network) must not hold up sign-out.
+        await bounded { await self.settled() }
+        hangupTask?.cancel()
+    }
+
+    /// Before the connection is stopped without a sign-out: gives a pending hang-up up to the shutdown limit to get out,
+    /// then makes it give up at once, so it never retries against a connection that is gone.
+    public func finishHangup() async {
+        guard hangupTask != nil else { return }
+        await bounded { await self.hangupTask?.value }
+        hangupTask?.cancel()
+    }
+
+    private func bounded(_ work: @escaping @MainActor () async -> Void) async {
         let gate = Gate()
         let limit = shutdownLimit
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            Task { await self.settled(); gate.open(cont) }
+            Task { await work(); gate.open(cont) }
             Task { try? await Task.sleep(for: limit); gate.open(cont) }
         }
     }
@@ -348,9 +361,11 @@ public final class CallRunner {
     private func startHangup() {
         let previous = hangupTask
         hangupStarted?()
+        // The runner may be released before this task starts; `started` must still be balanced by `settled`.
+        let settled = hangupSettled
         hangupTask = Task { [weak self] in
             await previous?.value
-            guard let self else { return }
+            guard let self else { settled?(); return }
             await self.deliverHangup()
             self.hangupSettled?()
         }
@@ -362,6 +377,7 @@ public final class CallRunner {
         let started = clock.now
         var attempt = 0
         while true {
+            if Task.isCancelled { return }
             attempt += 1
             let elapsed = clock.now - started
             do {

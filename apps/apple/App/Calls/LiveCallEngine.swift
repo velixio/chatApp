@@ -109,6 +109,9 @@ final class LiveCallEngine {
         await runner?.shutdown()
     }
 
+    /// Before the connection is stopped without a sign-out: a pending hang-up gets a short time to get out, then gives up.
+    func finishHangup() async { await runner?.finishHangup() }
+
     // MARK: - Settings and network
 
     func update(server: ServerPolicy, settings: UserSettings) {

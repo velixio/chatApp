@@ -48,7 +48,17 @@ import AppCore
         #expect(HangupRetry.shouldRetry(Net()))
         #expect(!HangupRetry.shouldRetry(CallError.notFound))
         #expect(!HangupRetry.shouldRetry(CallError.suspended))
+        #expect(!HangupRetry.shouldRetry(CallError.rejected))
+        #expect(HangupRetry.shouldRetry(CallError.notConnected))
         #expect(!HangupRetry.shouldRetry(CancellationError()))
+    }
+
+    @Test func serverRepliesAreFinalAndTransportFailuresAreNot() {
+        #expect(HangupRetry.serverReply(code: "network") == nil)
+        #expect(HangupRetry.serverReply(code: "timeout") == nil)
+        #expect(HangupRetry.serverReply(code: "bad_request") == .rejected)
+        #expect(HangupRetry.serverReply(code: "not_found") == .notFound)
+        #expect(HangupRetry.serverReply(code: "calls_disabled") == .disabled)
     }
 
     @Test func endLogWords() {

@@ -326,6 +326,38 @@ private func waitFor(_ cond: @Sendable () async -> Bool) async -> Bool {
         await rig.conn.stop()
     }
 
+    @Test func aFailedProbeReconnectsWithoutTheBackoffWait() async {
+        let rig = await Rig()
+        await rig.startConnected()
+        await rig.socket.setHangPings(true)
+        let probe = Task { await rig.conn.probe() }
+        #expect(await rig.clock.waitForSleepers(3))
+        rig.clock.advance(by: .seconds(2))
+        #expect(await probe.value == false)
+        // no `.waiting`: straight to connecting and connected, with no timer advanced
+        #expect(await rig.next(2) == [.connecting, .connected])
+        await rig.conn.stop()
+    }
+
+    @Test func reconnectIfConnectedReconnectsAtOnce() async {
+        let rig = await Rig()
+        await rig.startConnected()
+        await rig.conn.reconnectIfConnected()
+        #expect(await rig.socket.clientCloseCode != nil)
+        #expect(await rig.next(2) == [.connecting, .connected])
+        await rig.conn.stop()
+    }
+
+    @Test func reconnectIfConnectedNeverRevivesAStoppedConnection() async {
+        let rig = await Rig()
+        await rig.startConnected()
+        await rig.conn.stop()
+        let sockets = await rig.transport.sockets.count
+        await rig.conn.reconnectIfConnected()
+        #expect(await rig.conn.probe() == false)
+        #expect(await rig.transport.sockets.count == sockets)
+    }
+
     @Test func probeWithoutASocketIsFalse() async {
         let rig = await Rig()
         #expect(await rig.conn.probe() == false)

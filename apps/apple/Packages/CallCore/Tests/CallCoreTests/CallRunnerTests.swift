@@ -503,4 +503,60 @@ private final class FlakyIceSignaling: CallSignaling, @unchecked Sendable {
         #expect(ContinuousClock.now - t < .seconds(1))
         r.signaling.socketDead = false
     }
+
+    @Test func aServerReplyToASignalIsFinal() async {
+        let r = Rig(signalRetry: HangupRetry(budget: .seconds(2), interval: .milliseconds(5), attemptLimit: .seconds(2)))
+        await activeCall(r)
+        let attempts = r.signaling.signalAttempts
+        r.signaling.failSignals(5, with: CallError.rejected)
+        r.media.emit(.localCandidate(IceCandidate(sdp: "candidate:1 1 udp 1 10.0.0.1 5000 typ host", sdpMid: "0", sdpMLineIndex: 0)))
+        try? await Task.sleep(for: .milliseconds(100))
+        await r.runner.settled()
+        #expect(r.signaling.signalAttempts == attempts + 1)
+    }
+
+    @Test func aRejectedHangupIsNotRetried() async {
+        let r = makeRig()
+        await activeCall(r)
+        r.signaling.failHangups(5, with: CallError.rejected)
+        r.runner.handle(.hangup)
+        await r.runner.settled()
+        #expect(r.signaling.hangupAttempts == 1)
+    }
+
+    @Test func shutdownMakesAStuckHangupGiveUp() async {
+        let r = Rig(hangupRetry: HangupRetry(budget: .seconds(10), interval: .milliseconds(5), attemptLimit: .milliseconds(20)),
+                    shutdownLimit: .milliseconds(50))
+        await activeCall(r)
+        r.signaling.failHangups(1_000)
+        var settled = 0
+        r.runner.hangupSettled = { settled += 1 }
+        await r.runner.shutdown()
+        let attempts = r.signaling.hangupAttempts
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(r.signaling.hangupAttempts <= attempts + 1)
+        #expect(settled == 1)
+    }
+
+    @Test func finishHangupWaitsForTheSendThenReturns() async {
+        let r = makeRig()
+        await activeCall(r)
+        r.signaling.failHangups(2)
+        r.runner.handle(.hangup)
+        await r.runner.finishHangup()
+        #expect(r.frames().filter { $0 == "call.hangup" }.count == 1)
+    }
+
+    @Test func aRunnerReleasedBeforeTheHangupTaskStartsStillBalancesTheCallbacks() async {
+        let r = makeRig()
+        await activeCall(r)
+        var events: [String] = []
+        r.runner.hangupStarted = { events.append("start") }
+        r.runner.hangupSettled = { events.append("done") }
+        r.runner.handle(.hangup)
+        r.runner = nil
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(events.first == "start")
+        #expect(events.filter { $0 == "done" }.count == 1)
+    }
 }

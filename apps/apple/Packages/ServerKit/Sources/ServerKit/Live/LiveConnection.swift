@@ -17,6 +17,8 @@ public actor LiveConnection {
     private var runID = 0
     private var channel: (any WebSocketChannel)?
     private var stable = false
+    /// Set when this device itself closes a socket it found dead: the first reconnect after it has no back-off wait.
+    private var reconnectAtOnce = false
 
     private var nextID = 0
     private var pending: [String: CheckedContinuation<Data?, Error>] = [:]
@@ -95,7 +97,19 @@ public actor LiveConnection {
     /// reconnects it at once.
     public func probe() async -> Bool {
         guard state == .connected, let ch = channel else { return false }
-        return await Self.pong(ch, clock, seconds: 2)
+        reconnectAtOnce = true
+        let ok = await Self.pong(ch, clock, seconds: 2)
+        if ok { reconnectAtOnce = false }
+        return ok
+    }
+
+    /// For a caller whose send got no reply: closes the connected socket so the run loop connects afresh, with no
+    /// wait. Does nothing unless the loop is running and a socket is connected: a connect in progress is not
+    /// interrupted, and a connection that was stopped (sign-out, `stop()`) is never revived.
+    public func reconnectIfConnected() async {
+        guard runTask != nil, state == .connected, let ch = channel else { return }
+        reconnectAtOnce = true
+        await ch.close(code: 1001)
     }
 
     // MARK: - Run loop
@@ -188,6 +202,13 @@ public actor LiveConnection {
             default: break
             }
             if stable { backoff.reset(); stable = false }
+            if reconnectAtOnce {
+                // We closed the dead socket ourselves (a failed probe): the server is not to blame, so no wait this once.
+                reconnectAtOnce = false
+                attempts += 1
+                AppEvent.log(.socket, "reconnect", .retry, .attempt(attempts), .waitMs(0))
+                continue
+            }
             let wait = backoff.next()
             attempts += 1
             AppEvent.log(.socket, "reconnect", .retry, .attempt(attempts), .waitMs(Int(wait * 1000)))

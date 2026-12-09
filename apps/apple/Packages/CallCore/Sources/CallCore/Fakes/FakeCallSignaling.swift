@@ -27,6 +27,9 @@ public final class FakeCallSignaling: CallSignaling, @unchecked Sendable {
     private var _dead = false
     private var _reconnects = 0
     private var _signalFailures = 0
+    private var _signalError: Error?
+    public var signalAttempts: Int { lock.lock(); defer { lock.unlock() }; return _signalAttemptCount }
+    private var _signalAttemptCount = 0
     /// While true, hang-ups and signals get no reply at all (a silently dead socket) until `reconnect()`.
     public var socketDead: Bool {
         get { lock.lock(); defer { lock.unlock() }; return _dead }
@@ -34,7 +37,7 @@ public final class FakeCallSignaling: CallSignaling, @unchecked Sendable {
     }
     public var reconnects: Int { lock.lock(); defer { lock.unlock() }; return _reconnects }
     /// The next `n` signals fail at once (socket reconnecting).
-    public func failSignals(_ n: Int) { lock.lock(); _signalFailures = n; lock.unlock() }
+    public func failSignals(_ n: Int, with error: Error? = nil) { lock.lock(); _signalFailures = n; _signalError = error; lock.unlock() }
     public func reconnect() async { lock.withLock { _reconnects += 1; _dead = false } }
     /// The next `n` hang-ups fail with `error` (default: a transport failure) before one succeeds.
     public func failHangups(_ n: Int, with error: Error? = nil) { lock.lock(); _hangupFailures = n; _hangupError = error; lock.unlock() }
@@ -54,11 +57,12 @@ public final class FakeCallSignaling: CallSignaling, @unchecked Sendable {
     public func answer(callID: String, payload: Data) async throws { record("call.answer", callID, payload) }
     public func signal(callID: String, payload: Data) async throws {
         while holdSignals || socketDead { try await Task.sleep(for: .milliseconds(2)) }
-        let fail = lock.withLock { () -> Bool in
-            guard _signalFailures > 0 else { return false }
-            _signalFailures -= 1; return true
+        let failure: Error?? = lock.withLock {
+            _signalAttemptCount += 1
+            guard _signalFailures > 0 else { return .none }
+            _signalFailures -= 1; return .some(_signalError)
         }
-        if fail { throw Unreachable() }
+        if let failure { throw failure ?? Unreachable() }
         record("call.signal", callID, payload)
     }
     public func decline(callID: String) async throws { record("call.decline", callID, nil) }

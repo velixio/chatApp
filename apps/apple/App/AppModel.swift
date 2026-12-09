@@ -1137,6 +1137,7 @@ final class AppModel {
             await liveCalls?.shutdown()
         }
         await messaging?.reconciler.disconnected()
+        await liveCalls?.finishHangup()   // a hang-up still on its way gets a moment; then it gives up for good
         await connection?.stop()
         connectionState = .idle
         if signedOut {   // drop the connection and its listeners

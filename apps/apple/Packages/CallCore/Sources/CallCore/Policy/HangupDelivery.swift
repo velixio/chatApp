@@ -41,9 +41,25 @@ public struct HangupRetry: Sendable, Equatable {
     /// A call signal sent while the socket is reconnecting waits this long for it, trying again every 100 ms.
     public static let signal = HangupRetry(budget: .seconds(5), interval: .milliseconds(100), attemptLimit: .seconds(5))
 
-    /// True for a failure that means the server never got the hang-up (socket down, no reply in time). A `CallError`
-    /// is an answer from our own layer or the server's: sending again would not change it.
-    public static func shouldRetry(_ error: Error) -> Bool { !(error is CallError) && !(error is CancellationError) }
+    /// True only for a transport failure: the server never got the frame (socket down, no reply in time). Any reply
+    /// from the server is final (`CallError`, except `.notConnected`), for signals and hang-ups alike.
+    public static func shouldRetry(_ error: Error) -> Bool {
+        if error is CancellationError { return false }
+        if let e = error as? CallError { return e == .notConnected }
+        return true
+    }
+
+    /// Sorts an error code from the signaling layer: nil for a transport failure (`network`, `timeout`), otherwise the
+    /// server's reply as a `CallError`, which is final.
+    public static func serverReply(code: String) -> CallError? {
+        switch code {
+        case "network", "timeout": nil
+        case "calls_disabled": .disabled
+        case "not_found": .notFound
+        case "account_suspended": .suspended
+        default: .rejected
+        }
+    }
 
     /// The wait before the next attempt, or nil when the budget has run out.
     public func wait(elapsed: Duration) -> Duration? {
