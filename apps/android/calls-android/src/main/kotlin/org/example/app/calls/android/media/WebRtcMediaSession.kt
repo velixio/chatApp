@@ -140,6 +140,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     private var capturer: CameraVideoCapturer? = null
     private var textureHelper: SurfaceTextureHelper? = null
     private var capturing: VideoTier? = null // the tier whose format the camera runs at
+    @Volatile private var captureStarts = 0 // camera starts in this call (the call quality record counts the ones after the first)
     private var lastAdaptedTier: VideoTier? = null // the tier the video source output was last adapted to
     private var lastIcePath: String? = null
     private var sendProfile: AudioProfile? = null
@@ -589,7 +590,7 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
     override suspend fun stats(): MediaStats {
         val raw = rawStats()
         // The adaptor reads an estimate at the ceiling as capped.
-        return synchronized(lock) { aggregator.aggregate(raw).copy(bweCeiling = bweMax?.toDouble()) }
+        return synchronized(lock) { aggregator.aggregate(raw, sendingVideo = videoTrack?.enabled() == true).copy(bweCeiling = bweMax?.toDouble(), captureStarts = captureStarts) }
     }
 
     override suspend fun close() {
@@ -713,7 +714,10 @@ class WebRtcMediaSession(context: Context, private val settings: UserSettings) :
             }
         }
         cameraFailed.value = false
-        if (capturing == null) cam.startCapture(spec.width, spec.height, spec.fps) else cam.changeCaptureFormat(spec.width, spec.height, spec.fps)
+        if (capturing == null) {
+            cam.startCapture(spec.width, spec.height, spec.fps)
+            captureStarts++
+        } else cam.changeCaptureFormat(spec.width, spec.height, spec.fps)
         capturing = tier
     }
 
