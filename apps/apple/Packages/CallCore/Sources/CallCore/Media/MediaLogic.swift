@@ -106,6 +106,14 @@ public enum MediaLogic {
     }
 }
 
+/// The stats sample period, and the one place where seconds become samples (rules are written in seconds).
+public enum SamplePeriod {
+    /// `CallRunner` feeds a stats sample every 2 s.
+    public static let seconds = 2.0
+    /// Whole samples that cover `s` seconds, rounded up (3 s is 2 samples, 10 s is 5, 20 s is 10, 60 s is 30).
+    public static func samples(_ s: Double) -> Int { Int((s / seconds).rounded(.up)) }
+}
+
 /// One entry of an `RTCStatisticsReport`, flattened to numbers and strings.
 public struct RawStat: Sendable, Equatable {
     public var id: String, type: String
@@ -119,6 +127,9 @@ public struct RawStat: Sendable, Equatable {
 /// Turns raw stats entries into `MediaStats`. Keeps the previous inbound counters to give loss since the last sample.
 public struct MediaStatsAggregator: Sendable {
     private var lastReceived: Double = 0, lastLost: Double = 0
+    private var lastVideoBytes: Double = 0
+    /// Cumulative (packets sent, packets the peer reports lost) of the video stream, newest last: the loss window.
+    private var videoLossPoints: [(sent: Double, lost: Double)] = []
     public init() {}
 
     public mutating func aggregate(_ stats: [RawStat]) -> MediaStats {
@@ -135,6 +146,14 @@ public struct MediaStatsAggregator: Sendable {
             out.availableOutgoingBitrate = p.numbers["availableOutgoingBitrate"]
             out.roundTripTime = p.numbers["currentRoundTripTime"]
             if let lid = p.strings["localCandidateId"], let l = byId[lid] { out.usingRelay = l.strings["candidateType"] == "relay" }
+        }
+
+        // No pair round-trip time (some platforms): the peer's report of our video, else of our audio.
+        if out.roundTripTime == nil {
+            for k in ["video", "audio"] {
+                if let r = stats.first(where: { $0.type == "remote-inbound-rtp" && ($0.strings["kind"] ?? $0.strings["mediaType"]) == k }),
+                   let rtt = r.numbers["roundTripTime"] { out.roundTripTime = rtt; break }
+            }
         }
 
         var received = 0.0, lost = 0.0
@@ -161,11 +180,49 @@ public struct MediaStatsAggregator: Sendable {
             if let v = t.numbers["packetsSent"] { out.packetsSent = Int64(v) }
             if let v = t.numbers["packetsReceived"] { out.packetsReceived = Int64(v) }
         }
+        aggregateVideoSend(stats, into: &out)
+        if let p = CallDiagnostics.icePath(stats) {
+            out.pathLocal = p.local; out.pathRemote = p.remote; out.relayProto = p.relayProto
+        }
+        for s in stats {
+            switch (s.type, s.strings["kind"] ?? s.strings["mediaType"]) {
+            case ("inbound-rtp", "video"):
+                if let c = s.numbers["freezeCount"] { out.videoFreezeCount = Int(c) }
+                if let d = s.numbers["totalFreezesDuration"] { out.videoFreezeSeconds = d }
+            case ("outbound-rtp", "video"):
+                if let r = s.strings["qualityLimitationReason"] { out.sendLimit = r }
+            default: break
+            }
+        }
         let dRecv = received - lastReceived, dLost = max(0, lost - lastLost)
         if dRecv >= 0, dRecv + dLost > 0 { out.inboundLossFraction = dLost / (dRecv + dLost) }
         lastReceived = received; lastLost = lost
         return out
     }
+
+    /// Video send health: limit reason, target, bytes sent since the last sample, and the peer-reported loss of the sent
+    /// video over the last `lossWindowSeconds`. All nil when the report has no outbound video.
+    private mutating func aggregateVideoSend(_ stats: [RawStat], into out: inout MediaStats) {
+        func kind(_ s: RawStat) -> String? { s.strings["kind"] ?? s.strings["mediaType"] }
+        guard let o = stats.first(where: { $0.type == "outbound-rtp" && kind($0) == "video" }) else { return }
+                out.videoTargetBps = o.numbers["targetBitrate"]
+        if let bytes = o.numbers["bytesSent"] {
+            let delta = max(0, bytes - lastVideoBytes)
+            lastVideoBytes = bytes
+            out.videoSending = delta > 0
+            out.videoSentBps = delta * 8 / SamplePeriod.seconds
+        }
+        if let r = stats.first(where: { $0.type == "remote-inbound-rtp" && kind($0) == "video" }),
+           let lost = r.numbers["packetsLost"], let sent = o.numbers["packetsSent"] {
+            videoLossPoints.append((sent, lost))
+            if videoLossPoints.count > SamplePeriod.samples(Self.lossWindowSeconds) + 1 { videoLossPoints.removeFirst() }
+            if let first = videoLossPoints.first, videoLossPoints.count > 1, sent - first.sent > 0 {
+                out.videoLossFraction = min(1, max(0, (lost - first.lost) / (sent - first.sent)))
+            }
+        }
+    }
+
+    public static let lossWindowSeconds = 10.0
 }
 
 /// Decides when the peer's video starts or stops, from the inbound video frame counter sampled about once a second.

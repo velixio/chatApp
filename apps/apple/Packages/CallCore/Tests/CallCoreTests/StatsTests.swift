@@ -91,4 +91,29 @@ final class StatsTests: XCTestCase {
         let slow = [VideoSize(width: 640, height: 480, maxFps: 15), VideoSize(width: 1280, height: 720, maxFps: 24)]
         XCTAssertEqual(VideoFormatPicker.index(in: slow, for: .p720), 1)
     }
+
+    func testQualityFieldsFromTheReport() async {
+        let report = [
+            RawStat(id: "T", type: "transport", strings: ["selectedCandidatePairId": "P"]),
+            RawStat(id: "P", type: "candidate-pair", strings: ["localCandidateId": "L", "remoteCandidateId": "R"]),
+            RawStat(id: "L", type: "local-candidate", strings: ["candidateType": "relay", "protocol": "udp", "relayProtocol": "tls", "address": "203.0.113.9"]),
+            RawStat(id: "R", type: "remote-candidate", strings: ["candidateType": "srflx"]),
+            RawStat(id: "V", type: "inbound-rtp", numbers: ["freezeCount": 3, "totalFreezesDuration": 1.5], strings: ["kind": "video"]),
+            RawStat(id: "O", type: "outbound-rtp", strings: ["kind": "video", "qualityLimitationReason": "bandwidth"]),
+        ]
+        let s = await StatsSampler(source: Stub([report])).sample()
+        XCTAssertEqual(s.pathLocal, "relay")
+        XCTAssertEqual(s.pathRemote, "srflx")
+        XCTAssertEqual(s.relayProto, "tls")
+        XCTAssertEqual(s.videoFreezeCount, 3)
+        XCTAssertEqual(s.videoFreezeSeconds, 1.5)
+        XCTAssertEqual(s.sendLimit, "bandwidth")
+    }
+
+    func testQualityFieldsAbsentWithoutVideoOrPair() async {
+        let s = await StatsSampler(source: Stub([inbound(received: 1, lost: 0)])).sample()
+        XCTAssertNil(s.pathLocal)
+        XCTAssertNil(s.videoFreezeCount)
+        XCTAssertNil(s.sendLimit)
+    }
 }

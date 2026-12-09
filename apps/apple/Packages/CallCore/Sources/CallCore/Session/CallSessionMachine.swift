@@ -555,9 +555,12 @@ public struct CallSessionMachine: Sendable {
         return nil
     }
 
+    private static func logChange(_ c: TierChange?) { if let c { log(c.logLine) } }
+
     private mutating func stats(_ s: MediaStats) -> [CallEffect] {
         guard isLive, state?.phase == .active || state?.phase == .reconnecting else { return [] }
         let out = adaptor.ingest(s)
+        if let change = out.change { Self.log(change.logLine) }
         update {
             $0.effectiveMode = out.mode
             $0.quality = out.quality
@@ -610,7 +613,7 @@ public struct CallSessionMachine: Sendable {
         guard isLive else { return [] }
         let before = ownCeiling
         update { $0.inCallPreference = p }
-        adaptor.setCeiling(effectiveCeiling)
+        Self.logChange(adaptor.setCeiling(effectiveCeiling))
         let mode = adaptor.currentMode
         update { $0.effectiveMode = mode }
         var fx = syncMedia()
@@ -621,7 +624,7 @@ public struct CallSessionMachine: Sendable {
 
     private mutating func setVideo(_ on: Bool) -> [CallEffect] {
         guard isLive else { return [] }
-        adaptor.setVideoWanted(on)
+        Self.logChange(adaptor.setVideoWanted(on))
         let tier = adaptor.currentTier
         let mode = adaptor.currentMode
         update { $0.isVideoOn = tier != nil; $0.isVideoWanted = on; $0.effectiveMode = mode }
@@ -644,7 +647,7 @@ public struct CallSessionMachine: Sendable {
         let before = ownCeiling
         context = c
         guard isLive else { return [] }
-        adaptor.setCeiling(effectiveCeiling)
+        Self.logChange(adaptor.setCeiling(effectiveCeiling))
         let mode = adaptor.currentMode
         update { $0.network = c.network; $0.effectiveMode = mode }
         var fx = syncMedia()
@@ -783,7 +786,7 @@ public struct CallSessionMachine: Sendable {
 
     private mutating func setPeerCeiling(_ c: DataMode) {
         peerCeiling = c
-        adaptor.setCeiling(effectiveCeiling)
+        Self.logChange(adaptor.setCeiling(effectiveCeiling))
         let mode = adaptor.currentMode
         update { $0.effectiveMode = mode }
     }

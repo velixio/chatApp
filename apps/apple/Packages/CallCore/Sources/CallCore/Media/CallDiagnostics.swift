@@ -68,7 +68,12 @@ public enum CallDiagnostics {
     }
 
     /// The 2 s stats sample for video; nil when the report has no video stream at all.
-    public static func videoStatsLine(_ stats: [RawStat]) -> String? {
+    /// `derived` is the aggregated sample; it adds `loss=` (percent, last 10 s), `jitterMs=`, `rttMs=`, `targetKbps=` and
+    /// `sentKbps=` (what the encoder aims for and what really left). No addresses.
+    public static func videoStatsLine(_ stats: [RawStat], derived: MediaStats? = nil) -> String? {
+        func f(_ v: Double?, scale: Double, digits: Int = 0) -> String {
+            v.map { String(format: "%.\(digits)f", $0 * scale) } ?? "nil"
+        }
         func kind(_ s: RawStat) -> String? { s.strings["kind"] ?? s.strings["mediaType"] }
         func n(_ s: RawStat?, _ k: String) -> String { s?.numbers[k].map { String(Int64($0.rounded())) } ?? "nil" }
         func t(_ s: RawStat?, _ k: String) -> String { s?.strings[k] ?? "nil" }
@@ -91,7 +96,10 @@ public enum CallDiagnostics {
             + "pli=\(n(inn, "pliCount")) decoder=\(t(inn, "decoderImplementation")) "
             + "fps=\(n(inn, "framesPerSecond")) freezes=\(n(inn, "freezeCount")) freezeSecs=\(secs(inn, "totalFreezesDuration")) "
             + "dropped=\(n(inn, "framesDropped")) nack=\(n(inn, "nackCount"))] "
-            + "availableOutgoing=\(n(pair, "availableOutgoingBitrate"))"
+            + "availableOutgoing=\(n(pair, "availableOutgoingBitrate")) "
+            + "loss=\(f(derived?.videoLossFraction, scale: 100, digits: 1)) jitterMs=\(f(derived?.jitter, scale: 1000)) "
+            + "rttMs=\(f(derived?.roundTripTime, scale: 1000)) targetKbps=\(f(derived?.videoTargetBps, scale: 0.001)) "
+            + "sentKbps=\(f(derived?.videoSentBps, scale: 0.001))"
     }
 
     /// `iceState <state>`: every ICE connection state change.
@@ -104,7 +112,7 @@ public enum CallDiagnostics {
         return "icePath local=\(p.local) remote=\(p.remote) proto=\(p.proto)\(p.relayProto.map { " relayProto=\($0)" } ?? "") rtt=\(p.rtt)"
     }
 
-    fileprivate static func icePath(_ stats: [RawStat]) -> (local: String, remote: String, proto: String, relayProto: String?, rtt: String)? {
+    static func icePath(_ stats: [RawStat]) -> (local: String, remote: String, proto: String, relayProto: String?, rtt: String)? {
         guard let tid = stats.first(where: { $0.type == "transport" })?.strings["selectedCandidatePairId"],
               let pair = stats.first(where: { $0.id == tid }),
               let lid = pair.strings["localCandidateId"], let rid = pair.strings["remoteCandidateId"],
