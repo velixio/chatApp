@@ -38,10 +38,12 @@ func validDevice(name, platform string) error {
 // device ID and the new token. The token is 32 random bytes, base64url, and
 // only its SHA-256 is stored.
 func (m *Module) issueSession(ctx context.Context, tx pgx.Tx, accountID, deviceName, platform string) (deviceID, token string, err error) {
-	// Share-lock the account row so a suspension cannot slip in between this
-	// check and the commit.
+	// Lock the account row exclusively (FOR UPDATE, not FOR SHARE) so a
+	// suspension cannot slip in between this check and the commit, and so two
+	// sign-ins cannot both count the same devices in makeRoom. The lock order
+	// is account, then devices, as in account deletion.
 	var suspended bool
-	err = tx.QueryRow(ctx, `select suspended_at is not null from accounts where id = $1 for share`, accountID).Scan(&suspended)
+	err = tx.QueryRow(ctx, `select suspended_at is not null from accounts where id = $1 for update`, accountID).Scan(&suspended)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", core.ErrNotFound
 	}
