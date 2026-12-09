@@ -28,12 +28,88 @@ import Testing
         #expect(CallDiagnostics.videoStatsLine([RawStat(id: "a", type: "outbound-rtp", strings: ["kind": "audio"])]) == nil)
         let line = CallDiagnostics.videoStatsLine([
             RawStat(id: "o", type: "outbound-rtp", numbers: ["bytesSent": 1000, "framesEncoded": 5, "framesSent": 4, "targetBitrate": 90000,
-                                                           "frameWidth": 320, "frameHeight": 180],
+                                                           "frameWidth": 320, "frameHeight": 180, "framesPerSecond": 14.6,
+                                                           "qualityLimitationResolutionChanges": 2],
                     strings: ["kind": "video", "encoderImplementation": "VideoToolbox", "qualityLimitationReason": "none"]),
+            RawStat(id: "i", type: "inbound-rtp", numbers: ["bytesReceived": 500, "framesReceived": 9, "framesDecoded": 8, "pliCount": 1,
+                                                          "framesPerSecond": 29.7, "freezeCount": 3, "totalFreezesDuration": 1.25,
+                                                          "framesDropped": 4, "nackCount": 7],
+                    strings: ["kind": "video", "decoderImplementation": "VideoToolbox"]),
             RawStat(id: "t", type: "transport", strings: ["selectedCandidatePairId": "p"]),
             RawStat(id: "p", type: "candidate-pair", numbers: ["availableOutgoingBitrate": 75000]),
         ])
-        #expect(line == "videoStats out[bytesSent=1000 framesEncoded=5 framesSent=4 encoder=VideoToolbox limit=none target=90000 size=320x180] "
-                + "in[bytesReceived=nil framesReceived=nil framesDecoded=nil pli=nil decoder=nil] availableOutgoing=75000")
+        #expect(line == "videoStats out[bytesSent=1000 framesEncoded=5 framesSent=4 encoder=VideoToolbox limit=none target=90000 size=320x180 "
+                + "fps=15 resChanges=2] "
+                + "in[bytesReceived=500 framesReceived=9 framesDecoded=8 pli=1 decoder=VideoToolbox fps=30 freezes=3 freezeSecs=1.25 "
+                + "dropped=4 nack=7] availableOutgoing=75000")
+    }
+
+    @Test func videoStatsMissingFieldsReadNil() {
+        let line = CallDiagnostics.videoStatsLine([RawStat(id: "o", type: "outbound-rtp", strings: ["kind": "video"])])
+        #expect(line?.contains("fps=nil resChanges=nil]") == true)
+        #expect(line?.contains("in[bytesReceived=nil framesReceived=nil framesDecoded=nil pli=nil decoder=nil fps=nil freezes=nil freezeSecs=nil dropped=nil nack=nil]") == true)
+    }
+
+    private func pathStats(local: String, remote: String, proto: String = "udp", rtt: Double? = 0.0434) -> [RawStat] {
+        [
+            RawStat(id: "t", type: "transport", strings: ["selectedCandidatePairId": "p"]),
+            RawStat(id: "p", type: "candidate-pair", numbers: rtt.map { ["currentRoundTripTime": $0] } ?? [:],
+                    strings: ["localCandidateId": "l", "remoteCandidateId": "r"]),
+            RawStat(id: "l", type: "local-candidate", strings: ["candidateType": local, "protocol": proto, "address": "192.0.2.1", "ip": "192.0.2.1"]),
+            RawStat(id: "r", type: "remote-candidate", strings: ["candidateType": remote, "protocol": proto, "address": "198.51.100.2"]),
+        ]
+    }
+
+    @Test func icePathLineHasTypesOnly() {
+        let line = CallDiagnostics.icePathLine(pathStats(local: "srflx", remote: "relay"))
+        #expect(line == "icePath local=srflx remote=relay proto=udp rtt=43")
+        #expect(CallDiagnostics.icePathLine(pathStats(local: "host", remote: "host", proto: "tcp", rtt: nil)) == "icePath local=host remote=host proto=tcp rtt=nil")
+        #expect(line?.contains("192") != true)
+    }
+
+    @Test func icePathRelayAddsClientLeg() {
+        var stats = pathStats(local: "relay", remote: "host")
+        stats[2].strings["relayProtocol"] = "tls"
+        #expect(CallDiagnostics.icePathLine(stats) == "icePath local=relay remote=host proto=udp relayProto=tls rtt=43")
+        stats[2].strings["relayProtocol"] = "10.0.0.1"
+        #expect(CallDiagnostics.icePathLine(stats) == "icePath local=relay remote=host proto=udp relayProto=unknown rtt=43")
+        stats[2].strings["relayProtocol"] = nil
+        #expect(CallDiagnostics.icePathLine(stats) == "icePath local=relay remote=host proto=udp relayProto=unknown rtt=43")
+        // Not logged for non-relay local candidates.
+        var host = pathStats(local: "host", remote: "relay")
+        host[2].strings["relayProtocol"] = "udp"
+        #expect(CallDiagnostics.icePathLine(host) == "icePath local=host remote=relay proto=udp rtt=43")
+    }
+
+    @Test func icePathTrackerSeesRelayLegChange() {
+        var t = IcePathTracker()
+        var a = pathStats(local: "relay", remote: "host"); a[2].strings["relayProtocol"] = "udp"
+        var b = a; b[2].strings["relayProtocol"] = "tcp"
+        #expect(t.update(a) != nil)
+        #expect(t.update(b) != nil)
+    }
+
+    @Test func icePathUnknownValuesAreNotEchoed() {
+        let line = CallDiagnostics.icePathLine(pathStats(local: "203.0.113.9", remote: "host", proto: "weird"))
+        #expect(line == "icePath local=unknown remote=host proto=unknown rtt=43")
+    }
+
+    @Test func icePathNilWithoutSelectedPair() {
+        #expect(CallDiagnostics.icePathLine([]) == nil)
+        #expect(CallDiagnostics.icePathLine([RawStat(id: "t", type: "transport")]) == nil)
+    }
+
+    @Test func icePathTrackerLogsOnlyOnChange() {
+        var t = IcePathTracker()
+        #expect(t.update(pathStats(local: "host", remote: "host")) == "icePath local=host remote=host proto=udp rtt=43")
+        #expect(t.update(pathStats(local: "host", remote: "host", rtt: 0.05)) == nil)   // same path, new rtt
+        #expect(t.update([]) == nil)
+        #expect(t.update(pathStats(local: "relay", remote: "host")) == "icePath local=relay remote=host proto=udp relayProto=unknown rtt=43")
+        #expect(t.update(pathStats(local: "host", remote: "host")) != nil)
+    }
+
+    @Test func iceStateLine() {
+        #expect(CallDiagnostics.iceStateLine(.disconnected) == "iceState disconnected")
+        #expect(CallDiagnostics.iceStateLine(.connected) == "iceState connected")
     }
 }

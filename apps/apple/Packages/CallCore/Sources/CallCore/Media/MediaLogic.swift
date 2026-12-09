@@ -65,6 +65,40 @@ public enum MediaLogic {
         tier.map { clampTier($0, ceiling: ceiling) }
     }
 
+    /// The tier whose camera format the capturer runs at for a ceiling: the highest tier the ceiling allows.
+    /// Lower tiers are produced by downscaling that one capture, so tier steps never restart the camera.
+    public static func captureTier(ceiling: DataMode) -> VideoTier { VideoLadder.allowed(ceiling: ceiling) ?? .p180 }
+
+    public struct CapturePlan: Sendable, Equatable {
+        /// True when the capturer must be (re)started. False: only the output size is adapted.
+        public var restart: Bool
+        /// The tier whose camera format is (or will be) captured.
+        public var captureTier: VideoTier
+        /// Output size and frame rate to adapt the shared source to (the effective tier's).
+        public var width: Int, height: Int, fps: Int
+    }
+
+    /// Decides whether a `setVideo` needs a camera restart. It does only when capture is not running or runs at a
+    /// different capture tier than the ceiling needs (video turned on, ceiling changed). A tier change inside the same
+    /// ceiling just adapts the output to the effective tier's size.
+    public static func capturePlan(running: Bool, capturedTier: VideoTier?, tier: VideoTier, ceiling: DataMode) -> CapturePlan {
+        let cap = captureTier(ceiling: ceiling)
+        let p = videoParameters(clampTier(tier, ceiling: ceiling))
+        return CapturePlan(restart: !running || capturedTier != cap, captureTier: cap, width: p.width, height: p.height, fps: p.fps)
+    }
+
+    /// Height the shared source actually outputs: the adapted size, but never above what the camera format delivers.
+    public static func outputHeight(planHeight: Int, formatHeight: Int?) -> Int {
+        formatHeight.map { min(planHeight, $0) } ?? planHeight
+    }
+
+    /// Encoder downscale for a preview connection that shares the owner's source: the owner's output height over this
+    /// connection's tier height, never below 1. `nil` owner height (unknown) means no scaling.
+    public static func followerScale(ownerOutputHeight: Int?, tierHeight: Int) -> Double {
+        guard let h = ownerOutputHeight, tierHeight > 0 else { return 1 }
+        return max(1, Double(h) / Double(tierHeight))
+    }
+
     /// Video tier -> size, max bitrate and fps, from the `VideoLadder` table (the plan's single source).
     public static func videoParameters(_ tier: VideoTier) -> (width: Int, height: Int, maxBitrate: Int, fps: Int) {
         let l = VideoLadder.spec(tier)
