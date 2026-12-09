@@ -177,9 +177,10 @@ class DeviceSync(
     }
 
     private suspend fun removeUnlisted(listed: Set<String>, conversation: ConversationRecord, now: Long, stillStale: MutableSet<String>) {
-        val prefix = "${me.accountId}/"
+        // Only leaves that are exactly `<myAccount>/<device>`: a leaf like `<myAccount>/x/y` is nobody's and is left alone.
         val stale = membersOf(GroupId(conversation.groupId))
-            .filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.filter { it != me.deviceId && it !in listed }.sorted()
+            .mapNotNull(MlsIdentity::parse).filter { it.accountId == me.accountId }.map { it.deviceId }
+            .filter { it != me.deviceId && it !in listed }.sorted()
         for (deviceId in stale) {
             stillStale += deviceId
             // Only a device missing from two lists at least ten minutes apart, and not seen or linked in that time.
