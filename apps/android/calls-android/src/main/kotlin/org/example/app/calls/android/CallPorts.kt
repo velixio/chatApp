@@ -22,6 +22,13 @@ interface CallController {
     fun reportActive(callId: String)
     fun reportEnded(callId: String, reason: CallEndReason)
 
+    /**
+     * A call that never connected ended (declined, or an outgoing ring cancelled): the ringing, notification and Telecom
+     * call end at once, but the call service (which keeps the process alive for the decline or hang-up still being sent)
+     * is left. [reportEnded] follows when that settles.
+     */
+    fun reportRingEnded(callId: String, reason: CallEndReason) = reportEnded(callId, reason)
+
     /** A call that ended before this device could ring: a "Missed call" notice. */
     fun reportMissed(call: CallInfo)
 

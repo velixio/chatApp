@@ -80,6 +80,10 @@ enum class LogOp(val area: LogArea, val op: String) {
     MediaDecode(LogArea.Media, "decode"),
     MediaVoiceRecord(LogArea.Media, "voice_record"),
 
+    CallsEnd(LogArea.Calls, "end"),
+    CallsHangup(LogArea.Calls, "hangup"),
+    CallsReconnect(LogArea.Calls, "reconnect"),
+
     DbOpen(LogArea.Db, "open"),
     DbMigration(LogArea.Db, "migration"),
     DbWrite(LogArea.Db, "write"),
@@ -103,6 +107,9 @@ enum class LogKind(val word: String) {
     SenderNotListed("sender_not_listed"), ListInvalid("list_invalid"), CreateLost("create_lost"), ModeMismatch("mode_mismatch"), Parked("parked"), Network("network"),
 }
 
+/** Who ended a call (the `by` key). */
+enum class LogBy(val word: String) { Local("local"), Remote("remote"), Timeout("timeout") }
+
 /** One typed `key=value`. Values are numbers, booleans, error type names or the first 8 characters of an ID. */
 class LogField private constructor(val key: String, val value: String) {
     companion object {
@@ -125,6 +132,12 @@ class LogField private constructor(val key: String, val value: String) {
         fun err(t: Throwable) = LogField("err", typeName(t))
 
         fun dup(v: Int) = LogField("dup", v.toString())
+
+        /** How a call ended: the end reason's name (an enum, never free text). */
+        fun endReason(v: org.example.app.core.calls.CallEndReason) = LogField("reason", v.name)
+
+        /** Who ended the call. */
+        fun by(v: LogBy) = LogField("by", v.word)
 
         /** A message may be referred to by the first 8 characters of its own ID only. Never pass a chat or account ID. */
         fun messageId(v: String) = LogField("msg", shortId(v))

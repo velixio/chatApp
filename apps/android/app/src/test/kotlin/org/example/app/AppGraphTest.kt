@@ -579,6 +579,28 @@ class AppGraphTest {
     // ---- Connection status, account actions, settings (usable-app Task 4)
 
     @Test
+    fun aNetworkComingUpOpensAWaitingSocketAtOnce() {
+        val (graph, _) = opened()
+        graph.setVisible(true)
+        val n = Any()
+        socket.states.value = ConnectionState.Connected
+        val before = socket.starts
+        graph.onNetworkAvailable(n)
+        assertEquals(before, socket.starts, "a connected socket is left alone")
+        socket.states.value = ConnectionState.Disconnected
+        graph.onNetworkAvailable(Any())
+        assertEquals(before + 1, socket.starts, "a socket waiting out its backoff is opened now")
+        assertTrue(socket.running)
+        socket.states.value = ConnectionState.Replaced
+        graph.onNetworkAvailable(Any())
+        assertEquals(before + 1, socket.starts, "a replaced socket stays closed")
+        graph.setVisible(false)
+        socket.states.value = ConnectionState.Disconnected
+        graph.onNetworkAvailable(Any())
+        assertFalse(socket.running, "no socket when none is wanted")
+    }
+
+    @Test
     fun connectionStatusFollowsTheSocketAndTheNetwork() {
         val (graph, _) = opened()
         val wifi = Any()
