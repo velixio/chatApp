@@ -54,6 +54,7 @@ public struct HangupRetry: Sendable, Equatable {
     public static func serverReply(code: String) -> CallError? {
         switch code {
         case "network", "timeout": nil
+        case "internal", "unavailable", "server_error", "bad_gateway": nil   // the server failed: try again
         case "calls_disabled": .disabled
         case "not_found": .notFound
         case "account_suspended": .suspended

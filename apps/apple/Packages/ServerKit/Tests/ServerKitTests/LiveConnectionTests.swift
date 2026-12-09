@@ -358,6 +358,16 @@ private func waitFor(_ cond: @Sendable () async -> Bool) async -> Bool {
         #expect(await rig.transport.sockets.count == sockets)
     }
 
+    @Test func aProbeWhosePingFailsAtOnceClosesTheSocketAndReconnectsAtOnce() async {
+        let rig = await Rig()
+        await rig.startConnected()
+        await rig.socket.setFailPings(true)
+        #expect(await rig.conn.probe() == false)
+        #expect(await rig.socket.clientCloseCode != nil)
+        #expect(await rig.next(2) == [.connecting, .connected])
+        await rig.conn.stop()
+    }
+
     @Test func probeWithoutASocketIsFalse() async {
         let rig = await Rig()
         #expect(await rig.conn.probe() == false)

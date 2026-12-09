@@ -46,8 +46,9 @@ final class LiveCallSignaling: CallSignaling {
     func decline(callID: String) async throws { try await send(FrameMapping.frame("call.decline", callID: callID)) }
     /// A server answer of "bad request" means the call is already over there (a hang-up sent twice): done, not an error.
     func hangup(callID: String) async throws {
-        do { try await sendFinalReply(FrameMapping.frame("call.hangup", callID: callID)) }
-        catch CallError.rejected { return }
+        // Only "bad request" means the call is over there. A server failure ("internal") is retried by the runner; not
+        // found, calls off and suspended are final and logged as what they are; any other reply is a final failure.
+        try await sendFinalReply(FrameMapping.frame("call.hangup", callID: callID), doneOn: "bad_request")
     }
 
     /// A send got no reply: the socket may be dead without knowing it. Closes it if it is connected, and the one
@@ -87,8 +88,9 @@ final class LiveCallSignaling: CallSignaling {
 
     /// For calls that are retried on a transport failure: a reply from the server (any error code but `network` and
     /// `timeout`) becomes a `CallError`, which the runner never retries.
-    private func sendFinalReply(_ f: (type: String, data: [String: FrameValue])) async throws {
+    private func sendFinalReply(_ f: (type: String, data: [String: FrameValue]), doneOn: String? = nil) async throws {
         do { _ = try await connection.send(f.type, f.data) } catch {
+            if let e = error as? ServerError, e.code == doneOn { return }
             guard let e = error as? ServerError, let reply = HangupRetry.serverReply(code: e.code) else { throw error }
             let mapped = Self.callError(error)
             throw mapped is CallError ? mapped : reply

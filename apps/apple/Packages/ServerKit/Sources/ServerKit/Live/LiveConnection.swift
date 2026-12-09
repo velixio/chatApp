@@ -53,6 +53,7 @@ public actor LiveConnection {
     }
 
     public func stop() async {
+        reconnectAtOnce = false
         runID += 1
         runTask?.cancel()
         runTask = nil
@@ -99,7 +100,7 @@ public actor LiveConnection {
         guard state == .connected, let ch = channel else { return false }
         reconnectAtOnce = true
         let ok = await Self.pong(ch, clock, seconds: 2)
-        if ok { reconnectAtOnce = false }
+        if ok { reconnectAtOnce = false } else { await ch.close(code: 1001) }   // a ping that failed at once, like one that timed out
         return ok
     }
 

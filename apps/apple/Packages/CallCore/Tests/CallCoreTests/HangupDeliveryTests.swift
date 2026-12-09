@@ -56,6 +56,7 @@ import AppCore
     @Test func serverRepliesAreFinalAndTransportFailuresAreNot() {
         #expect(HangupRetry.serverReply(code: "network") == nil)
         #expect(HangupRetry.serverReply(code: "timeout") == nil)
+        #expect(HangupRetry.serverReply(code: "internal") == nil)
         #expect(HangupRetry.serverReply(code: "bad_request") == .rejected)
         #expect(HangupRetry.serverReply(code: "not_found") == .notFound)
         #expect(HangupRetry.serverReply(code: "calls_disabled") == .disabled)

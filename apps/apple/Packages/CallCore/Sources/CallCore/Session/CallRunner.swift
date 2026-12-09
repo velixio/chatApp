@@ -35,6 +35,8 @@ public final class CallRunner {
     private var unstarted: [Batch] = []
     /// The hang-up goes out beside the queue, not behind it.
     private var hangupTask: Task<Void, Never>?
+    /// Set when `shutdown` or `finishHangup` has already waited for the hang-up and cancelled it.
+    private var hangupAbandoned = false
     /// Called when a hang-up starts to be sent and when it has been sent or given up (the iPhone holds a background
     /// task between the two so the app is not suspended with the hang-up unsent).
     public var hangupStarted: (@MainActor () -> Void)?
@@ -290,14 +292,16 @@ public final class CallRunner {
         // A hang-up that cannot get out (no network) must not hold up sign-out.
         await bounded { await self.settled() }
         hangupTask?.cancel()
+        hangupAbandoned = true
     }
 
     /// Before the connection is stopped without a sign-out: gives a pending hang-up up to the shutdown limit to get out,
     /// then makes it give up at once, so it never retries against a connection that is gone.
     public func finishHangup() async {
-        guard hangupTask != nil else { return }
+        guard hangupTask != nil, !hangupAbandoned else { return }   // `shutdown` already used the wait
         await bounded { await self.hangupTask?.value }
         hangupTask?.cancel()
+        hangupAbandoned = true
     }
 
     private func bounded(_ work: @escaping @MainActor () async -> Void) async {
@@ -364,7 +368,7 @@ public final class CallRunner {
         // The runner may be released before this task starts; `started` must still be balanced by `settled`.
         let settled = hangupSettled
         hangupTask = Task { [weak self] in
-            await previous?.value
+            await Self.wait(for: previous)
             guard let self else { settled?(); return }
             await self.deliverHangup()
             self.hangupSettled?()
@@ -372,7 +376,7 @@ public final class CallRunner {
     }
 
     private func deliverHangup() async {
-        await inviteTask?.value
+        await Self.wait(for: inviteTask)
         let clock = ContinuousClock()
         let started = clock.now
         var attempt = 0
@@ -400,12 +404,40 @@ public final class CallRunner {
                 }
                 if error as? CallError == .notFound {
                     // The server answered: it no longer knows the call, so the peer is not waiting for this hang-up.
-                    AppEvent.log(.calls, "hangup", .ok, .ms(Self.ms(now)), .attempt(attempt))
+                    AppEvent.log(.calls, "hangup", .ok, .ms(Self.ms(now)), .attempt(attempt), .kind("call_gone"))
                 } else {
                     AppEvent.log(.calls, "hangup", .fail, .attempt(attempt), .err(error))
                 }
                 return
             }
+        }
+    }
+
+    /// Waits for a task, but returns at once when the waiting task is cancelled (a task's `value` cannot be cancelled).
+    private static func wait(for task: Task<Void, Never>?) async {
+        guard let task else { return }
+        let shot = OneShot()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                shot.set(c)
+                Task { await task.value; shot.fire() }
+            }
+        } onCancel: { shot.fire() }
+    }
+
+    private final class OneShot: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cont: CheckedContinuation<Void, Never>?
+        private var fired = false
+        func set(_ c: CheckedContinuation<Void, Never>) {
+            lock.lock()
+            if fired { lock.unlock(); c.resume() } else { cont = c; lock.unlock() }
+        }
+        func fire() {
+            lock.lock()
+            let c = cont; cont = nil; fired = true
+            lock.unlock()
+            c?.resume()
         }
     }
 

@@ -559,4 +559,29 @@ private final class FlakyIceSignaling: CallSignaling, @unchecked Sendable {
         #expect(events.first == "start")
         #expect(events.filter { $0 == "done" }.count == 1)
     }
+
+    @Test func aCancelledHangupIsNotStuckBehindTheInvite() async {
+        let r = Rig(hangupRetry: HangupRetry(budget: .seconds(10), interval: .milliseconds(5), attemptLimit: .seconds(1)),
+                    shutdownLimit: .milliseconds(50))
+        r.runner.beforeInvite = { try? await Task.sleep(for: .seconds(30)) }
+        var settled = 0
+        r.runner.hangupSettled = { settled += 1 }
+        r.runner.handle(.start(contact: bob, video: false, callID: "c1"))
+        try? await Task.sleep(for: .milliseconds(20))
+        await r.runner.shutdown()
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(settled == 1)
+    }
+
+    @Test func finishHangupAfterShutdownDoesNotWaitAgain() async {
+        let r = Rig(hangupRetry: HangupRetry(budget: .seconds(10), interval: .milliseconds(5), attemptLimit: .seconds(10)),
+                    shutdownLimit: .milliseconds(300))
+        await activeCall(r)
+        r.signaling.socketDead = true
+        await r.runner.shutdown()
+        let t = ContinuousClock.now
+        await r.runner.finishHangup()
+        #expect(ContinuousClock.now - t < .milliseconds(100))
+        r.signaling.socketDead = false
+    }
 }
