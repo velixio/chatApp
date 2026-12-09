@@ -24,7 +24,7 @@ private fun feedCapped(a: QualityAdaptor, n: Int, loss: Double = 0.0) {
 /** A sample of a healthy link: no encoder limit, no loss, steady round-trip time, video really going out. */
 private fun healthy(avail: Double?, cap: Double? = null, sent: Double = 500_000.0, rtt: Double = 0.05) = MediaStats(
     availableOutgoingBitrate = avail, roundTripTime = rtt, videoLimit = "none", videoLossFraction = 0.0,
-    videoSentBitrate = sent, bweCeiling = cap,
+    videoSending = true, videoSentBitrate = sent, bweCeiling = cap,
 )
 
 /** Feeds [n] healthy samples at the estimate [avail] (or pinned at the session cap when null). */
@@ -319,37 +319,67 @@ class QualityAdaptorTest {
         }
     }
 
-    @Test fun startupJumpWaitsForSentVideoAndMovesOneTier() {
+    @Test fun startupJumpWaitsForThreeSamplesOfSentVideoAndMovesOneTier() {
         val a = QualityAdaptor(DataMode.High, true)
-        // Rule 1: an estimate before any video went out (and a lone first sample of video) is not trusted.
+        // Rule 1: an estimate before any video went out is not trusted.
         a.step(sample(3_500_000.0))
         assertEquals<VideoTier?>(VideoTier.P540, a.currentTier)
-        a.step(healthy(3_500_000.0, sent = 400_000.0).copy(videoLimit = null))
-        assertEquals<VideoTier?>(VideoTier.P540, a.currentTier) // 1 sample = 2 s of video
-        a.step(healthy(3_500_000.0, sent = 400_000.0).copy(videoLimit = null))
-        assertEquals<VideoTier?>(VideoTier.P720, a.currentTier) // 4 s sent: one tier only, though p1080 would fit
+        a.step(healthy(3_500_000.0)); a.step(healthy(3_500_000.0))
+        assertEquals<VideoTier?>(VideoTier.P540, a.currentTier) // 2 samples of sent video: not yet
+        a.step(healthy(3_500_000.0))
+        assertEquals<VideoTier?>(VideoTier.P720, a.currentTier) // 3 samples: one tier only, though p1080 would fit
         assertEquals("tier p540->p720 reason=startup", a.takeTierChange())
         assertNull(a.takeTierChange())
         // Rule 4: no further step up for 10 s (5 samples) after the jump.
-        repeat(StatsTiming.samples(10) - 1) { a.step(healthy(3_500_000.0, sent = 400_000.0).copy(videoLimit = null)) }
+        repeat(StatsTiming.samples(10) - 1) { a.step(healthy(3_500_000.0)) }
         assertEquals<VideoTier?>(VideoTier.P720, a.currentTier)
     }
 
-    @Test fun missingLossAndRttFallBackToTheEstimateAfterThirtySeconds() {
-        // Loss and round-trip time never reported; the estimate sits at the cap, which is not proof by itself (rule 2).
-        fun pinned(a: QualityAdaptor) { val c = cap(a); a.step(MediaStats(availableOutgoingBitrate = c, bweCeiling = c, videoLimit = "none", videoSentBitrate = 500_000.0)) }
+    @Test fun startupJumpStartsTheGraceSoADipDoesNotDropItBack() {
         val a = QualityAdaptor(DataMode.High, true)
-        repeat(StatsTiming.samples(30) - 1) { pinned(a) }
-        assertEquals<VideoTier?>(VideoTier.P540, a.currentTier) // not yet 30 s of silence
-        repeat(QualityAdaptor.GOOD_SAMPLES_TO_STEP_UP + 1) { pinned(a) }
-        assertEquals<VideoTier?>(VideoTier.P720, a.currentTier) // then the estimate alone decides
-        // No rushing after it: rule 4's hold-off still applies.
-        repeat(StatsTiming.samples(10) - 2) { pinned(a) }
+        repeat(3) { a.step(healthy(3_500_000.0)) } // jump at sample 3
         assertEquals<VideoTier?>(VideoTier.P720, a.currentTier)
-        // A call that reports loss and round-trip time is not in the fallback.
-        val b = QualityAdaptor(DataMode.High, true)
-        repeat(40) { val c = cap(b); b.step(MediaStats(availableOutgoingBitrate = c, bweCeiling = c, videoLimit = "bandwidth", videoLossFraction = 0.0, roundTripTime = 0.05, videoSentBitrate = 500_000.0)) }
-        assertEquals<VideoTier?>(VideoTier.P540, b.currentTier)
+        a.takeTierChange()
+        a.step(healthy(3_500_000.0)); a.step(healthy(3_500_000.0))
+        a.step(healthy(1_000_000.0)) // the estimate dips at sample 6, inside the grace
+        assertEquals<VideoTier?>(VideoTier.P720, a.currentTier)
+        a.step(healthy(3_500_000.0))
+        assertEquals<VideoTier?>(VideoTier.P720, a.currentTier)
+        assertNull(a.takeTierChange())
+    }
+
+    /** Every input present, not healthy (the encoder reports a limit): the estimate at the cap is not room, no safety net. */
+    private fun cappedUnhealthy(a: QualityAdaptor) {
+        val c = cap(a)
+        a.step(MediaStats(availableOutgoingBitrate = c, bweCeiling = c, videoLimit = "cpu", videoLossFraction = 0.0, roundTripTime = 0.05, videoSending = true))
+    }
+
+    @Test fun audioOnlyKeepsTheOldSaturatedShare() {
+        // Audio only: an estimate at 96% of the cap (under the video tiers' 98%) still counts as room, as before.
+        for (mode in listOf(DataMode.Balanced, DataMode.DataSaver)) {
+            val a = QualityAdaptor(mode, videoWanted = true)
+            settle(a)
+            repeat(8) { if (a.currentTier != null) a.step(sample(20_000.0)) }
+            assertNull(a.currentTier)
+            var n = 0
+            while (a.currentTier == null && n < 100) {
+                val c = cap(a)
+                a.step(MediaStats(availableOutgoingBitrate = c * 0.96, bweCeiling = c))
+                n++
+            }
+            assertEquals(QualityAdaptor.GOOD_SAMPLES_TO_STEP_UP * (mode.ordinal + 1), n, "$mode")
+        }
+    }
+
+    @Test fun healthyRunRestartsAtEveryStepUpSoP1080NeedsTwentySecondsAtP720() {
+        val a = QualityAdaptor(DataMode.High, true)
+        settle(a)
+        feedHealthy(a, StatsTiming.samples(10))
+        assertEquals<VideoTier?>(VideoTier.P720, a.currentTier)
+        feedHealthy(a, StatsTiming.samples(20) - 1)
+        assertEquals<VideoTier?>(VideoTier.P720, a.currentTier)
+        feedHealthy(a, 1)
+        assertEquals<VideoTier?>(VideoTier.P1080, a.currentTier)
     }
 
     /** Audio only: the estimate sits at the audio budget (the cap) and no loss, round-trip or limit figures exist. */
@@ -375,7 +405,7 @@ class QualityAdaptorTest {
         // Loss and round-trip time arrive, the encoder limit never does, for the whole call. The estimate sits at the cap.
         fun pinned(a: QualityAdaptor) {
             val c = cap(a)
-            a.step(MediaStats(availableOutgoingBitrate = c, bweCeiling = c, videoLossFraction = 0.0, roundTripTime = 0.05, videoSentBitrate = 500_000.0))
+            a.step(MediaStats(availableOutgoingBitrate = c, bweCeiling = c, videoLossFraction = 0.0, roundTripTime = 0.05, videoSending = true, videoSentBitrate = 500_000.0))
         }
         val a = QualityAdaptor(DataMode.High, true)
         val seen = mutableListOf<VideoTier?>()
@@ -388,10 +418,10 @@ class QualityAdaptorTest {
     }
 
     @Test fun threeSamplesWithEveryInputEndTheSafetyNet() {
-        fun blind(a: QualityAdaptor) { val c = cap(a); a.step(MediaStats(availableOutgoingBitrate = c, bweCeiling = c, videoSentBitrate = 500_000.0)) }
+        fun blind(a: QualityAdaptor) { val c = cap(a); a.step(MediaStats(availableOutgoingBitrate = c, bweCeiling = c, videoSending = true, videoSentBitrate = 500_000.0)) }
         fun present(a: QualityAdaptor) {
             val c = cap(a)
-            a.step(MediaStats(availableOutgoingBitrate = c, bweCeiling = c, videoSentBitrate = 500_000.0, videoLimit = "cpu", videoLossFraction = 0.0, roundTripTime = 0.05))
+            a.step(MediaStats(availableOutgoingBitrate = c, bweCeiling = c, videoSending = true, videoSentBitrate = 500_000.0, videoLimit = "cpu", videoLossFraction = 0.0, roundTripTime = 0.05))
         }
         val a = QualityAdaptor(DataMode.High, true)
         repeat(StatsTiming.samples(30)) { blind(a) }
@@ -419,6 +449,14 @@ class QualityAdaptorTest {
         assertEquals("tier off->p540 reason=user", a.takeTierChange())
     }
 
+    @Test fun lossStepDownWithoutAnEstimateLogsLoss() {
+        val a = QualityAdaptor(DataMode.High, true)
+        settle(a)
+        a.takeTierChange()
+        a.step(MediaStats(inboundLossFraction = 0.2)); a.step(MediaStats(inboundLossFraction = 0.2))
+        assertEquals("tier p540->p360 reason=loss", a.takeTierChange())
+    }
+
     @Test fun samplePeriodIsTwoSecondsInOnePlace() {
         assertEquals(2, StatsTiming.SAMPLE_PERIOD_SECONDS)
         assertEquals(listOf(2, 5, 10, 30), listOf(3, 10, 20, 60).map { StatsTiming.samples(it) })
@@ -427,7 +465,7 @@ class QualityAdaptorTest {
     @Test fun cappedEstimateAloneNeverStepsUpBetweenVideoTiers() {
         val a = QualityAdaptor(DataMode.High, true)
         settle(a)
-        feedCapped(a, 60) // no encoder, loss or round-trip data: the healthy conditions are not met
+        repeat(60) { cappedUnhealthy(a) } // every input present, the encoder reports a limit: not healthy, no safety net
         assertEquals<VideoTier?>(VideoTier.P540, a.currentTier)
     }
 
@@ -513,7 +551,7 @@ class QualityAdaptorTest {
         // A plain estimate far above need does not skip the 20 s either.
         val b = QualityAdaptor(DataMode.High, true)
         settle(b)
-        repeat(40) { b.step(sample(6_000_000.0)) }
+        repeat(40) { b.step(MediaStats(availableOutgoingBitrate = 6_000_000.0, videoLimit = "cpu", videoLossFraction = 0.0, roundTripTime = 0.05, videoSending = true)) }
         assertEquals<VideoTier?>(VideoTier.P720, b.currentTier)
     }
 

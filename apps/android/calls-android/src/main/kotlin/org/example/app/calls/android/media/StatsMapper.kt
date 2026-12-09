@@ -62,8 +62,7 @@ class MediaStatsAggregator {
 
     /** Cumulative (lost, sent) of our video, one entry per sample, enough for a 10 s window. */
     private val videoLossWindow = ArrayDeque<Pair<Double, Double>>()
-    private var lastVideoBytes: Double? = null
-    private var lastVideoStamp: Double? = null
+    private var lastVideoBytes = 0.0
 
     companion object {
         /** The span of the video loss figure (spec: last 10 seconds). */
@@ -110,15 +109,12 @@ class MediaStatsAggregator {
                         videoTargetBitrate = s.numbers["targetBitrate"],
                     )
                     videoSent = s.numbers["packetsSent"]
-                    val bytes = s.numbers["bytesSent"]
-                    val stamp = s.numbers["timestamp"]
-                    val lb = lastVideoBytes
-                    val ls = lastVideoStamp
-                    if (bytes != null && stamp != null && lb != null && ls != null && stamp > ls && bytes >= lb) {
-                        out = out.copy(videoSentBitrate = (bytes - lb) * 8 * 1000 / (stamp - ls))
+                    // The bytes sent since the last sample over the fixed sample period (RTCStats timestamps are not in `members`).
+                    s.numbers["bytesSent"]?.let { bytes ->
+                        val delta = maxOf(0.0, bytes - lastVideoBytes)
+                        lastVideoBytes = bytes
+                        out = out.copy(videoSending = delta > 0, videoSentBitrate = delta * 8 / StatsTiming.SAMPLE_PERIOD_SECONDS)
                     }
-                    lastVideoBytes = bytes
-                    lastVideoStamp = stamp
                 }
                 if (s.type == "remote-inbound-rtp") videoLost = s.numbers["packetsLost"]
             }
@@ -153,15 +149,13 @@ class MediaStatsAggregator {
         }
         if (!sendingVideo) {
             videoLossWindow.clear()
-            lastVideoBytes = null
-            lastVideoStamp = null
+            out = out.copy(videoSending = false)
         } else if (videoSent != null && videoLost != null) {
             videoLossWindow.addLast(videoLost to videoSent)
             while (videoLossWindow.size > StatsTiming.samples(LOSS_WINDOW_SECONDS) + 1) videoLossWindow.removeFirst()
             val (l0, p0) = videoLossWindow.first()
-            val dLostV = maxOf(0.0, videoLost - l0)
             val dSentV = videoSent - p0
-            if (videoLossWindow.size > 1 && dSentV > 0) out = out.copy(videoLossFraction = dLostV / (dSentV + dLostV))
+            if (videoLossWindow.size > 1 && dSentV > 0) out = out.copy(videoLossFraction = ((videoLost - l0) / dSentV).coerceIn(0.0, 1.0))
         }
         val dRecv = received - lastReceived
         val dLost = maxOf(0.0, lost - lastLost)

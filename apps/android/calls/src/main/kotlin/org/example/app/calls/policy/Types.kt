@@ -43,6 +43,7 @@ data class MediaStats(
     val videoLimit: String? = null,               // outbound video qualityLimitationReason; null when no video is sent
     val captureStarts: Int = 0,                   // camera starts so far, the first included
     val videoLossFraction: Double? = null,        // 0..1, our sent video lost, last 10 s (remote-inbound-rtp); null when unknown
+    val videoSending: Boolean? = null,            // video bytes left since the last sample; null when the report has no outbound video
     val videoSentBitrate: Double? = null,         // bps really sent, from the outbound video bytes delta; null when unknown
     val videoTargetBitrate: Double? = null,       // bps, the encoder's target (outbound-rtp targetBitrate); log only
 )

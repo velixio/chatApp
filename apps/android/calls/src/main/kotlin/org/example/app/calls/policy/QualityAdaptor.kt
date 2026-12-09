@@ -28,27 +28,35 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
         const val GOOD_SAMPLES_TO_STEP_UP = 5
         const val AUDIO_ONLY_BELOW = 60_000.0
 
-        /** An estimate within 2% of the session's ceiling is capped, not measured: it is not proof of room. */
+        /** An estimate within 2% of the session's ceiling is capped, not measured: it is no room by itself (video tiers). */
         const val SATURATED_SHARE = 0.98
+
+        /** Audio-only levels keep the old rule: an estimate at this share of the cap counts as room, with no health stats. */
+        const val AUDIO_SATURATED_SHARE = 0.95
 
         /** Seconds (rules 1-5 of the video quality steps spec); [StatsTiming.samples] turns them into samples. */
         const val STARTUP_VIDEO_SECONDS = 3      // video must have been sent this long before the startup jump
         const val HEALTHY_SECONDS = 10           // healthy link needed for a step up from a capped estimate, or below 1.3x
-        const val STEP_UP_COOLDOWN_SECONDS = 10  // no further step up after any step up
+        const val STEP_UP_HOLD_SECONDS = 10      // no further step up after any step up
         const val QUICK_STEP_DOWN_SECONDS = 20   // a step down this soon after a step up ...
-        const val QUICK_STEP_DOWN_BLOCK_SECONDS = 60 // ... blocks the next step up to that tier this long
-        const val P1080_HEALTHY_SECONDS = 20     // p1080 is earned: healthy this long
+        const val BLOCK_SECONDS = 60             // ... blocks the tier it left this long
+        const val P1080_HEALTHY_SECONDS = 20     // p1080 is earned: healthy this long (at p720)
 
-        /** Healthy link: the round-trip time is within this factor of its call median, and video loss is under [HEALTHY_LOSS]. */
+        /**
+         * Rule 1 in samples: the first sample with sent video may cover only part of its period, so 3 s of sent video is
+         * that sample plus samples(3 s) more (at least 4 s with a 2 s period).
+         */
+        val STARTUP_JUMP_SAMPLES: Int get() = 1 + StatsTiming.samples(STARTUP_VIDEO_SECONDS)
+
+        /** Healthy link: the round-trip time is within this factor of its call median, and video loss is under [LOSS_UP_MAX]. */
         const val RTT_RISE_FACTOR = 1.25
-        const val HEALTHY_LOSS = 0.02
-        const val RTT_HISTORY_SAMPLES = 900
+        const val RTT_HISTORY_SAMPLES = 600
 
-        /** Safety net: loss or round-trip time missing for this long of sent video, and the estimate alone decides again. */
+        /** Safety net: loss, round-trip time or encoder limit missing for this long of sent video, and the estimate alone decides. */
         const val BLIND_SECONDS = 30
 
-        /** Consecutive samples with every input present that end the safety net. */
-        const val BLIND_EXIT_SAMPLES = 3
+        /** Consecutive complete samples (all three inputs) that end the safety net. */
+        const val COMPLETE_SAMPLES_TO_LEAVE_SAFETY_NET = 3
 
         /** Samples without a step-up after a failed one (30 s); doubles per failure in a row, up to [MAX_HOLD_OFF_FACTOR]. */
         const val STEP_UP_HOLD_OFF_SAMPLES = 15
@@ -81,16 +89,16 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
     private var holdOff = 0
     private var peakTier: VideoTier? = null // the highest tier this call has shown; the banner compares against it
     private var startupSamples: Int? = if (current.tier != null) 0 else null // counts samples with an estimate from the call or video start
-    private var now = 0                      // samples seen so far
-    private var videoSentSamples = 0         // consecutive samples in which video really went out
-    private var presentRun = 0               // consecutive samples with loss, round-trip time and encoder limit all present
-    private var blindRun = 0                 // samples of sent video without loss or round-trip time, in a row
-    private var healthyRun = 0               // consecutive healthy samples (limit none, low loss, steady round-trip time)
+    private var videoSentRun = 0            // consecutive samples in which video bytes left
+    private var healthyRun = 0               // consecutive samples with no limit, low loss and a steady round-trip time
+    private var blindRun = 0                 // samples of sent video without loss, round-trip time or limit
+    private var completeRun = 0              // consecutive samples of sent video with all three
     private val rttHistory = ArrayDeque<Double>()
-    private var lastStepUpAt = Int.MIN_VALUE / 2
-    private var lastStepUpTo: Level? = null
-    private val blockedUntil = HashMap<Level, Int>() // step-ups to this level wait until this sample
-    private var reason = "estimate"
+    private var stepUpHold = 0               // samples left in which no step up is allowed
+    private var sinceStepUp: Int? = null     // samples since the last step up
+    private var lastStepUpTier: VideoTier? = null
+    private val blockedTiers = HashMap<VideoTier, Int>() // tier -> samples left before a step up to it is allowed again
+    private var reason: String? = null
     private var changeLog: String? = null
 
     /** The log text of the last video tier change (`tier p540->p720 reason=healthy`), once; null when none happened. */
@@ -104,10 +112,6 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
         val raised = c > ceiling
         setCeilingInner(c)
         noteChange(before, if (raised) "ceiling" else "clamp")
-    }
-
-    private fun noteChange(before: VideoTier?, why: String) {
-        if (current.tier != before) changeLog = "tier ${tierName(before)}->${tierName(current.tier)} reason=$why"
     }
 
     private fun setCeilingInner(c: DataMode) {
@@ -132,7 +136,7 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
         val turnedOn = on && !videoWanted
         videoWanted = on
         clamp()
-        if (turnedOn) { startupSamples = 0; peakTier = null; videoSentSamples = 0; healthyRun = 0 }
+        if (turnedOn) { startupSamples = 0; peakTier = null; videoSentRun = 0; healthyRun = 0 }
         // Jump straight to the best level the last known bandwidth supports instead of waiting for good samples.
         val avail = lastAvail
         if (turnedOn && avail != null) {
@@ -154,67 +158,17 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
     }
 
     fun step(s: MediaStats): AdaptorOutput {
-        val before = current.tier
-        reason = "estimate"
-        val out = stepInner(s)
-        noteChange(before, reason)
-        return out
-    }
-
-    private fun tierName(t: VideoTier?) = t?.name?.lowercase() ?: "off"
-
-    private fun observe(s: MediaStats) {
-        now++
-        videoSentSamples = if ((s.videoSentBitrate ?: 0.0) > 0.0) videoSentSamples + 1 else 0
-        val rtt = s.roundTripTime
-        if (rtt != null) {
-            rttHistory.addLast(rtt)
-            if (rttHistory.size > RTT_HISTORY_SAMPLES) rttHistory.removeFirst()
-        }
-        val present = s.videoLossFraction != null && rtt != null && s.videoLimit != null
-        presentRun = if (present) presentRun + 1 else 0
-        if (!present) {
-            if (videoSentSamples > 0) blindRun++ // only samples with video sent count
-        } else if (!blind || presentRun >= BLIND_EXIT_SAMPLES) {
-            blindRun = 0
-        }
-        // A value that is missing means the condition is not met.
-        val rttSteady = rtt != null && rtt <= RTT_RISE_FACTOR * median(rttHistory)
-        val lossLow = s.videoLossFraction?.let { it < HEALTHY_LOSS } ?: false
-        val healthy = s.videoLimit == "none" && lossLow && rttSteady
-        healthyRun = if (healthy) healthyRun + 1 else 0
-    }
-
-    /** Loss, round-trip time or the encoder limit was not available for [BLIND_SECONDS] of sent video: only the estimate decides (rules 2, 3, 5 off). */
-    private val blind: Boolean get() = blindRun >= StatsTiming.samples(BLIND_SECONDS)
-
-    private fun median(v: Collection<Double>): Double {
-        val sorted = v.sorted()
-        val n = sorted.size
-        return if (n % 2 == 1) sorted[n / 2] else (sorted[n / 2 - 1] + sorted[n / 2]) / 2
-    }
-
-    private fun videoStepBetween(to: Level) = to.tier != null && current.tier != null
-
-    /** Rule 4 covers steps from one video tier to another; audio-only levels and video coming back keep the old rules. */
-    private fun stepUpAllowed(to: Level): Boolean =
-        !videoStepBetween(to) || now - lastStepUpAt >= StatsTiming.samples(STEP_UP_COOLDOWN_SECONDS) && now >= (blockedUntil[to] ?: Int.MIN_VALUE)
-
-    private fun steppedUp(to: Level) {
-        val between = videoStepBetween(to)
-        current = to
-        if (between) {
-            lastStepUpAt = now
-            lastStepUpTo = to
-        }
-        goodRun = 0
-    }
-
-    private fun stepInner(s: MediaStats): AdaptorOutput {
-        observe(s)
         val ladder = levels()
         val found = ladder.indexOf(current)
         val idx = if (found >= 0) found else ladder.size - 1
+        val before = current.tier
+        reason = null
+        fun result(avail: Double): AdaptorOutput {
+            val out = output(avail)
+            noteChange(before, reason ?: "estimate")
+            return out
+        }
+        tickCounters(s)
 
         badLossRun = if (s.inboundLossFraction > LOSS_DOWN) badLossRun + 1 else 0
         val lossTrigger = badLossRun >= 2
@@ -225,9 +179,9 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
             if (lossTrigger) {
                 goodRun = 0
                 badLossRun = 0
-                if (idx < ladder.size - 1) stepDown(ladder[idx + 1])
+                if (idx < ladder.size - 1) { reason = "loss"; stepDown(ladder[idx + 1]) }
             }
-            return output(lastAvail ?: Double.POSITIVE_INFINITY)
+            return result(lastAvail ?: Double.POSITIVE_INFINITY)
         }
         val avail = measured
         lastAvail = measured
@@ -256,53 +210,105 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
         if (bandwidthBad || lossTrigger) {
             goodRun = 0
             if (idx < ladder.size - 1) {
-                stepDown(
-                    if (bandwidthBad) {
-                        ladder.subList(idx + 1, ladder.size).firstOrNull { fits(it, avail) } ?: ladder.last()
-                    } else {
-                        ladder[idx + 1]
-                    },
-                )
+                if (bandwidthBad) {
+                    reason = if (s.videoLimit == "bandwidth") "limit" else "estimate"
+                    stepDown(ladder.subList(idx + 1, ladder.size).firstOrNull { fits(it, avail) } ?: ladder.last())
+                } else {
+                    reason = "loss"
+                    stepDown(ladder[idx + 1])
+                }
             }
             if (lossTrigger) badLossRun = 0
-            reason = if (lossTrigger && !bandwidthBad) "loss" else if (s.videoLimit == "bandwidth") "limit" else "estimate"
         } else if (idx > 0) {
             val next = ladder[idx - 1]
-            val videoStep = current.tier != null && next.tier != null
-            // A capped estimate is not proof of room between video tiers. Audio levels keep treating it as unknown.
-            val saturated = s.bweCeiling?.let { avail >= it * SATURATED_SHARE } ?: false
+            // An estimate at our own cap was never measured: it is no room. Only a healthy link steps up from it.
+            // Audio-only levels (no video tier) and calls that never get the health stats use the old rule instead.
+            val audioOnly = current.tier == null
+            val estimateOnly = audioOnly || blindRun >= StatsTiming.samples(BLIND_SECONDS)
+            val share = if (audioOnly) AUDIO_SATURATED_SHARE else SATURATED_SHARE
+            val capped = s.bweCeiling?.let { avail >= it * share } ?: false
+            val tierOk = next.tier == null || avail >= AUDIO_ONLY_BELOW
             val lossOk = s.inboundLossFraction < LOSS_UP_MAX
-            val audioOk = next.tier == null || avail >= AUDIO_ONLY_BELOW
-            val estimateRoom = avail >= need(next) * STEP_UP_MARGIN && audioOk
-            val good = lossOk && if (videoStep && !blind) !saturated && estimateRoom else saturated || estimateRoom
-            val earned = blind || next.tier != VideoTier.P1080 || healthyRun >= StatsTiming.samples(P1080_HEALTHY_SECONDS)
-            val healthyHeld = videoStep && !blind && lossOk && healthyRun >= StatsTiming.samples(HEALTHY_SECONDS) &&
-                (saturated || avail >= need(next))
-            val jump = if (inStartup && holdOff == 0 && !lossTrigger && videoSentSamples >= StatsTiming.samples(STARTUP_VIDEO_SECONDS) &&
-                stepUpAllowed(next) && avail >= need(next) * STEP_UP_MARGIN && audioOk && !saturated
+            val blocked = next.tier?.let { (blockedTiers[it] ?: 0) > 0 } ?: false
+            val marginRoom = avail >= need(next) * STEP_UP_MARGIN && tierOk
+            val estimateRoom = lossOk && if (estimateOnly) capped || marginRoom else !capped && marginRoom
+            // Rules 2 and 3: a healthy link needs the next tier's minimum, or just the capped estimate.
+            val healthyRoom = !audioOnly && lossOk && tierOk && (capped || avail >= need(next))
+            val earned = estimateOnly || next.tier != VideoTier.P1080 || healthyRun >= StatsTiming.samples(P1080_HEALTHY_SECONDS)
+            if (inStartup && holdOff == 0 && stepUpHold == 0 && !lossTrigger && !blocked && estimateRoom &&
+                videoSentRun >= STARTUP_JUMP_SAMPLES
             ) {
-                next // one tier at a time
-            } else {
-                null
-            }
-            if (jump != null) {
+                // Rule 1: during the startup grace, after 3 s of sent video, one tier at a time.
                 reason = "startup"
-                steppedUp(jump)
+                steppedUp(next)
             } else if (holdOff > 0) {
                 holdOff--
                 goodRun = 0
+                healthyRun = 0 // the hold-off after a failed step up counts in full before the next try
             } else {
-                goodRun = if (good) goodRun + 1 else 0
-                if (earned && samplesSinceStepUp == null && stepUpAllowed(next) && (healthyHeld || goodRun >= GOOD_SAMPLES_TO_STEP_UP)) {
-                    reason = if (goodRun >= GOOD_SAMPLES_TO_STEP_UP) "estimate" else if (saturated) "cap" else "healthy"
+                goodRun = if (estimateRoom) goodRun + 1 else 0
+                val viaEstimate = goodRun >= GOOD_SAMPLES_TO_STEP_UP
+                val viaHealth = healthyRoom && healthyRun >= StatsTiming.samples(HEALTHY_SECONDS)
+                if ((viaEstimate || viaHealth) && earned && !blocked && stepUpHold == 0 && samplesSinceStepUp == null) {
+                    reason = if (viaEstimate) "estimate" else if (capped) "cap" else "healthy"
                     steppedUp(next)
-                    samplesSinceStepUp = 0
                 }
             }
         } else {
             goodRun = 0
         }
-        return output(avail)
+        return result(avail)
+    }
+
+    private fun tierName(t: VideoTier?) = t?.name?.lowercase() ?: "off"
+
+    private fun noteChange(before: VideoTier?, why: String) {
+        if (current.tier != before) changeLog = "tier ${tierName(before)}->${tierName(current.tier)} reason=$why"
+    }
+
+    /** Per-sample bookkeeping that does not depend on the estimate: counters, the health run and the rule 4 timers. */
+    private fun tickCounters(s: MediaStats) {
+        videoSentRun = if (s.videoSending == true) videoSentRun + 1 else 0
+        sinceStepUp = sinceStepUp?.plus(1)
+        stepUpHold = maxOf(0, stepUpHold - 1)
+        val it = blockedTiers.entries.iterator()
+        while (it.hasNext()) { val e = it.next(); if (e.value > 1) e.setValue(e.value - 1) else it.remove() }
+        s.roundTripTime?.let {
+            rttHistory.addLast(it)
+            if (rttHistory.size > RTT_HISTORY_SAMPLES) rttHistory.removeFirst()
+        }
+        if (s.videoSending != false) { // only samples in which video is (or may be) being sent
+            if (s.videoLossFraction != null && s.roundTripTime != null && s.videoLimit != null) {
+                completeRun++
+                if (completeRun >= COMPLETE_SAMPLES_TO_LEAVE_SAFETY_NET) blindRun = 0
+            } else {
+                completeRun = 0
+                blindRun++
+            }
+        }
+        healthyRun = if (isHealthy(s)) healthyRun + 1 else 0
+    }
+
+    /** No encoder limit, video loss under 2%, round-trip time within 1.25 x the call's median. A missing value is not met. */
+    private fun isHealthy(s: MediaStats): Boolean {
+        val loss = s.videoLossFraction ?: return false
+        val rtt = s.roundTripTime ?: return false
+        if (s.videoLimit != "none" || loss >= LOSS_UP_MAX || rttHistory.isEmpty()) return false
+        val sorted = rttHistory.sorted()
+        val n = sorted.size
+        val median = if (n % 2 == 1) sorted[n / 2] else (sorted[n / 2 - 1] + sorted[n / 2]) / 2
+        return rtt <= median * RTT_RISE_FACTOR
+    }
+
+    /** Rule 4 bookkeeping for every step up, the startup jump included. */
+    private fun steppedUp(to: Level) {
+        current = to
+        goodRun = 0
+        healthyRun = 0
+        samplesSinceStepUp = 0
+        sinceStepUp = 0
+        lastStepUpTier = to.tier
+        stepUpHold = StatsTiming.samples(STEP_UP_HOLD_SECONDS)
     }
 
     /**
@@ -310,11 +316,13 @@ class QualityAdaptor(private var ceiling: DataMode, private var videoWanted: Boo
      * step-up failed: hold off before retrying.
      */
     private fun stepDown(level: Level) {
-        val from = current
-        if (from == lastStepUpTo && now - lastStepUpAt < StatsTiming.samples(QUICK_STEP_DOWN_SECONDS)) {
-            blockedUntil[from] = now + StatsTiming.samples(QUICK_STEP_DOWN_BLOCK_SECONDS) // the step up did not hold
+        // Rule 4: a step down soon after a step up blocks the tier it left.
+        val n = sinceStepUp
+        val left = current.tier
+        if (n != null && n <= StatsTiming.samples(QUICK_STEP_DOWN_SECONDS) && left != null && left == lastStepUpTier) {
+            blockedTiers[left] = StatsTiming.samples(BLOCK_SECONDS)
         }
-        lastStepUpTo = null
+        sinceStepUp = null
         current = level
         if (samplesSinceStepUp == null) return
         samplesSinceStepUp = null

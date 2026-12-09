@@ -69,37 +69,41 @@ class StatsMapperTest {
         assertEquals(0.1, agg.aggregate(inbound(190.0, 10.0)).inboundLossFraction, 1e-9)
     }
 
-    private fun video(sent: Double, bytes: Double, stampMs: Double, lost: Double, limit: String = "none") = listOf(
-        RawStat(
-            "VO", "outbound-rtp", numbers = mapOf("packetsSent" to sent, "bytesSent" to bytes, "timestamp" to stampMs, "targetBitrate" to 800_000.0),
-            strings = mapOf("kind" to "video", "qualityLimitationReason" to limit),
+    /** Built the way the session builds it: the `members` of an RTCStats go through [StatsMapper.flatten]; no timestamp. */
+    private fun video(sent: Double, bytes: Double, lost: Double, limit: String = "none") = listOf(
+        StatsMapper.flatten(
+            "VO", "outbound-rtp",
+            mapOf("kind" to "video", "packetsSent" to sent, "bytesSent" to bytes, "targetBitrate" to 800_000.0, "qualityLimitationReason" to limit),
         ),
-        RawStat("VR", "remote-inbound-rtp", numbers = mapOf("packetsLost" to lost), strings = mapOf("kind" to "video")),
+        StatsMapper.flatten("VR", "remote-inbound-rtp", mapOf("kind" to "video", "packetsLost" to lost)),
     )
 
     @Test
     fun videoSentBitrateTargetAndLossOverTenSeconds() {
         val agg = MediaStatsAggregator()
-        val first = agg.aggregate(video(0.0, 0.0, 0.0, 0.0))
-        assertNull(first.videoSentBitrate)
+        val first = agg.aggregate(video(0.0, 0.0, 0.0))
+        assertEquals(false, first.videoSending)
         assertNull(first.videoLossFraction)
         assertEquals(800_000.0, first.videoTargetBitrate!!, 1e-9)
         assertEquals("none", first.videoLimit)
-        // 2 s later: 100_000 bytes = 400 kbps; 100 packets sent, 1 lost.
-        val second = agg.aggregate(video(100.0, 100_000.0, 2000.0, 1.0))
+        // One sample period (2 s) later: 100_000 bytes = 400 kbps; 100 packets sent, 1 lost.
+        val second = agg.aggregate(video(100.0, 100_000.0, 1.0))
+        assertEquals(true, second.videoSending)
         assertEquals(400_000.0, second.videoSentBitrate!!, 1e-6)
-        assertEquals(1.0 / 101.0, second.videoLossFraction!!, 1e-9)
+        assertEquals(1.0 / 100.0, second.videoLossFraction!!, 1e-9)
         // After the window (5 samples) the early loss has left it.
         var last = second
-        for (i in 2..8) last = agg.aggregate(video(100.0 * i, 100_000.0 * i, 2000.0 * i, 1.0))
+        for (i in 2..8) last = agg.aggregate(video(100.0 * i, 100_000.0 * i, 1.0))
         assertEquals(0.0, last.videoLossFraction!!, 1e-9)
+        // No bytes since the last sample: not sending.
+        assertEquals(false, agg.aggregate(video(800.0, 800_000.0, 1.0)).videoSending)
     }
 
     @Test
     fun videoFiguresAreMissingWithoutVideoOrWhenNotSending() {
         val s = MediaStatsAggregator().aggregate(emptyList())
-        assertNull(s.videoLossFraction); assertNull(s.videoSentBitrate); assertNull(s.videoTargetBitrate)
-        val off = MediaStatsAggregator().aggregate(video(10.0, 1000.0, 1000.0, 0.0), sendingVideo = false)
+        assertNull(s.videoLossFraction); assertNull(s.videoSending); assertNull(s.videoSentBitrate); assertNull(s.videoTargetBitrate)
+        val off = MediaStatsAggregator().aggregate(video(10.0, 1000.0, 0.0), sendingVideo = false)
         assertNull(off.videoLossFraction); assertNull(off.videoTargetBitrate); assertNull(off.videoLimit)
     }
 
