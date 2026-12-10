@@ -40,7 +40,10 @@ final class ChatListActionsTests: XCTestCase {
 
         choose("Pin", onRow: "chat-meera", in: app)
         let pinnedMeera = app.element("chatlist.row.chat-meera")
+        // If the list had to be scrolled to reach Meera, the pinned row is now above the visible part.
+        for _ in 0..<6 where !pinnedMeera.waitForExistence(timeout: 2) { app.swipeDown() }
         XCTAssertTrue(pinnedMeera.waitToExist())
+        XCTAssertTrue(app.element("chatlist.row.chat-riya").scrollToExist(in: app, maxSwipes: 0) || app.element("chatlist.row.chat-riya").waitToExist())
         XCTAssertLessThan(pinnedMeera.frame.minY, app.element("chatlist.row.chat-riya").frame.minY, "A pinned chat is first")
     }
 }
