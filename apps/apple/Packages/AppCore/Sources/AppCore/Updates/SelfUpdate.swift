@@ -4,10 +4,21 @@ import Foundation
 /// identity checks, the signature requirement and when to fall back to the manual drag. No files, no processes:
 /// the Mac app and its updater helper apply these.
 public enum SelfUpdate {
-    /// Why the update stops. Any failure leaves the installed app untouched and opens the disk image instead.
-    public enum Failure: Error, Equatable {
+    /// Why the update stops. Any failure leaves the installed app untouched.
+    public enum Failure: Error, Equatable, CaseIterable {
         case badArguments, checksum, mount, noSingleApp, wrongApp, wrongVersion, notNewer
         case signature, gatekeeper, stage, swap, timeout
+
+        /// Whether the downloaded image may be opened for a manual install. Only for failures that say nothing against
+        /// the file (the image could not be mounted, the folder was not writable, the swap failed, time ran out).
+        /// Anything about what the file is (checksum, contents, identity, version, signature, Gatekeeper) means it is
+        /// not trusted: it is deleted, never opened.
+        public var allowsManualInstall: Bool {
+            switch self {
+            case .mount, .stage, .swap, .timeout: true
+            case .badArguments, .checksum, .noSingleApp, .wrongApp, .wrongVersion, .notNewer, .signature, .gatekeeper: false
+            }
+        }
     }
 
     /// The helper's steps, in order.

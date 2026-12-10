@@ -11,7 +11,8 @@ import Security
 // - It acts only on what the app passed; it re-checks everything itself and never trusts the app's earlier checks.
 // - The new app must carry the same bundle id, the announced and a newer version, an Apple-issued signature from the
 //   INSTALLED app's own team (read from its signature, never hard-coded), and pass Gatekeeper (spctl).
-// - Any failure leaves the installed app untouched: it is reopened and the disk image is opened for a manual install.
+// - Any failure leaves the installed app untouched and it is reopened. The disk image is opened for a manual install only
+//   when the failure says nothing against the file (SelfUpdate.Failure.allowsManualInstall); otherwise it is deleted.
 // - It never asks for administrator rights and does not work in a folder the person cannot write to.
 
 let app = NSApplication.shared
@@ -75,9 +76,14 @@ enum Updater {
             let failure = error as? SelfUpdate.Failure
             log.error("update: failed (\(String(describing: failure), privacy: .public)); keeping the old app")
             relaunch(installed)
-            // A file that failed its checksum is never opened (the app downloads it again).
-            if failure != .checksum, SelfUpdate.isAllowedImage(dmg.path, appID: appID, home: NSHomeDirectory()) {
-                NSWorkspace.shared.open(dmg)
+            // A file that failed a trust check (checksum, contents, identity, signature, Gatekeeper) is deleted and never
+            // opened; the app offers the update again. An unknown error is treated the same way.
+            if SelfUpdate.isAllowedImage(dmg.path, appID: appID, home: NSHomeDirectory()) {
+                if failure?.allowsManualInstall == true {
+                    NSWorkspace.shared.open(dmg)
+                } else {
+                    try? FileManager.default.removeItem(at: dmg)
+                }
             }
         }
     }

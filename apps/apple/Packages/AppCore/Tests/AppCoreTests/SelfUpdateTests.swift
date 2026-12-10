@@ -73,6 +73,14 @@ final class SelfUpdateTests: XCTestCase {
         XCTAssertEqual(SelfUpdate.route(folderWritable: true, hasChecksum: false), .openImage)
     }
 
+    func testManualInstallOnlyForFailuresThatAreNotAboutTrust() {
+        let allowed: [SelfUpdate.Failure] = [.mount, .stage, .swap, .timeout]
+        let blocked: [SelfUpdate.Failure] = [.badArguments, .checksum, .noSingleApp, .wrongApp, .wrongVersion, .notNewer, .signature, .gatekeeper]
+        for f in allowed { XCTAssertTrue(f.allowsManualInstall, "\(f)") }
+        for f in blocked { XCTAssertFalse(f.allowsManualInstall, "\(f)") }
+        XCTAssertEqual(allowed.count + blocked.count, SelfUpdate.Failure.allCases.count)
+    }
+
     func testNames() {
         XCTAssertEqual(SelfUpdate.backupName(for: "Yapp.app", token: "t1"), "Yapp.app.old-t1")
         XCTAssertEqual(SelfUpdate.stagingName(token: "t1"), ".update-t1")
