@@ -1,3 +1,4 @@
+import AppCore
 import Foundation
 import LocalStore
 import SecureMessagingCore
@@ -102,6 +103,7 @@ public actor DeviceSync {
         let trustworthy = listed.contains(deps.me.deviceID)
         let now = Self.milliseconds(deps.now())
         if trustworthy {
+            try OwnDevices.store(Array(listed), repo: deps.repo, now: deps.now())
             for record in records {
                 try deps.repo.set(Self.seenPrefix + record.id, Data(String(now).utf8))
                 try deps.repo.set(Self.missingPrefix + record.id, Data())
@@ -152,21 +154,27 @@ public actor DeviceSync {
     private func removeUnlisted(
         _ listed: Set<String>, from conversation: ConversationRecord, now: Int64, stillStale: inout Set<String>
     ) async throws {
-        let prefix = "\(deps.me.accountID)/"
-        let stale = try await Membership.members(
+        let members = try await Membership.members(
             of: GroupID(raw: conversation.groupID), conversationID: conversation.serverID, mls: deps.mls, db: deps.repo)
-            .filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
-            .filter { $0 != deps.me.deviceID && !listed.contains($0) }.sorted()
-        for deviceID in stale {
-            stillStale.insert(deviceID)
+        // Own devices that are not listed, and leaves whose identity is not `<account>/<device>` (in no device list, so the same
+        // rule applies: marked at the first run that sees them, removed by a run at least ten minutes later). Identity
+        // `<me>/<device>` is judged by its parsed parts, never by prefix.
+        var stale: [(mark: String, identity: String, device: String?)] = members.compactMap { identity in
+            guard let parsed = MLSIdentity.parse(identity), parsed.account == deps.me.accountID,
+                  parsed.device != deps.me.deviceID, !listed.contains(parsed.device) else { return nil }
+            return (parsed.device, identity, parsed.device)
+        }.sorted { $0.mark < $1.mark }
+        stale += members.filter { !MLSIdentity.isValid($0) }.sorted().map { ("invalid:" + $0, $0, nil) }
+        for item in stale {
+            stillStale.insert(item.mark)
             // Only a device missing from two lists at least ten minutes apart, and not seen or linked in that time.
-            guard let firstMissing = try stamp(Self.missingPrefix + deviceID) else {
-                try deps.repo.set(Self.missingPrefix + deviceID, Data(String(now).utf8))
+            guard let firstMissing = try stamp(Self.missingPrefix + item.mark) else {
+                try deps.repo.set(Self.missingPrefix + item.mark, Data(String(now).utf8))
                 continue
             }
-            let lastSeen = try stamp(Self.seenPrefix + deviceID)
+            let lastSeen = try stamp(Self.seenPrefix + item.mark)
             if now - firstMissing < Self.missingFor || (lastSeen.map { now - $0 < Self.missingFor } ?? false) { continue }
-            try await remove("\(deps.me.accountID)/\(deviceID)", deviceID: deviceID, from: conversation)
+            try await remove(item.identity, deviceID: item.device, from: conversation)
         }
     }
 
@@ -178,7 +186,10 @@ public actor DeviceSync {
             let members = Set(try await Membership.members(of: group, conversationID: serverID, mls: deps.mls, db: deps.repo))
             return own.filter { !members.contains("\(deps.me.accountID)/\($0)") }.sorted()
         }
-        let todo = try await missing()
+        // A device whose last KeyPackage gave another leaf is left alone for `AddSkipList.skipFor`.
+        let todo = try await missing().filter {
+            !AddSkipList.isSkipped(account: deps.me.accountID, device: $0, repo: deps.repo, now: deps.now())
+        }
         if todo.isEmpty { return }
 
         // Only the missing devices (never this one, never one already in the group).
@@ -186,6 +197,7 @@ public actor DeviceSync {
             .filter { todo.contains($0.deviceID) }
         guard !claimed.isEmpty else { throw SyncError.noKeyPackages }
 
+        let attempt = AddAttempt()
         do {
             // The posted device list is the one of the commit that was built last (fewer after a stale epoch).
             _ = try await conversations.postCommitWithRetry(serverID: serverID, group: group) {
@@ -193,12 +205,17 @@ public actor DeviceSync {
                 let still = try await missing()
                 let use = claimed.filter { still.contains($0.deviceID) }
                 if use.isEmpty { throw AlreadyDone() }
+                attempt.record(
+                    before: Set(try await Membership.members(of: group, conversationID: serverID, mls: deps.mls, db: deps.repo)),
+                    used: use.map { (deps.me.accountID, $0.deviceID) })
                 return (try await deps.mls.add(keyPackages: use.map(\.keyPackage), to: group), use.map(\.deviceID), [])
             }
         } catch is AlreadyDone {
             return
         }
         // `postCommitWithRetry` merged the commit and stored the epoch in one locked step.
+        // A leaf that is not the device claimed for is taken out again, and that device is not claimed again for a day.
+        try await conversations.verifyAdded(group: group, serverID: serverID, attempt: attempt)
 
         // The committer sends the mode again (Design 18). The marker makes a failed send retry on the next send.
         guard let fresh = try deps.repo.conversation(serverID: serverID), fresh.innerMode != nil else { return }
@@ -218,7 +235,7 @@ public actor DeviceSync {
         try await reconcileOwnDevices()
     }
 
-    private func remove(_ identity: String, deviceID: String, from conversation: ConversationRecord) async throws {
+    private func remove(_ identity: String, deviceID: String?, from conversation: ConversationRecord) async throws {
         let deps = self.deps
         let group = GroupID(raw: conversation.groupID)
         let serverID = conversation.serverID
@@ -229,7 +246,7 @@ public actor DeviceSync {
         do {
             _ = try await conversations.postCommitWithRetry(serverID: serverID, group: group) {
                 guard try await members().contains(identity) else { throw AlreadyDone() }
-                return (try await deps.mls.remove(members: [identity], from: group), [], [deviceID])
+                return (try await deps.mls.remove(members: [identity], from: group), [], [deviceID].compactMap { $0 })
             }
         } catch is AlreadyDone {
             return

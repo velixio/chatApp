@@ -123,9 +123,12 @@ public actor ContactDeviceReconciler {
         guard let record = try deps.repo.conversation(serverID: serverID), record.active else { return }
         let group = GroupID(raw: record.groupID)
         let me = "\(deps.me.accountID)/\(deps.me.deviceID)"
-        guard try await deps.mls.members(of: group).contains(me) else { return }   // not in the group: cannot commit
+        let members = try await deps.mls.members(of: group)
+        guard members.contains(me) else { return }   // not in the group: cannot commit
         var info = try await deps.server.conversation(id: serverID)
-        guard !Self.work(info, me: deps.me.deviceID).missing.isEmpty || !Self.work(info, me: deps.me.deviceID).stale.isEmpty else {
+        // A leaf whose identity is not `<account>/<device>` is removable like a stale device (it is in no device list).
+        let hasInvalid = members.contains { !MLSIdentity.isValid($0) }
+        guard !Self.work(info, me: deps.me.deviceID).missing.isEmpty || !Self.work(info, me: deps.me.deviceID).stale.isEmpty || hasInvalid else {
             return
         }
         if randomWait {
@@ -141,7 +144,7 @@ public actor ContactDeviceReconciler {
         if !missing.isEmpty {
             do { try await add(missing, info: info, record: record, announce: announce) } catch { failure = error }
         }
-        if !stale.isEmpty {
+        if !stale.isEmpty || hasInvalid {
             do { try await remove(stale, record: record) } catch { failure = failure ?? error }
         }
         if isGroup { await conversations.releaseGroup() }
@@ -158,7 +161,7 @@ public actor ContactDeviceReconciler {
         let serverID = record.serverID
         @Sendable func stillMissing() async throws -> [String] {
             let present = Set(try await Membership.members(of: group, conversationID: serverID, mls: deps.mls, db: deps.repo)
-                .compactMap { $0.split(separator: "/", maxSplits: 1).last.map(String.init) })
+                .compactMap(MLSIdentity.device(of:)))
             return missing.filter { !present.contains($0) }
         }
         let todo = try await stillMissing()
@@ -169,12 +172,19 @@ public actor ContactDeviceReconciler {
         // My own devices are left to `DeviceSync` (its two-lists-ten-minutes rule), so my account is never claimed from.
         let accounts = (info.kind == "group" ? info.members.map(\.account) : [record.chatID]).filter { $0 != deps.me.accountID }
         var claimed: [ClaimedKeyPackage] = []
+        var claimedFor: [(account: String, device: String)] = []
         for account in accounts {
-            let remaining = todo.filter { id in !claimed.contains { $0.deviceID == id } }
+            // A device whose last KeyPackage gave another leaf is left alone for `AddSkipList.skipFor`.
+            let remaining = todo.filter { id in
+                !claimed.contains { $0.deviceID == id }
+                    && !AddSkipList.isSkipped(account: account, device: id, repo: deps.repo, now: deps.now())
+            }
             if remaining.isEmpty { break }
             do {
-                claimed += try await deps.server.claimKeyPackages(accountID: account, deviceIDs: remaining)
+                let list = try await deps.server.claimKeyPackages(accountID: account, deviceIDs: remaining)
                     .filter { remaining.contains($0.deviceID) }
+                claimed += list
+                claimedFor += list.map { (account, $0.deviceID) }
             } catch {
                 guard error.status == 404 || error.status == 403 else { throw error }   // blocked or gone: skip this account
             }
@@ -182,17 +192,23 @@ public actor ContactDeviceReconciler {
         // No KeyPackage: skipped, tried again at the next trigger.
         guard !claimed.isEmpty else { return }
 
+        let attempt = AddAttempt()
         do {
             // The posted device list is the one of the commit built last (fewer after a stale epoch).
             _ = try await conversations.postCommitWithRetry(serverID: serverID, group: group) {
                 let still = try await stillMissing()
                 let use = claimed.filter { still.contains($0.deviceID) }
                 if use.isEmpty { throw AlreadyDone() }
+                attempt.record(
+                    before: Set(try await Membership.members(of: group, conversationID: serverID, mls: deps.mls, db: deps.repo)),
+                    used: claimedFor.filter { pair in use.contains { $0.deviceID == pair.device } })
                 return (try await deps.mls.add(keyPackages: use.map(\.keyPackage), to: group), use.map(\.deviceID), [])
             }
         } catch is AlreadyDone {
             return
         }
+        // A leaf that is not the device claimed for is taken out again, and that device is not claimed again for a day.
+        try await conversations.verifyAdded(group: group, serverID: serverID, attempt: attempt)
 
         // The committer sends the mode again so the new device learns it (Design 18); the marker retries a failed send.
         guard let fresh = try deps.repo.conversation(serverID: serverID), fresh.innerMode != nil else { return }
@@ -205,11 +221,12 @@ public actor ContactDeviceReconciler {
         let deps = self.deps
         let group = GroupID(raw: record.groupID)
         let serverID = record.serverID
-        @Sendable func present() async throws -> [(identity: String, device: String)] {
+        @Sendable func present() async throws -> [(identity: String, device: String?)] {
             try await Membership.members(of: group, conversationID: serverID, mls: deps.mls, db: deps.repo).compactMap { identity in
-                let parts = identity.split(separator: "/", maxSplits: 1)
-                guard parts.count == 2, String(parts[0]) != deps.me.accountID, stale.contains(String(parts[1])) else { return nil }
-                return (identity, String(parts[1]))
+                // An identity that does not parse is removed too (no device ID to report); a parsed one only when stale.
+                guard let parsed = MLSIdentity.parse(identity) else { return (identity, nil) }
+                guard parsed.account != deps.me.accountID, stale.contains(parsed.device) else { return nil }
+                return (identity, parsed.device)
             }
         }
         let todo = try await present()
@@ -218,7 +235,7 @@ public actor ContactDeviceReconciler {
             _ = try await conversations.postCommitWithRetry(serverID: serverID, group: group) {
                 let still = try await present()
                 if still.isEmpty { throw AlreadyDone() }
-                return (try await deps.mls.remove(members: still.map(\.identity), from: group), [], still.map(\.device))
+                return (try await deps.mls.remove(members: still.map(\.identity), from: group), [], still.compactMap(\.device))
             }
         } catch is AlreadyDone {
             return

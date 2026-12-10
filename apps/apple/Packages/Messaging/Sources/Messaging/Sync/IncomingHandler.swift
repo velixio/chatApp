@@ -53,8 +53,15 @@ public struct IncomingHandler: Sendable {
     /// past it, there is nothing left to merge and the item is skipped. Otherwise (a crash between the
     /// server's 200 and `commitAccepted`) it goes to `mls.process`, which merges the pending commit.
     public func isEchoedOwnCommit(_ raw: RawInboxRecord, db: Repository) throws -> Bool {
-        guard raw.kind == "commit", raw.senderAccount == me.accountID, raw.senderDevice == me.deviceID,
-              let conversation = try db.conversation(serverID: raw.conversationID) else { return false }
+        guard raw.kind == "commit", raw.senderAccount == me.accountID, raw.senderDevice == me.deviceID else { return false }
+        // The group and epoch come from the commit's own MLS framing, never from the server's fields: a server that labels
+        // someone else's commit as my echo must not make this device skip it.
+        if let framing = NotificationProcessor.framing(in: raw.payload) {
+            guard framing.isCommit, let conversation = try db.conversation(groupID: framing.group) else { return false }
+            return conversation.epoch >= Int64(clamping: framing.epoch) + 1
+        }
+        // Framing this build cannot read (a format it does not know): the server's label, exactly as before the framing check.
+        guard let conversation = try db.conversation(serverID: raw.conversationID) else { return false }
         return conversation.epoch >= raw.epoch + 1
     }
 
@@ -67,14 +74,20 @@ public struct IncomingHandler: Sendable {
     ///   whose sender the stored list does not hold. Empty when there was no need to look.
     public func apply(
         _ incoming: Incoming, raw: RawInboxRecord, db: Repository, memberKeys: [MemberKey]? = nil,
-        knownGroupAccounts: Set<String> = []
+        knownGroupAccounts: Set<String> = [], ownDeviceListUnreadable: Bool = false
     ) throws -> AppliedResult {
         switch incoming {
         case .joined(let group, let epoch):
-            if let own = try updateMembership(memberKeys, raw: raw, db: db) { return own }
+            // The conversation row is written with the Welcome; it is found by group, whatever the server called it.
+            let conversation = try boundConversation(group, raw: raw, db: db)
+            if conversation == nil, try db.conversation(serverID: raw.conversationID) != nil { return try parkMislabelled(raw, db: db) }
+            if let own = try updateMembership(memberKeys, conversation: conversation, raw: raw, db: db) { return own }
             return .joined(group: group, epoch: epoch)
         case .commit(let group, let newEpoch, let removedMe):
-            guard var conversation = try db.conversation(serverID: raw.conversationID) else { return .ignored }
+            // The MLS state of this group has already moved on, so the commit goes to the conversation of that group.
+            guard var conversation = try boundConversation(group, raw: raw, db: db) else {
+                return try db.conversation(serverID: raw.conversationID) == nil ? .ignored : try parkMislabelled(raw, db: db)
+            }
             if removedMe, ChatID.isGroup(conversation.chatID) {
                 // A group: the chat stays read-only and the conversation row goes (a later Welcome is a fresh join).
                 try GroupLines.iAmOut(chatID: conversation.chatID, state: "removed", at: now(), db: db)
@@ -88,20 +101,40 @@ public struct IncomingHandler: Sendable {
             try db.setEpoch(serverID: conversation.serverID, Int64(newEpoch))
             // The echo of my own add commit for a conversation I created: it is settled, so it becomes usable
             // (before the members, so the safety number follows it as the preferred conversation).
-            // Matched by group, not by the server's label.
-            if group.raw == conversation.groupID, try PendingCreate.isPending(serverID: conversation.serverID, db: db) {
+            if try PendingCreate.isPending(serverID: conversation.serverID, db: db) {
                 conversation.epoch = Int64(newEpoch)
                 conversation.active = true
                 try db.upsertConversation(conversation)
                 try PendingCreate.clear(serverID: conversation.serverID, db: db)
             }
-            if let own = try updateMembership(memberKeys, raw: raw, db: db) { return own }
+            if let own = try updateMembership(memberKeys, conversation: conversation, raw: raw, db: db) { return own }
             return .commit(conversationID: conversation.serverID, newEpoch: newEpoch)
-        case .application(_, let sender, let plaintext, _):
-            guard let conversation = try db.conversation(serverID: raw.conversationID) else { return .ignored }
+        case .application(let group, let sender, let plaintext, _):
+            guard let conversation = try boundConversation(group, raw: raw, db: db) else {
+                return try db.conversation(serverID: raw.conversationID) == nil ? .ignored : try parkMislabelled(raw, db: db)
+            }
             return try applyApplication(
-                sender: sender, plaintext: plaintext, raw: raw, conversation: conversation, db: db, knownGroupAccounts: knownGroupAccounts)
+                sender: sender, plaintext: plaintext, raw: raw, conversation: conversation, db: db, knownGroupAccounts: knownGroupAccounts,
+                ownDeviceListUnreadable: ownDeviceListUnreadable)
         }
+    }
+
+    /// The conversation of the MLS group an item was processed in, never the one the server named: the group's state has
+    /// already moved on, so that is the conversation the item belongs to. A different label is only logged (IDs, no content).
+    /// `nil` when no conversation has this group.
+    func boundConversation(_ group: GroupID, raw: RawInboxRecord, db: Repository) throws -> ConversationRecord? {
+        guard let conversation = try db.conversation(groupID: group.raw) else { return nil }
+        if conversation.serverID != raw.conversationID {
+            log("label_mismatch labelled=\(raw.conversationID) actual=\(conversation.serverID) kind=\(raw.kind) cursor=\(raw.cursor)")
+        }
+        return conversation
+    }
+
+    /// The server's label names a conversation of another group and no conversation has this item's group. Nothing is
+    /// changed. The item is kept parked (not shown, never retried) rather than only deleted, so it can still be looked at.
+    private func parkMislabelled(_ raw: RawInboxRecord, db: Repository) throws -> AppliedResult {
+        try park(raw, reason: "group_mismatch", db: db)
+        return .ignored
     }
 
     /// In a group, a message counts only while this device is still in the group and its MLS sender's account is in the
@@ -116,8 +149,14 @@ public struct IncomingHandler: Sendable {
     static func pendingNoticeKey(_ deviceID: String) -> String { pendingNoticePrefix + deviceID }
 
     /// Device lines and the safety number for the conversation of `raw` (Design 19, 20), after its epoch is stored.
-    private func updateMembership(_ keys: [MemberKey]?, raw: RawInboxRecord, db: Repository) throws -> AppliedResult? {
-        guard let keys, let conversation = try db.conversation(serverID: raw.conversationID) else { return nil }
+    private func updateMembership(
+        _ keys: [MemberKey]?, conversation: ConversationRecord?, raw: RawInboxRecord, db: Repository
+    ) throws -> AppliedResult? {
+        guard let keys, let conversation else { return nil }
+        // Members whose identity is not `"<account>/<device>"` are skipped by `Membership.apply` (no account, no line, no rights;
+        // they still change the safety number and are removed by the clean-up). Logged by count only.
+        let invalid = keys.filter { !MLSIdentity.isValid($0.identity) }.count
+        if invalid > 0 { log("invalid_member_identity count=\(invalid) conversation=\(conversation.serverID) cursor=\(raw.cursor)") }
         let change = try membership.apply(keys: keys, conversation: conversation, db: db)
         // Written in the caller's transaction, with the new members and the deleted raw item: the notice
         // survives a kill before it is shown. `InboxProcessor` clears the marker after posting it.
@@ -172,15 +211,35 @@ public struct IncomingHandler: Sendable {
 
     private func applyApplication(
         sender: String, plaintext: Data, raw: RawInboxRecord, conversation: ConversationRecord, db: Repository,
-        knownGroupAccounts: Set<String> = []
+        knownGroupAccounts: Set<String> = [], ownDeviceListUnreadable: Bool = false
     ) throws -> AppliedResult {
-        let parts = sender.split(separator: "/", maxSplits: 1).map(String.init)
-        let account = parts.first ?? raw.senderAccount
-        let device = parts.count > 1 ? parts[1] : raw.senderDevice
+        // The account and device come from the MLS sender alone (never from the server's item); an identity that is not
+        // `"<account>/<device>"` is dropped with no side effect.
+        guard let (account, device) = MLSIdentity.parse(sender) else { return .ignored }
         let envelope = ContentEnvelope.decode(plaintext)
         let chatID = conversation.chatID
         if ChatID.isGroup(chatID), try !Self.groupAccepts(account: account, chatID: chatID, known: knownGroupAccounts, db: db) {
             return .ignored
+        }
+        // A one-to-one chat takes messages only from its peer (the chat ID is the peer's account) or from my own account.
+        if !ChatID.isGroup(chatID), account != chatID, account != me.accountID { return .ignored }
+        // A leaf of my own account counts as one of my devices only when its device ID is on the device list this app has
+        // read from the server (`OwnDevices`). One the server's list does not hold is not mine (a peer can add
+        // `<me>/<anything>`): everything from it is dropped, content included. Only when the list could not be read after the
+        // retries (`ownDeviceListUnreadable`) is it kept as content (MLS has consumed the message, and it may be my new
+        // device), still with nothing that acts on my data: no edit, delete, profile, receipt, reaction, vote, timer, group
+        // info, mode or call.
+        if account == me.accountID, device != me.deviceID, !OwnDevices.isListed(device, repo: db) {
+            guard ownDeviceListUnreadable else {
+                log("own_device_not_listed conversation=\(conversation.serverID) cursor=\(raw.cursor)")
+                return .ignored
+            }
+            switch envelope.body {
+            case .text, .photo, .voice, .file, .poll, .unsupported: break
+            default:
+                log("own_device_unverified conversation=\(conversation.serverID) cursor=\(raw.cursor)")
+                return .ignored
+            }
         }
         // From the send time, but a sender's `at` in the future never extends the life.
         let expiresAt = Expiry.expiresAt(atMs: min(envelope.at, Self.ms(now())), ttlSeconds: envelope.ttl)
@@ -208,12 +267,15 @@ public struct IncomingHandler: Sendable {
             if Expiry.isExpired(expiresAt.map(Self.ms), nowMs: Self.ms(now())) { return .ignored }
             // The ID becomes part of a file path when it is downloaded: a message with an unusable one is kept as
             // a message this app cannot show, and no attachment row is made.
-            guard AttachmentID.isValid(att.id) else {
+            // The same goes for an ID that already belongs to another message: the sender chooses it, and the new message
+            // must not take over that row (or its file).
+            let messageID = envelope.id.isEmpty ? "unsupported-\(raw.cursor)" : envelope.id
+            if try !AttachmentID.isValid(att.id) || db.attachment(id: att.id).map({ $0.messageID != messageID }) == true {
                 return try store(content: ContentEnvelope(id: envelope.id, at: envelope.at, body: .unsupported(kind: "attachment")).encoded())
             }
             let result = try store(replyTo: reply, folded: folded)
             if case .stored(let record) = result {
-                try db.upsertAttachment(AttachmentRecord(
+                try db.insertAttachmentIfAbsent(AttachmentRecord(
                     id: att.id, messageID: record.id, kind: kind, key: att.key, digest: att.dg, size: att.sz,
                     cipherSize: att.csz, state: "remote", downloaded: 0, localPath: nil))
             }

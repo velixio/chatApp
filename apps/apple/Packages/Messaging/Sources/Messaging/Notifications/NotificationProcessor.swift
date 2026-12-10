@@ -192,6 +192,27 @@ public struct NotificationProcessor: Sendable {
         return out
     }
 
+    /// The group ID, the epoch a message was made in, and whether it is a commit, read from its MLS framing without
+    /// decrypting (`MLSFraming`: PublicMessage and PrivateMessage). Also the fake engine's JSON (`group` hex; a commit's
+    /// `epoch` is the one it leads to, so one less). `nil` when it cannot be read.
+    static func framing(in payload: Data) -> (group: Data, epoch: UInt64, isCommit: Bool)? {
+        if let framing = MLSFraming.read(payload) { return (framing.group, framing.epoch, framing.isCommit) }
+        guard let object = try? JSONSerialization.jsonObject(with: payload) as? [String: Any],
+              let kind = object["fake"] as? String, kind == "app" || kind == "commit",
+              let hex = object["group"] as? String, hex.count % 2 == 0, !hex.isEmpty,
+              let wireEpoch = (object["epoch"] as? NSNumber)?.uint64Value else { return nil }
+        let epoch = kind == "commit" ? (wireEpoch >= 1 ? wireEpoch - 1 : nil) : wireEpoch
+        var out = Data(), index = hex.startIndex
+        while index < hex.endIndex {
+            let next = hex.index(index, offsetBy: 2)
+            guard let byte = UInt8(hex[index..<next], radix: 16) else { return nil }
+            out.append(byte)
+            index = next
+        }
+        guard let epoch else { return nil }
+        return (out, epoch, kind == "commit")
+    }
+
     static func sniffsAsWelcome(_ payload: Data) -> Bool {
         let b = [UInt8](payload.prefix(4))
         if b == [0, 1, 0, 3] { return true }
@@ -220,6 +241,19 @@ public struct NotificationProcessor: Sendable {
         let applied: (Incoming, AppliedIncoming)? = try await deps.lock.withAsyncLock(timeout: Self.lockTimeout) {
             // Re-check under the lock: the app may have processed it while we waited.
             if try deps.repo.isProcessed(hash: hash) { return nil }
+            // A message from a device of my own account that my cached device list does not hold is the app's to handle: the
+            // app reads the list from the server first, and this process never does. The sender is only known after decrypting,
+            // so the message is staged and discarded here, which persists nothing and leaves its key unused; only then is it
+            // processed for real. (Staging, not `process`, so leaving it loses nothing.)
+            if let framing = Self.framing(in: payload), !framing.isCommit,
+               let staged = try? await deps.mls.stageProcess(GroupID(raw: framing.group), payload) {
+                defer { deps.mls.discard(staged) }
+                if case .application(_, let sender, _, _) = staged.incoming, let parsed = MLSIdentity.parse(sender),
+                   parsed.account == deps.me.accountID, parsed.device != deps.me.deviceID,
+                   !OwnDevices.isListed(parsed.device, repo: deps.repo) {
+                    throw LeaveForApp()
+                }
+            }
             let incoming = try await deps.mls.process(payload)
             // No local conversation row: the app has not joined this group yet. Do not consume it.
             if case .application(let group, _, _, _) = incoming,
@@ -277,10 +311,11 @@ public struct NotificationProcessor: Sendable {
         case .commit(let g, let e, _): kind = "commit"; group = g; epoch = e; sender = ""
         case .joined(let g, let e): kind = "welcome"; group = g; epoch = e; sender = ""
         }
-        let parts = sender.split(separator: "/", maxSplits: 1).map(String.init)
+        // An invalid sender identity gives empty IDs here; `IncomingHandler` drops such a message.
+        let parsed = MLSIdentity.parse(sender)
         return RawInboxRecord(
             cursor: 0, kind: kind, conversationID: try deps.repo.conversation(groupID: group.raw)?.serverID ?? "",
-            seq: nil, epoch: Int64(epoch), senderAccount: parts.first ?? "", senderDevice: parts.count > 1 ? parts[1] : "",
+            seq: nil, epoch: Int64(epoch), senderAccount: parsed?.account ?? "", senderDevice: parsed?.device ?? "",
             payload: payload, sentAt: deps.now())
     }
 
@@ -291,7 +326,7 @@ public struct NotificationProcessor: Sendable {
         case .stored(let message):
             return try outcome(forStored: message)
         case .callSignal(let payload, let sender):
-            let account = Self.account(of: sender)
+            guard let account = MLSIdentity.account(of: sender) else { return .drop }
             let contact = try deps.repo.contact(id: account).map {
                 // The same display rule as every other screen (profile name once a contact, else the cleaned lookup name).
                 let name = ContactNames.display($0, repo: deps.repo)
@@ -302,10 +337,13 @@ public struct NotificationProcessor: Sendable {
             return try ownDeviceOutcome(ids)
         case .ignored:
             guard case .application(let group, let sender, let plaintext, _) = incoming,
-                  case .react(_, let emoji) = ContentEnvelope.decode(plaintext).body, !emoji.isEmpty
+                  case .react(let target, let emoji) = ContentEnvelope.decode(plaintext).body, !emoji.isEmpty,
+                  let account = MLSIdentity.account(of: sender)
             else { return .drop }
-            let account = Self.account(of: sender)
             guard account != deps.me.accountID else { return .drop }
+            // Only a reaction that was applied (a dropped one, say from a third account in a 1:1 chat, shows nothing).
+            guard try deps.repo.reactions(messageID: target).contains(where: { $0.accountID == account && $0.emoji == emoji })
+            else { return .drop }
             let chatID = try deps.repo.conversation(groupID: group.raw)?.chatID ?? account
             guard try shouldNotify(chatID: chatID, sender: account) else { return .drop }
             if ChatID.isGroup(chatID) {
@@ -370,9 +408,5 @@ public struct NotificationProcessor: Sendable {
         case .file(_, let name, _, _): return name.isEmpty ? strings.file : String(name.prefix(Self.previewLimit))
         default: return strings.unsupported
         }
-    }
-
-    private static func account(of identity: String) -> String {
-        identity.split(separator: "/", maxSplits: 1).first.map(String.init) ?? identity
     }
 }

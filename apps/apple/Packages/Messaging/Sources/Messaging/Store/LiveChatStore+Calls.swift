@@ -43,9 +43,8 @@ extension LiveChatStore {
     /// Splits an MLS credential identity `"<accountID>/<deviceID>"`. Throws `CallSealError.wrongSender` when
     /// either part is missing: a call is bound to one device, so a sender without one is refused.
     nonisolated static func callSender(_ identity: String) throws -> (account: String, device: String) {
-        let parts = identity.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { throw CallSealError.wrongSender }
-        return (String(parts[0]), String(parts[1]))
+        guard let parsed = MLSIdentity.parse(identity) else { throw CallSealError.wrongSender }
+        return parsed
     }
 
     /// Decrypts `data` and returns the payload with the sender's account and device IDs, taken from the decrypted

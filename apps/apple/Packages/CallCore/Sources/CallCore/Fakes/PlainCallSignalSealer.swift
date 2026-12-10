@@ -14,9 +14,8 @@ public final class PlainCallSignalSealer: CallSignalSealer, @unchecked Sendable 
     func identity(of data: Data) -> String? { lock.withLock { senders[data] } }
     /// Splits `"<accountID>/<deviceID>"`; `wrongSender` when either part is missing.
     static func parse(_ identity: String) throws -> (account: String, device: String) {
-        let parts = identity.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { throw CallSealError.wrongSender }
-        return (String(parts[0]), String(parts[1]))
+        guard let parsed = MLSIdentity.parse(identity) else { throw CallSealError.wrongSender }
+        return parsed
     }
     public func seal(_ payload: CallSignalPayload, to contactID: String) async throws -> Data {
         try JSONEncoder().encode(payload)

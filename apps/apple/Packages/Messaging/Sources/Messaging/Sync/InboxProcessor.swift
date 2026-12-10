@@ -221,6 +221,8 @@ public actor InboxProcessor {
         /// Not processed and not dropped: a lock timeout, a busy engine, a failed database write or a network
         /// error. The raw row stays and the next drain tries again.
         case stop
+        /// Not processed because this item has to wait (say, for the device list), while items of other conversations may go on.
+        case hold
     }
 
     /// Processes the raw rows in cursor order. Stops at the first row that cannot be handled for a
@@ -230,10 +232,20 @@ public actor InboxProcessor {
         groupLists = [:]
         var newMessages: [String: [String]] = [:]
         var storedFromOthers: [MessageRecord] = []
-        scan: while let items = try? deps.repo.rawItems(limit: Self.pageSize), !items.isEmpty {
+        // A held conversation keeps its items (and their order) for the next drain; the rest of the inbox goes on. Paging moves
+        // past what is held, so a held item is looked at once per drain.
+        var held: Set<String> = []
+        var after: Int64 = 0
+        scan: while let items = try? deps.repo.rawItems(limit: Self.pageSize, after: after), !items.isEmpty {
             for raw in items {
+                if held.contains(raw.conversationID) { after = max(after, raw.cursor); continue }
                 let (step, applied) = await process(raw)
                 if step == .stop { break scan }
+                if step == .hold {
+                    held.insert(raw.conversationID)
+                    after = max(after, raw.cursor)
+                    continue
+                }
                 if case .stored(let message)? = applied, message.senderAccount != deps.me.accountID, !message.undecryptable {
                     newMessages[message.chatID, default: []].append(message.id)
                     AppEvent.log(.receive, "stored", .ok, .messageID(message.id))
@@ -413,6 +425,35 @@ public actor InboxProcessor {
                 }
             }
 
+            // A message that the server says came from one of my own devices, which is not on the device list I have: read the list
+            // once now (before the lock; the item is not processed yet, so it can still wait). A failed read leaves the item for
+            // the next drain, at most `maxOwnDeviceTries` times; after that it is processed and its sender stays unverified
+            // (content only, no action on my data: `IncomingHandler`).
+            var ownDeviceListUnreadable = false
+            if raw.kind == "message", raw.senderAccount == deps.me.accountID, raw.senderDevice != deps.me.deviceID,
+               !raw.senderDevice.isEmpty, !OwnDevices.isListed(raw.senderDevice, repo: repo) {
+                // A list read a moment ago may be older than this device (linked after that read): the item is not judged
+                // against it. It waits (only its conversation) until the throttle window has passed and the list is read again.
+                if OwnDevices.refreshedRecently(repo: repo, now: deps.now()) { return (.hold, nil) }
+                let key = Self.ownDeviceTryPrefix + String(raw.cursor)
+                do {
+                    let ids = Set(try await deps.server.devices().map(\.id))
+                    // A list that does not name this device is not a list to go by.
+                    guard ids.contains(deps.me.deviceID) else { throw OwnDeviceListUnusable() }
+                    try OwnDevices.store(Array(ids), repo: repo, now: deps.now())
+                    try? repo.set(key, Data())
+                } catch {
+                    let tries = (try? repo.get(key)).flatMap { String(data: $0, encoding: .utf8) }.flatMap(Int.init) ?? 0
+                    if tries + 1 < Self.maxOwnDeviceTries {
+                        try repo.set(key, Data(String(tries + 1).utf8))
+                        return (.hold, nil)
+                    }
+                    try? repo.set(key, Data())
+                    ownDeviceListUnreadable = true
+                }
+            }
+
+            let listUnreadable = ownDeviceListUnreadable
             await beforeLock?(raw)
             let applied = try await deps.lock.withAsyncLock(timeout: Self.lockTimeout) { () async throws -> AppliedResult? in
                 // Another process (the notification extension) may have handled this payload since the check
@@ -444,7 +485,25 @@ public actor InboxProcessor {
                     } catch MLSError.storage(let reason) {
                         AppEvent.log(.receive, "decrypt", .retry, .reason("storage"))
                         throw MLSError.storage(reason)  // possibly temporary (disk): retry later
+                    } catch MLSError.duplicate where raw.kind == "commit" && commitIsOlderThanStoredEpoch(raw, repo: repo) {
+                        // The engine has moved past this commit already (applied before, or an echo after it merged): it is applied,
+                        // not undecryptable. A commit at the stored epoch itself is not this case (my pending commit was lost):
+                        // that, and framing that cannot be read, go on as before this branch (the generic catch below).
+                        AppEvent.log(.receive, "decrypt", .ok, .reason("commit_duplicate"))
+                        try repo.transaction {
+                            try repo.markProcessed(hash: hash)
+                            try repo.deleteRaw(cursor: raw.cursor)
+                        }
+                        return nil
                     } catch {
+                        if case MLSError.duplicate = error, raw.kind == "commit" {
+                            let stored = (try? NotificationProcessor.framing(in: raw.payload).flatMap {
+                                try repo.conversation(groupID: $0.group)?.epoch
+                            }) ?? nil
+                            AppEvent.log(.receive, "decrypt", .fail, .reason("commit_duplicate_current"),
+                                .from(NotificationProcessor.framing(in: raw.payload).map { Int(clamping: $0.epoch) } ?? -1),
+                                .to(Int(clamping: stored ?? -1)))
+                        }
                         AppEvent.log(.receive, "decrypt", .fail, .kind(raw.kind == "message" ? "message" : "handshake"), .err(error))
                         if raw.kind == "commit" { AppEvent.log(.crypto, "commit", .fail, .err(error)) }
                         // Anything else the engine rejects is permanent for this payload.
@@ -512,8 +571,15 @@ public actor InboxProcessor {
                     do { keys = try await membership.keys(of: group) } catch { unreadable = true }
                 }
                 let committed = try repo.transaction {
-                    if unreadable { try Membership.markUnreadable(conversationID: raw.conversationID, db: repo) }
-                    let result = try handler.apply(incoming, raw: raw, db: repo, memberKeys: keys, knownGroupAccounts: knownGroupAccounts)
+                    if unreadable {
+                        // The conversation of the group the commit belongs to, not the one the server named.
+                        var target = raw.conversationID
+                        if case .commit(let group, _, _) = incoming, let bound = try repo.conversation(groupID: group.raw) { target = bound.serverID }
+                        try Membership.markUnreadable(conversationID: target, db: repo)
+                    }
+                    let result = try handler.apply(
+                        incoming, raw: raw, db: repo, memberKeys: keys, knownGroupAccounts: knownGroupAccounts,
+                        ownDeviceListUnreadable: listUnreadable)
                     try repo.markProcessed(hash: hash)
                     try repo.deleteRaw(cursor: raw.cursor)
                     return result
@@ -527,6 +593,17 @@ public actor InboxProcessor {
             return (.stop, nil)
         }
     }
+
+    private struct OwnDeviceListUnusable: Error {}
+
+    /// True only when the commit's framing is readable and its epoch is older than the stored epoch of its conversation.
+    private func commitIsOlderThanStoredEpoch(_ raw: RawInboxRecord, repo: Repository) -> Bool {
+        guard let framing = NotificationProcessor.framing(in: raw.payload), framing.isCommit,
+              let conversation = try? repo.conversation(groupID: framing.group) else { return false }
+        return Int64(clamping: framing.epoch) < conversation.epoch
+    }
+    static let ownDeviceTryPrefix = "ownDevice.refreshTries."
+    static let maxOwnDeviceTries = 3
 
     static let knownKinds: Set<String> = ["message", "commit", "welcome", "members", "delivered"]
 
@@ -560,19 +637,21 @@ public actor InboxProcessor {
     /// no longer in the group) gives an empty list; a temporary failure leaves the item for the next drain. Nothing is
     /// stored here: the member list is changed only by the group sync.
     private func lookAtGroupList(for raw: RawInboxRecord) async -> GroupLook {
-        guard let conversation = (try? deps.repo.conversation(serverID: raw.conversationID)) ?? nil,
+        // The conversation of the group in the message's own framing; the server's label only when the framing cannot be read.
+        let byGroup = NotificationProcessor.framing(in: raw.payload).flatMap { try? deps.repo.conversation(groupID: $0.group) } ?? nil
+        guard let conversation = byGroup ?? ((try? deps.repo.conversation(serverID: raw.conversationID)) ?? nil),
               ChatID.isGroup(conversation.chatID) else { return .notNeeded }
         let stored = (try? deps.repo.groupMembers(chatID: conversation.chatID)) ?? []
         if stored.contains(where: { $0.accountID == raw.senderAccount }) { return .notNeeded }
-        if let cached = groupLists[raw.conversationID] { return .fetched(cached) }
+        if let cached = groupLists[conversation.serverID] { return .fetched(cached) }
         do {
-            let info = try await deps.server.conversation(id: raw.conversationID)
+            let info = try await deps.server.conversation(id: conversation.serverID)
             let accounts = info.members.count <= GroupLimits.maxMembers ? Set(info.members.map(\.account)) : []
-            groupLists[raw.conversationID] = accounts
+            groupLists[conversation.serverID] = accounts
             return .fetched(accounts)
         } catch {
             guard (400..<500).contains(error.status), error.status != 408, error.status != 429 else { return .retryLater }
-            groupLists[raw.conversationID] = []
+            groupLists[conversation.serverID] = []
             return .fetched([])
         }
     }
