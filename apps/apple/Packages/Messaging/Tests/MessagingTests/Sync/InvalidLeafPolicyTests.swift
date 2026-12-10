@@ -48,12 +48,15 @@ import MessagingTestKit
         #expect(!(try Membership.isUnreadable(conversationID: "conv-a", db: rig.repo)))
     }
 
-    @Test func theSafetyNumberIsTheSameWithABadLeafPresent() throws {
+    @Test func theSafetyNumberKeepsThePinnedAccountRuleForABadLeaf() throws {
         let keys = [key("acc-me/d1", 2), key("acc-ana/d1", 1)]
         let clean = try SafetyNumberCalc.compute(accountA: "acc-me", accountB: "acc-ana", members: keys)
-        // A leaf that does not read as `<account>/<device>` belongs to neither side and adds nothing to the input.
-        for bad in ["x", "/acc-me", "acc-me/a/b", "acc-ana/", "mallory/x/y"] {
-            #expect(try SafetyNumberCalc.compute(accountA: "acc-me", accountB: "acc-ana", members: keys + [key(bad, 7)]) == clean, "\(bad)")
+        // The pinned rule (same on Android): the part before the first "/" decides the side.
+        for other in ["x", "/acc-me", "mallory/x/y"] {
+            #expect(try SafetyNumberCalc.compute(accountA: "acc-me", accountB: "acc-ana", members: keys + [key(other, 7)]) == clean, "\(other)")
+        }
+        for counted in ["acc-me/a/b", "acc-ana/"] {
+            #expect(try SafetyNumberCalc.compute(accountA: "acc-me", accountB: "acc-ana", members: keys + [key(counted, 7)]) != clean, "\(counted)")
         }
     }
 

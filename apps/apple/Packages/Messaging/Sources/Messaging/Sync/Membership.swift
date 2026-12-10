@@ -122,7 +122,7 @@ struct Membership: Sendable {
         if !stored.isEmpty {
             let old = Set(stored.map(\.identity)), new = Set(keys.map(\.identity))
             func event(_ identity: String, added: Bool) -> SystemEvent {
-                let account = SafetyNumberCalc.account(of: identity) ?? ""
+                let account = String(SafetyNumberCalc.account(of: identity))
                 // Others by account ID: the display name is resolved when the line is shown, never stored.
                 let name: String? = SafetyNumberCalc.isAccount(identity, me.accountID) ? nil : account
                 return added ? .deviceAdded(name: name) : .deviceRemoved(name: name)

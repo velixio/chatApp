@@ -92,11 +92,11 @@ private func data(hex: String) -> Data {
             try SafetyNumberCalc.compute(
                 accountA: "acc-ana", accountB: "acc-bob", members: members + [MemberKey(identity: "acc-bob/dev-9", signatureKey: big)])
         }
-        // An identity that is not `<account>/<device>` (an oversized one included) belongs to no account, so it is not part of a side.
         let longID = "acc-ana/" + String(repeating: "x", count: 65_536)
-        #expect(try SafetyNumberCalc.compute(
-            accountA: "acc-ana", accountB: "acc-bob", members: members + [MemberKey(identity: longID, signatureKey: key(1))])
-            == SafetyNumberCalc.compute(accountA: "acc-ana", accountB: "acc-bob", members: members))
+        #expect(throws: SafetyNumberCalc.Failure.inputTooLong) {
+            try SafetyNumberCalc.compute(
+                accountA: "acc-ana", accountB: "acc-bob", members: members + [MemberKey(identity: longID, signatureKey: key(1))])
+        }
         _ = try SafetyNumberCalc.compute(
             accountA: "acc-ana", accountB: "acc-bob", members: members + [MemberKey(identity: "acc-bob/dev-9", signatureKey: ok)])
         // An oversized input of a third account is not part of either side, so it does not matter.
