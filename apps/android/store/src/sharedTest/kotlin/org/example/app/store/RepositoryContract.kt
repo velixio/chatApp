@@ -163,6 +163,13 @@ abstract class RepositoryContract {
         assertEquals("e2ee", c.mode)
     }
 
+    @Test fun attachmentOwnerNamesTheMessageEvenWhenItHasExpired() {
+        repo.insertMessage(message("m1").copy(expiresAt = 1))
+        repo.upsertAttachment(org.example.app.messaging.ports.AttachmentRecord("a1", "m1", "photo", byteArrayOf(1), byteArrayOf(2), 1, 2, "remote", 0, null))
+        assertEquals("m1", repo.attachmentOwner("a1"))
+        assertNull(repo.attachmentOwner("a2"))
+    }
+
     @Test fun badAttachmentStateIsRejected() {
         repo.insertMessage(message("m1"))
         val a = org.example.app.messaging.ports.AttachmentRecord("a1", "m1", "photo", byteArrayOf(1), byteArrayOf(2), 1, 2, "remote", 0, null)

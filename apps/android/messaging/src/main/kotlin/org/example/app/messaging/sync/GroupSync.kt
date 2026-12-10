@@ -199,12 +199,15 @@ class GroupSync(
         val group = GroupId(conversation.groupId)
         val accounts = members.map { it.accountId }.toSet()
         var inGroup = identities(group)
-        val stale = inGroup.filter { it.substringBefore('/') !in accounts }.sorted()
+        // A leaf that is not exactly `<account>/<device>` is nobody's: it is stale like a departed device (a member could add one
+        // she or an outsider holds, and it would keep decrypting after she is removed). The KeyPackage check means the account
+        // is not re-added with a bad package, so removing it cannot start a loop.
+        val stale = inGroup.filter { isStale(it, accounts) }.sorted()
         if (stale.isNotEmpty()) {
             removeStale(conversation, group, stale, accounts)
             inGroup = identities(group)
         }
-        val present = inGroup.map { it.substringBefore('/') }.toSet()
+        val present = inGroup.mapNotNull(MlsIdentity::accountOf).toSet()
         val missing = accounts.filter { it != me.accountId && it !in present }.sorted()
         if (missing.isEmpty()) return emptyList()
         // Only an owner or admin claims KeyPackages and adds devices; a plain member still removes departed devices.
@@ -212,13 +215,16 @@ class GroupSync(
         return if (myRole?.canAdd == true) addMissing(chat, conversation, group, missing) else missing
     }
 
+    /** A leaf of an account that is no longer listed, or one whose identity is not exactly `<account>/<device>`. */
+    private fun isStale(identity: String, accounts: Set<String>) = MlsIdentity.accountOf(identity)?.let { it !in accounts } ?: true
+
     private suspend fun removeStale(conversation: ConversationRecord, group: GroupId, stale: List<String>, accounts: Set<String>) {
         try {
             // The server took these devices out of delivery when it removed their account, and refuses a commit that names a
             // device that is no longer in the conversation: `removeDevices` stays empty, the commit itself removes them from MLS.
             conversations.postCommitWithRetry(conversation.serverId, group, emptyList(), emptyList()) {
                 // Under the lock; after a stale epoch the inbox has been read and another member may have done it.
-                val still = mls.members(group).filter { it in stale && it.substringBefore('/') !in accounts }
+                val still = mls.members(group).filter { it in stale && isStale(it, accounts) }
                 if (still.isEmpty()) throw AlreadyDone()
                 mls.remove(still, group)
             }
@@ -238,7 +244,9 @@ class GroupSync(
                 if (e.status != 404) throw e
                 emptyMap()
             }
-            packages.forEach { (device, kp) -> claimed[device] = kp; owner[device] = account }
+            // A KeyPackage whose identity is not exactly this account's `<account>/<device>` is skipped: such an account stays
+            // "not added yet", like one with no KeyPackage, and is tried again only when the next group event or admin action reconciles.
+            KeyPackageCheck.usable(mls, account, packages).forEach { (device, kp) -> claimed[device] = kp; owner[device] = account }
         }
         if (claimed.isEmpty()) return missing
         val modeKnown = repo.conversation(conversation.serverId)?.innerMode != null
@@ -247,7 +255,7 @@ class GroupSync(
         var used: List<String> = claimed.keys.toList()
         try {
             conversations.postCommitWithRetry(conversation.serverId, group, used, emptyList(), addedBy = { used }) {
-                val present = mls.members(group).map { it.substringBefore('/') }.toSet()
+                val present = mls.members(group).mapNotNull(MlsIdentity::accountOf).toSet()
                 val use = claimed.filter { owner.getValue(it.key) !in present }
                 if (use.isEmpty()) throw AlreadyDone()
                 used = use.keys.toList()

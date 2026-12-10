@@ -184,7 +184,9 @@ class IncomingHandler(
     fun unlistedGroupConversation(incoming: Incoming, repo: Repository): String? {
         if (incoming !is Incoming.Application) return null
         val conversation = repo.conversationByGroup(incoming.group.raw) ?: return null
-        return conversation.serverId.takeIf { unlisted(incoming.sender.substringBefore('/'), conversation, repo) }
+        // An invalid identity is dropped by applyApplication; it needs no list.
+        val account = MlsIdentity.accountOf(incoming.sender) ?: return null
+        return conversation.serverId.takeIf { unlisted(account, conversation, repo) }
     }
 
     /**
@@ -205,18 +207,53 @@ class IncomingHandler(
         return recent == null || account !in recent.accounts
     }
 
+    private fun isUnknownOwnDevice(account: String, device: String, repo: Repository) =
+        account == me.accountId && device != me.deviceId && device !in OwnDevices.known(repo)
+
+    /**
+     * True for an application message from a leaf of my own account whose device is not on the stored list of my devices
+     * (a newly linked device, or a fake one): the inbox processor reads the list once, then decides. Nothing is dropped before that.
+     */
+    fun ownDeviceUnknown(incoming: Incoming, repo: Repository): Boolean {
+        if (incoming !is Incoming.Application) return false
+        val id = MlsIdentity.parse(incoming.sender) ?: return false
+        return isUnknownOwnDevice(id.accountId, id.deviceId, repo)
+    }
+
+    /** True when any of these MLS identities is a leaf of my own account on no device of the stored list (push path: no decrypt, no network). */
+    fun hasUnknownOwnDevice(identities: List<String>, repo: Repository): Boolean =
+        identities.any { identity -> MlsIdentity.parse(identity)?.let { isUnknownOwnDevice(it.accountId, it.deviceId, repo) } == true }
+
     private fun isGroupChat(chatId: String, repo: Repository) = repo.chat(chatId)?.kind == ChatKind.GROUP
 
     private fun applyApplication(
         sender: String, plaintext: ByteArray, raw: RawInboxRecord, conversation: ConversationRecord, repo: Repository,
     ): AppliedResult {
-        val account = sender.substringBefore('/')
-        val device = sender.substringAfter('/', "").ifEmpty { null }
+        // The sender is the MLS identity, read strictly: anything but `<account>/<device>` is dropped with no effect.
+        val id = MlsIdentity.parse(sender)
+        if (id == null) {
+            log("item_dropped reason=bad_sender_identity conversation=${conversation.serverId} cursor=${raw.cursor}")
+            return AppliedResult.Ignored
+        }
+        val account = id.accountId
+        val device: String? = id.deviceId
         val chatId = conversation.chatId
         // The server's list is the authority for who is in a group: nothing from anyone else is shown, counted or applied.
         if (unlisted(account, conversation, repo)) {
             AppLog.retry(LogOp.SyncParked, LogField.reason(LogKind.SenderNotListed))
             log("item_dropped reason=sender_not_listed conversation=${conversation.serverId} cursor=${raw.cursor}")
+            return AppliedResult.Ignored
+        }
+        // A one-to-one chat takes application messages only from its peer (its chat ID is the peer's account) and from my own
+        // other devices. Any other member of the underlying MLS group is dropped before anything is stored, answered or shown.
+        if (!isGroupChat(chatId, repo) && account != chatId && account != me.accountId) {
+            log("item_dropped reason=sender_not_peer conversation=${conversation.serverId} cursor=${raw.cursor}")
+            return AppliedResult.Ignored
+        }
+        // A leaf of my own account is one of my devices only when the server's list says so: a peer (or any member) can name a
+        // leaf `<myAccount>/fake`, whose messages would show as sent by me and whose receipts would clear my unread count.
+        if (account == me.accountId && isUnknownOwnDevice(account, id.deviceId, repo)) {
+            log("item_dropped reason=own_device_unknown conversation=${conversation.serverId} cursor=${raw.cursor}")
             return AppliedResult.Ignored
         }
         val envelope = ContentCodec.decode(plaintext)
@@ -246,7 +283,14 @@ class IncomingHandler(
 
         fun media(att: Att, kind: String, reply: String?, folded: String = "", ttl: Int? = null, caption: String? = null): AppliedResult {
             val result = store(reply, folded, ttl, caption)
-            if (result is AppliedResult.Stored) {
+            // The attachment ID is the sender's choice: one that already belongs to another message is never taken over
+            // (that would replace the row and later delete the file of a message that is not this one). The message is kept
+            // without an attachment, like one whose attachment cannot be used. The same message again keeps its own row.
+            // Looked up without the expiry filter: an ID held by a disappearing message that has expired still belongs to it
+            // (the expiry sweep deletes that file), so it is not free.
+            val taken = result is AppliedResult.Stored && repo.attachmentOwner(att.id)?.let { it != result.message.id } == true
+            if (taken) log("attachment_id_taken conversation=${conversation.serverId} cursor=${raw.cursor}")
+            if (result is AppliedResult.Stored && !taken) {
                 repo.upsertAttachment(
                     AttachmentRecord(att.id, result.message.id, kind, att.key, att.dg, att.sz, att.csz, AttachmentState.REMOTE, 0, null),
                 )

@@ -386,6 +386,7 @@ class InMemoryRepository : Repository {
     // attachments
     override fun upsertAttachment(a: AttachmentRecord) = tx { s.attachments[a.id] = a }
     override fun attachment(id: String) = tx { s.attachments[id] }
+    override fun attachmentOwner(id: String): String? = tx { s.attachments[id]?.messageId }
     override fun attachmentForMessage(messageId: String) = tx { s.attachments.values.filter { it.messageId == messageId }.minByOrNull { it.id } }
     override fun setAttachmentState(id: String, state: String, downloaded: Long, localPath: String?) = tx {
         s.attachments[id]?.let { s.attachments[id] = AttachmentRecord(it.id, it.messageId, it.kind, it.key, it.digest, it.size, it.cipherSize, state, downloaded, localPath) }

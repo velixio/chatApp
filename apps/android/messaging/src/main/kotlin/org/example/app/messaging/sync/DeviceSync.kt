@@ -88,6 +88,7 @@ class DeviceSync(
         // A wrong, empty or partial answer must never remove anything: the list has to contain this device.
         // It never wipes either: only a 401 or close code 4003 proves this device was revoked.
         val trustworthy = me.deviceId in listed
+        if (trustworthy) OwnDevices.store(repo, listed)
         val now = clock.now()
         if (trustworthy) {
             for (record in records) {
@@ -134,7 +135,7 @@ class DeviceSync(
         if (todo.isEmpty()) return
 
         // Only the missing devices (never this one, never one already in the group).
-        val claimed = server.claimKeyPackages(me.accountId, todo).filterKeys { it in todo }
+        val claimed = KeyPackageCheck.usable(mls, me.accountId, server.claimKeyPackages(me.accountId, todo).filterKeys { it in todo })
         if (claimed.isEmpty()) throw SyncException.NoKeyPackages
 
         // The committer sends the mode again (Design 18). The marker is set before the commit, so a write that fails
@@ -176,9 +177,10 @@ class DeviceSync(
     }
 
     private suspend fun removeUnlisted(listed: Set<String>, conversation: ConversationRecord, now: Long, stillStale: MutableSet<String>) {
-        val prefix = "${me.accountId}/"
+        // Only leaves that are exactly `<myAccount>/<device>`: a leaf like `<myAccount>/x/y` is nobody's and is left alone.
         val stale = membersOf(GroupId(conversation.groupId))
-            .filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.filter { it != me.deviceId && it !in listed }.sorted()
+            .mapNotNull(MlsIdentity::parse).filter { it.accountId == me.accountId }.map { it.deviceId }
+            .filter { it != me.deviceId && it !in listed }.sorted()
         for (deviceId in stale) {
             stillStale += deviceId
             // Only a device missing from two lists at least ten minutes apart, and not seen or linked in that time.

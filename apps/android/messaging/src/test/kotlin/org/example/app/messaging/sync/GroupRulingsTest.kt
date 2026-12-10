@@ -69,7 +69,7 @@ class GroupRulingsTest {
         val decision = GroupJoinCheck.decide(info, "acc-bob", "acc-ana", bob.repo)
         val join = (decision as GroupJoinCheck.Decision.Join).join
         val fresh = bob.lock.withLock { bob.mls.createGroup() }
-        val plan = bob.manager.planJoin(fresh, "conv-0001", "e2ee", join)
+        val plan = bob.manager.planJoin(fresh, "conv-0001", "e2ee", "acc-ana", join)
         bob.repo.transaction { plan.store(bob.repo) }
         assertEquals(MyState.MEMBER, bob.repo.chat(chatId)!!.myState)
         assertTrue(bob.repo.conversation("conv-0001")!!.active)
@@ -107,7 +107,7 @@ class GroupRulingsTest {
         val info = w.server.api("acc-bob", "bob1").conversation("conv-0001")
         val join = (GroupJoinCheck.decide(info, "acc-bob", "acc-eve", bob.repo) as GroupJoinCheck.Decision.Join).join
         val fresh = bob.lock.withLock { bob.mls.createGroup() }
-        val plan = bob.manager.planJoin(fresh, "conv-0001", "e2ee", join)
+        val plan = bob.manager.planJoin(fresh, "conv-0001", "e2ee", "acc-ana", join)
         bob.repo.transaction { plan.store(bob.repo) }
         val line = bob.repo.messages("g:conv-0001", null, 10).single { it.id.startsWith("sys-added-") }
         assertEquals("""{"addedYou":{}}""", line.envelope.decodeToString())

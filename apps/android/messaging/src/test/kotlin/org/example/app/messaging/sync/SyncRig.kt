@@ -108,6 +108,8 @@ class Rig(mode: String = "e2ee") {
             if (devices.firstOrNull { it.me.identity == identity }?.lock?.isHeld == true) lockedNetworkCalls += "$identity $call"
         }
         for (d in devices) d.api.uploadKeyPackages(d.mls.makeKeyPackages(3))
+        // As after the app's first own-device reconcile: each device knows the server's list of its account's devices.
+        for (d in devices) OwnDevices.store(d.repo, devices.filter { it.me.accountId == d.me.accountId }.map { it.me.deviceId }.toSet())
         return this
     }
 

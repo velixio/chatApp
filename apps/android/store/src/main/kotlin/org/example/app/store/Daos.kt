@@ -162,6 +162,7 @@ interface MessageDao {
     fun searchLike(pattern: String, now: Long, limit: Int): List<SearchRow>
 
     @Upsert fun upsertAttachment(a: AttachmentEntity)
+    @Query("SELECT message_id FROM attachments WHERE id = :id") fun attachmentOwner(id: String): String?
     @Query(
         "SELECT * FROM attachments WHERE id = :id AND NOT EXISTS " +
             "(SELECT 1 FROM messages m WHERE m.id = attachments.message_id AND m.expires_at <= :now)",

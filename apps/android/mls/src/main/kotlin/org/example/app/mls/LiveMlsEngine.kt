@@ -74,6 +74,8 @@ class LiveMlsEngine(identity: String, storageDir: File, secrets: SecretStore) : 
         return call { it.keyPackages(count.toUInt()) }
     }
 
+    override fun keyPackageIdentity(keyPackage: ByteArray): String? = KeyPackageIdentity.read(keyPackage)
+
     override suspend fun createGroup(): GroupId = GroupId(call { it.createGroup() })
 
     override suspend fun add(keyPackages: List<ByteArray>, to: GroupId): CommitBundle =

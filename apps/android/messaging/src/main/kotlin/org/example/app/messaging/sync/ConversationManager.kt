@@ -108,9 +108,9 @@ class ConversationManager(
         }
 
         // 1. KeyPackages for the peer and for my other devices.
-        val theirs = server.claimKeyPackages(contactId)
+        val theirs = KeyPackageCheck.usable(mls, contactId, server.claimKeyPackages(contactId))
         if (theirs.isEmpty()) throw SyncException.NoKeyPackages
-        val mine = server.claimKeyPackages(me.accountId).filterKeys { it != me.deviceId }
+        val mine = KeyPackageCheck.usable(mls, me.accountId, server.claimKeyPackages(me.accountId)).filterKeys { it != me.deviceId }
         val claimed = LinkedHashMap(theirs).apply { putAll(mine) }
 
         // 2. The server conversation.
@@ -297,11 +297,11 @@ class ConversationManager(
     /**
      * Called by the inbox processor under the lock, after `process` returned `Joined`. [serverMode] was fetched before
      * the lock. `innerMode` stays null until the creator's `mode` envelope arrives.
-     * @throws SyncException.NoPeer when no member belongs to another account.
+     * @throws SyncException.NoPeer unless exactly one account other than mine is a member and it sent the Welcome (or my own device did).
      * @throws SyncException.ConversationRebound when [serverConversationId] is already bound to another group, or
      *   [group] to another server conversation.
      */
-    suspend fun planJoin(group: GroupId, serverConversationId: String, serverMode: String, groupJoin: GroupJoin? = null): JoinPlan {
+    suspend fun planJoin(group: GroupId, serverConversationId: String, serverMode: String, senderAccount: String, groupJoin: GroupJoin? = null): JoinPlan {
         // A server ID already bound to another group is never rebound (it would move that chat's messages), and a group
         // already bound to another server ID is never bound twice (`group_id` is unique: the write would fail on every
         // retry and stall the inbox). Anyone who shares a chat with me knows its group ID and can build such a Welcome.
@@ -324,8 +324,12 @@ class ConversationManager(
                 keys = keys, group = groupJoin,
             )
         }
-        val peer = keys.map { it.identity.substringBefore('/') }.toSet().minus(me.accountId).minOrNull()
-            ?: throw SyncException.NoPeer
+        // A one-to-one chat has exactly one account besides mine, and it is the one that sent the Welcome (or, when one of my
+        // own devices sent it, simply that one account). Anything else is a group in disguise: refused, no chat is made.
+        // Here, and only here, an identity that is not exactly `<account>/<device>` refuses the join: a one-to-one chat has two accounts.
+        val others = keys.map { MlsIdentity.accountOf(it.identity) ?: throw SyncException.NoPeer }.toSet().minus(me.accountId)
+        val peer = others.singleOrNull() ?: throw SyncException.NoPeer
+        if (senderAccount != me.accountId && senderAccount != peer) throw SyncException.NoPeer
         val epoch = mls.epoch(group)
         val isContact = repo.contact(peer)?.isContact ?: false
         return JoinPlan(

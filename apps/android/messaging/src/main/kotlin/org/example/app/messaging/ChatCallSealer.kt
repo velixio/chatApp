@@ -20,7 +20,9 @@ import org.example.app.messaging.ports.RawInboxRecord
 import org.example.app.messaging.ports.Repository
 import org.example.app.messaging.send.OutboxError
 import org.example.app.messaging.sync.ConversationManager
+import org.example.app.messaging.sync.HeldOwn
 import org.example.app.messaging.sync.IncomingHandler
+import org.example.app.messaging.sync.MlsIdentity
 
 /** A call payload with the sender taken from the MLS credential (`<accountId>/<deviceId>`), never from the server. */
 class RecoveredCallSignal(val payload: CallSignalPayload, val senderAccountId: String, val senderDeviceId: String)
@@ -90,11 +92,9 @@ class ChatCallSealer(
         }
         repo.markProcessed(hash, clock.now())
         // The identity is `<accountId>/<deviceId>`: without both parts it is malformed.
-        val slash = sender.indexOf('/')
-        if (slash <= 0 || slash == sender.length - 1) throw CallSealException.WrongSender
-        val account = sender.substring(0, slash)
-        if (!isOneToOneWith(account, incoming.group)) throw CallSealException.WrongSender
-        return RecoveredCallSignal(envelope.p, account, sender.substring(slash + 1))
+        val id = MlsIdentity.parse(sender) ?: throw CallSealException.WrongSender
+        if (!isOneToOneWith(id.accountId, incoming.group)) throw CallSealException.WrongSender
+        return RecoveredCallSignal(envelope.p, id.accountId, id.deviceId)
     }
 
     /**
@@ -105,7 +105,7 @@ class ChatCallSealer(
     private suspend fun isOneToOneWith(account: String, group: GroupId): Boolean {
         repo.conversationByGroup(group.raw)?.let { return it.chatId == account }
         val accounts = try {
-            mls.members(group).map { it.substringBefore('/') }.toSet()
+            mls.members(group).map { MlsIdentity.accountOf(it) ?: return false }.toSet()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -116,14 +116,20 @@ class ChatCallSealer(
 
     /** The engine already decrypted a message that is not a call signal: store it as the inbox would. */
     private fun consume(incoming: Incoming.Application, data: ByteArray, hash: ByteArray) {
-        val account = incoming.sender.substringBefore('/')
-        val device = incoming.sender.substringAfter('/', "")
+        // An identity that is not `<account>/<device>` is marked processed and dropped: nothing is stored for it.
+        val id = MlsIdentity.parse(incoming.sender)
+        val account = id?.accountId.orEmpty()
+        val device = id?.deviceId.orEmpty()
         val raw = RawInboxRecord(
             cursor = 0, kind = "message", conversationId = repo.conversationByGroup(incoming.group.raw)?.serverId.orEmpty(),
             seq = null, epoch = incoming.epoch, senderAccount = account, senderDevice = device, payload = data, sentAt = clock.now(),
         )
         repo.transaction {
-            if (repo.markProcessed(hash, clock.now())) handler.apply(incoming, raw, repo)
+            if (!repo.markProcessed(hash, clock.now()) || id == null) return@transaction
+            // The engine has already decrypted it and cannot do so again, so the inbox cannot be left to take it. From a leaf of
+            // my own account that is not on my list of devices (a newly linked device the list does not have yet) it is held,
+            // decrypted, until the inbox has read the list (see [HeldOwn]); nothing is dropped on a stale list.
+            if (handler.ownDeviceUnknown(incoming, repo)) HeldOwn.save(repo, hash, incoming) else handler.apply(incoming, raw, repo)
         }
     }
 }

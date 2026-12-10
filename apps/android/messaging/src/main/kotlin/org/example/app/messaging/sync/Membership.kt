@@ -88,7 +88,16 @@ class Membership(
             repo.conversations(chatId).any { it.active && isUnreadable(it.serverId, repo) }
 
         /** [apply] for code that has no engine (`IncomingHandler`). [now] stamps the device lines. */
-        fun write(me: LocalDevice, keys: List<MemberKey>, conversation: ConversationRecord, repo: Repository, now: Long): MembershipChange {
+        fun write(me: LocalDevice, allKeys: List<MemberKey>, conversation: ConversationRecord, repo: Repository, now: Long): MembershipChange {
+            // A leaf whose identity is not exactly `<account>/<device>` is nobody: it has no row, no line, no rights, and no part
+            // in the safety number.
+            val keys = allKeys.filter { MlsIdentity.parse(it.identity) != null }
+            if (keys.size != allKeys.size) {
+                org.example.app.core.log.AppLog.retry(
+                    org.example.app.core.log.LogOp.SyncParked, org.example.app.core.log.LogField.reason(org.example.app.core.log.LogKind.BadIdentity),
+                    org.example.app.core.log.LogField.n(allKeys.size - keys.size),
+                )
+            }
             // The epoch in the line IDs is the stored one: callers store the new epoch first.
             val current = repo.conversation(conversation.serverId) ?: conversation
             val stored = repo.members(current.serverId)
@@ -100,7 +109,7 @@ class Membership(
             val change = if (stored.isEmpty()) MembershipChange() else diff(me, stored, keys)
             // A group's lines come from the server's member list (a later task), not from device changes.
             val isGroup = org.example.app.core.groups.ChatID.isGroup(current.chatId)
-            fun name(identity: String) = identity.substringBefore('/').takeIf { it != me.accountId }
+            fun name(identity: String) = MlsIdentity.accountOf(identity)?.takeIf { it != me.accountId }
             if (!isGroup) change.added.forEach { lines += "add-$it" to lineEnvelope("deviceAdded", name(it)) }
             if (!isGroup) change.removed.forEach { lines += "remove-$it" to lineEnvelope("deviceRemoved", name(it)) }
 
@@ -109,7 +118,7 @@ class Membership(
 
             // The chat's number follows its preferred conversation. An oversized identity or key gives no number.
             if (!isGroup && repo.preferredConversation(current.chatId)?.serverId == current.serverId) {
-                val number = runCatching { SafetyNumber.compute(keys, me.accountId, current.chatId).joinToString("") }.getOrNull()
+                val number = runCatching { SafetyNumber.compute(allKeys, me.accountId, current.chatId).joinToString("") }.getOrNull()
                 val previous = repo.safety(current.chatId)?.current
                 if (number != null && previous != number) {
                     repo.setSafetyCurrent(current.chatId, number)
