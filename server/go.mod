@@ -1,6 +1,6 @@
 module github.com/drag0n-flyer/myApp/server
 
-go 1.26.0
+go 1.27.5
 
 require (
 	github.com/coder/websocket v1.8.16
