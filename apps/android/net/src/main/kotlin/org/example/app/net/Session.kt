@@ -4,6 +4,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.Serializable
 import org.example.app.contracts.SecretNames
 import org.example.app.contracts.SecretStore
+import org.example.app.contracts.SecretsLost
 import org.example.app.contracts.SecretStoreUnavailable
 
 /**
@@ -24,18 +25,23 @@ data class Session(
 }
 
 /**
- * What the store knows. [Unavailable] means the secret store was busy: there may be a session we could not
- * read. It is not "signed out": the app shows a retry screen, not onboarding.
+ * What the store knows. [Absent] only means the store answered and holds no session. [Unavailable] means the
+ * secret store was busy or the stored item could not be read (corrupt): there may be a session we could not
+ * read. [Lost] means the store reported its key gone (`SecretsLost`); that is one signal, not yet proof (the
+ * Keystore can report a key missing during a transient error), so nothing is wiped on it. Neither is "signed
+ * out": the app shows a retry screen, not onboarding.
  */
 sealed interface SessionState {
     data object Absent : SessionState
     data class Present(val session: Session) : SessionState
     data object Unavailable : SessionState
+    data object Lost : SessionState
 }
 
 /**
- * Caches the stored session. `generation` increases on every save. A load that fails with
- * `SecretStoreUnavailable` leaves the state [SessionState.Unavailable] and is retried on the next read;
+ * Caches the stored session. `generation` increases on every save. A load that fails
+ * leaves the state [SessionState.Unavailable] (busy, corrupt or unreadable) or [SessionState.Lost]
+ * (`SecretsLost`) and is retried on the next read;
  * [save] never overwrites a session that could not be read.
  */
 class SessionStore(private val store: SecretStore) {
@@ -45,11 +51,17 @@ class SessionStore(private val store: SecretStore) {
 
     /** Retries the load first while [SessionState.Unavailable]. */
     val state: SessionState get() = synchronized(lock) {
-        if (cached == SessionState.Unavailable) cached = load()
+        if (cached.isHolding()) cached = load()
         cached
     }
 
-    val isUnavailable: Boolean get() = state == SessionState.Unavailable
+    /** True while the session could not be read, for any reason ([SessionState.Unavailable] or [SessionState.Lost]). */
+    val isUnavailable: Boolean get() = state.isHolding()
+
+    /** True while the store has reported its key gone and that is not yet cleared by a later read. */
+    val isLost: Boolean get() = state == SessionState.Lost
+
+    private fun SessionState.isHolding() = this == SessionState.Unavailable || this == SessionState.Lost
 
     /** The session, or null when absent or unavailable (see [state]). */
     val current: Session? get() = (state as? SessionState.Present)?.session
@@ -60,16 +72,17 @@ class SessionStore(private val store: SecretStore) {
         store.load(SecretNames.SESSION)
             ?.let { SessionState.Present(ServerJson.json.decodeFromString(Session.serializer(), it.decodeToString())) }
             ?: SessionState.Absent
-    } catch (_: SecretStoreUnavailable) {
-        SessionState.Unavailable
+    } catch (_: SecretsLost) {
+        SessionState.Lost
     } catch (_: Exception) {
-        SessionState.Absent
+        // Busy, corrupt (AEADBadTagException, IOException) or undecodable: never "signed out".
+        SessionState.Unavailable
     }
 
     /** @throws SecretStoreUnavailable when the stored session still cannot be read: it is not overwritten. */
     fun save(s: Session) {
         synchronized(lock) {
-            if (state == SessionState.Unavailable) throw SecretStoreUnavailable("the stored session could not be read")
+            if (state.isHolding()) throw SecretStoreUnavailable("the stored session could not be read")
             store.save(SecretNames.SESSION, ServerJson.json.encodeToString(Session.serializer(), s).encodeToByteArray())
             cached = SessionState.Present(s)
             saves.incrementAndGet()

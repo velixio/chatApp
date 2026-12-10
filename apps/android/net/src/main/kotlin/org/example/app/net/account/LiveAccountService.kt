@@ -128,7 +128,7 @@ class LiveAccountService(
     override val isSignedIn: Boolean get() = !forcedOut && sessionStore.current != null
     override val accountState: AccountState
         get() = when (sessionState) {
-            SessionState.Unavailable -> AccountState.Unavailable
+            SessionState.Unavailable, SessionState.Lost -> AccountState.Unavailable
             is SessionState.Present -> if (forcedOut) AccountState.SignedOut else AccountState.SignedIn
             SessionState.Absent -> AccountState.SignedOut
         }
@@ -382,7 +382,7 @@ class LiveAccountService(
     private fun ready(): ServerClient {
         if (updateRequired) throw AccountError.Server
         when (val s = sessionStore.state) {
-            SessionState.Unavailable -> throw AccountError.Server
+            SessionState.Unavailable, SessionState.Lost -> throw AccountError.Server
             is SessionState.Present -> bindTo(s.session)
             SessionState.Absent -> {}
         }

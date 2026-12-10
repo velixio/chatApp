@@ -138,6 +138,12 @@ internal const val SETTINGS_PREFS = "settings"
 /** Most a leaving app waits for `away` to go out before it closes the socket. */
 private const val AWAY_WAIT_MS = 2_000L
 
+/**
+ * How long a session must have been unreadable before erasing is offered. A Keystore that is only busy for a long
+ * time (an OS update, a daemon restart) can survive one app restart; ten minutes of failure across a restart is a stronger sign.
+ */
+internal const val ERASE_MIN_AGE_MS = 10 * 60 * 1000L
+
 /** Sample data only. */
 private val SAMPLE_POLICY = ServerPolicy(ModePreference.Auto, DataMode.High, IPHiding.NonContacts, true, "home.example.org")
 
@@ -162,6 +168,8 @@ class AppGraph(
     private val callMedia: (Context, () -> UserSettings) -> MediaSessionFactory = CallMedia::factory,
     /** Null: the session's MLS call sealer. Tests that run a call past the ring set a plain one. */
     private val callSealer: CallSignalSealer? = null,
+    /** Wall-clock milliseconds; tests drive it. */
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val appContext = context.applicationContext
 
@@ -474,8 +482,41 @@ class AppGraph(
         get() = when {
             sampleData -> AccountState.SignedIn
             local.pending == LocalData.FULL -> AccountState.SignedOut
-            else -> accountService.accountState
+            else -> noteSession(accountService.accountState)
         }
+
+    /** The marker was there when this process started: the session was already unreadable in an earlier start. */
+    @Volatile private var unreadableBefore = !sampleData && local.sessionUnreadable
+
+    /** Keeps the marker true to what was just read: set while the session cannot be read, cleared once it reads or is absent. */
+    private fun noteSession(state: AccountState): AccountState {
+        if (sampleData) return state
+        val held = state == AccountState.Unavailable
+        runCatching { if (held) local.sessionUnreadableSince(nowMs()) else local.clearSessionUnreadable() }
+        if (!held) unreadableBefore = false
+        return state
+    }
+
+    /**
+     * True only when the session is unreadable now, was already unreadable in an earlier process start, AND was first seen
+     * at least [ERASE_MIN_AGE_MS] ago. Nothing is
+     * ever wiped on its own: the Keystore can fail for long stretches and one failed check proves nothing
+     * (`SecretStoreErrors.kt`). The person must confirm [eraseAndSignIn] in a dialog.
+     */
+    val canEraseAndSignIn: Boolean
+        get() = !sampleData && unreadableBefore && liveAccount.accountState == AccountState.Unavailable &&
+            runCatching { nowMs() - local.sessionUnreadableSince(nowMs()) >= ERASE_MIN_AGE_MS }.getOrDefault(false)
+
+    /**
+     * The full wipe, after the person confirmed. Then the account state is signed out and the UI goes to sign-in.
+     * Known gap: the old device stays registered on the server (no token is left to revoke it).
+     */
+    suspend fun eraseAndSignIn() {
+        if (!canEraseAndSignIn) return
+        quietly("erase and sign in") { wipeAfterRevocation() }
+        unreadableBefore = false
+        runCatching { local.clearSessionUnreadable() }
+    }
 
     // ---- Signed-in services
 

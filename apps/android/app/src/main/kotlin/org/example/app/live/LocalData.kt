@@ -19,6 +19,8 @@ import org.example.app.ui.media.VoiceKeep
 class LocalData(private val context: Context, private val platform: LivePlatform, private val secrets: () -> SecretStore) {
     private val marker = File(platform.filesDir, "wipe.pending")
     private val owner = File(platform.filesDir, "data.owner")
+    /** Plain, non-secret, Keystore-independent: the stored session could not be read when the app last looked. */
+    private val unreadable = File(platform.filesDir, "session.unreadable")
 
     /** Kinds of wipe: [FULL] signs out and deletes every secret and the Keystore key; [DATA] keeps the session. */
     companion object {
@@ -38,6 +40,25 @@ class LocalData(private val context: Context, private val platform: LivePlatform
             out.fd.sync()
         }
         if (!temp.renameTo(marker)) error("wipe marker not written")
+    }
+
+    /** True when an earlier look found the stored session unreadable (see [sessionUnreadableSince]). */
+    val sessionUnreadable: Boolean get() = unreadable.exists()
+
+    /**
+     * When the session was first seen unreadable (wall-clock ms), writing [now] if there is no marker yet. A marker with a
+     * missing, unparsable or future time counts as first seen now and is rewritten.
+     */
+    fun sessionUnreadableSince(now: Long): Long {
+        val seen = runCatching { unreadable.readText().trim().toLong() }.getOrNull()
+        if (seen != null && seen <= now) return seen
+        platform.filesDir.mkdirs()
+        unreadable.writeText(now.toString())
+        return now
+    }
+
+    fun clearSessionUnreadable() {
+        if (unreadable.exists()) unreadable.delete()
     }
 
     /** True when the data on disk belongs to [identity] or to nobody yet. */

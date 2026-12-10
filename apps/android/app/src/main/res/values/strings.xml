@@ -537,6 +537,10 @@
     <string name="server_footer">Switching servers doesn\'t move contacts or chats.</string>
     <string name="account_unavailable_message">Can\'t open your account right now</string>
     <string name="account_unavailable_retry">Try again</string>
+    <string name="account_unavailable_sign_in_again">Sign in again</string>
+    <string name="account_unavailable_erase_title">Erase everything on this device?</string>
+    <string name="account_unavailable_erase_text">Messages, photos and settings on this device are erased. This can\'t be undone.</string>
+    <string name="account_unavailable_erase_confirm">Erase and sign in</string>
 
     <!-- Chat screen: message actions, history, search, request bar (spec 5.2, 5.3) -->
     <string name="chat_action_reply">Reply</string>
