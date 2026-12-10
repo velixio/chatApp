@@ -285,10 +285,10 @@
   },
   {
    "name": "androidx.camera.featurecombinationquery:featurecombinationquery",
-   "version": "1.6.2",
+   "version": "1.7.0",
    "license": "Apache-2.0",
    "authors": "",
-   "repository": "https://developer.android.com/jetpack/androidx/releases/camera-featurecombinationquery#1.6.2",
+   "repository": "https://developer.android.com/jetpack/androidx/releases/camera-featurecombinationquery#1.7.0",
    "textIds": [
     "Apache-2.0"
    ],
@@ -307,10 +307,10 @@
   },
   {
    "name": "androidx.camera:camera-camera2",
-   "version": "1.6.2",
+   "version": "1.7.0",
    "license": "Apache-2.0",
    "authors": "",
-   "repository": "https://developer.android.com/jetpack/androidx/releases/camera#1.6.2",
+   "repository": "https://developer.android.com/jetpack/androidx/releases/camera#1.7.0",
    "textIds": [
     "Apache-2.0"
    ],
@@ -318,10 +318,21 @@
   },
   {
    "name": "androidx.camera:camera-camera2-pipe",
-   "version": "1.6.2",
+   "version": "1.7.0",
    "license": "Apache-2.0",
    "authors": "",
-   "repository": "https://developer.android.com/jetpack/androidx/releases/camera#1.6.2",
+   "repository": "https://developer.android.com/jetpack/androidx/releases/camera#1.7.0",
+   "textIds": [
+    "Apache-2.0"
+   ],
+   "pending": false
+  },
+  {
+   "name": "androidx.camera:camera-common",
+   "version": "1.7.0",
+   "license": "Apache-2.0",
+   "authors": "",
+   "repository": "https://developer.android.com/jetpack/androidx/releases/camera#1.7.0",
    "textIds": [
     "Apache-2.0"
    ],
@@ -329,10 +340,10 @@
   },
   {
    "name": "androidx.camera:camera-core",
-   "version": "1.6.2",
+   "version": "1.7.0",
    "license": "Apache-2.0 AND BSD-3-Clause",
    "authors": "",
-   "repository": "https://developer.android.com/jetpack/androidx/releases/camera#1.6.2",
+   "repository": "https://developer.android.com/jetpack/androidx/releases/camera#1.7.0",
    "textIds": [
     "Apache-2.0",
     "BSD-3-Clause"
@@ -341,10 +352,10 @@
   },
   {
    "name": "androidx.camera:camera-lifecycle",
-   "version": "1.6.2",
+   "version": "1.7.0",
    "license": "Apache-2.0",
    "authors": "",
-   "repository": "https://developer.android.com/jetpack/androidx/releases/camera#1.6.2",
+   "repository": "https://developer.android.com/jetpack/androidx/releases/camera#1.7.0",
    "textIds": [
     "Apache-2.0"
    ],
@@ -352,10 +363,10 @@
   },
   {
    "name": "androidx.camera:camera-video",
-   "version": "1.6.2",
+   "version": "1.7.0",
    "license": "Apache-2.0",
    "authors": "",
-   "repository": "https://developer.android.com/jetpack/androidx/releases/camera#1.6.2",
+   "repository": "https://developer.android.com/jetpack/androidx/releases/camera#1.7.0",
    "textIds": [
     "Apache-2.0"
    ],
@@ -363,10 +374,10 @@
   },
   {
    "name": "androidx.camera:camera-view",
-   "version": "1.6.2",
+   "version": "1.7.0",
    "license": "Apache-2.0",
    "authors": "",
-   "repository": "https://developer.android.com/jetpack/androidx/releases/camera#1.6.2",
+   "repository": "https://developer.android.com/jetpack/androidx/releases/camera#1.7.0",
    "textIds": [
     "Apache-2.0"
    ],
@@ -2293,7 +2304,7 @@
   },
   {
    "name": "com.google.android.gms:play-services-basement",
-   "version": "18.9.0",
+   "version": "18.10.0",
    "license": "LicenseRef-Android-SDK",
    "authors": "",
    "repository": null,
@@ -2348,7 +2359,7 @@
   },
   {
    "name": "com.google.android.gms:play-services-tasks",
-   "version": "18.4.0",
+   "version": "18.4.1",
    "license": "LicenseRef-Android-SDK",
    "authors": "",
    "repository": null,
@@ -2403,7 +2414,7 @@
   },
   {
    "name": "com.google.crypto.tink:tink",
-   "version": "1.23.0",
+   "version": "1.24.0",
    "license": "Apache-2.0",
    "authors": "",
    "repository": "http://github.com/tink-crypto/tink-java",
@@ -2557,7 +2568,7 @@
   },
   {
    "name": "com.google.firebase:firebase-messaging",
-   "version": "26.0.1",
+   "version": "26.0.3",
    "license": "Apache-2.0",
    "authors": "",
    "repository": null,
@@ -3812,7 +3823,7 @@
   },
   {
    "name": "org.jetbrains.kotlinx:kotlinx-serialization-bom",
-   "version": "1.12.0",
+   "version": "1.13.0",
    "license": "Apache-2.0",
    "authors": "",
    "repository": "https://github.com/Kotlin/kotlinx.serialization",
@@ -3823,7 +3834,7 @@
   },
   {
    "name": "org.jetbrains.kotlinx:kotlinx-serialization-core",
-   "version": "1.12.0",
+   "version": "1.13.0",
    "license": "Apache-2.0",
    "authors": "",
    "repository": "https://github.com/Kotlin/kotlinx.serialization",
@@ -3834,7 +3845,7 @@
   },
   {
    "name": "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm",
-   "version": "1.12.0",
+   "version": "1.13.0",
    "license": "Apache-2.0",
    "authors": "",
    "repository": "https://github.com/Kotlin/kotlinx.serialization",
@@ -3845,7 +3856,7 @@
   },
   {
    "name": "org.jetbrains.kotlinx:kotlinx-serialization-json",
-   "version": "1.12.0",
+   "version": "1.13.0",
    "license": "Apache-2.0",
    "authors": "",
    "repository": "https://github.com/Kotlin/kotlinx.serialization",
@@ -3856,7 +3867,7 @@
   },
   {
    "name": "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm",
-   "version": "1.12.0",
+   "version": "1.13.0",
    "license": "Apache-2.0",
    "authors": "",
    "repository": "https://github.com/Kotlin/kotlinx.serialization",
@@ -3889,7 +3900,7 @@
   },
   {
    "name": "org.unifiedpush.android:connector",
-   "version": "3.3.5",
+   "version": "3.3.6",
    "license": "Apache-2.0",
    "authors": "",
    "repository": "https://unifiedpush.org/developers/android/",
