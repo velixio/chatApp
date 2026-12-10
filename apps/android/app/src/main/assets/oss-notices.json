@@ -3608,7 +3608,7 @@
   },
   {
    "name": "net.zetetic:sqlcipher-android",
-   "version": "4.20.0",
+   "version": "4.21.0",
    "license": "LicenseRef-SQLCipher-Community",
    "authors": "",
    "repository": "https://www.zetetic.net/sqlcipher",
