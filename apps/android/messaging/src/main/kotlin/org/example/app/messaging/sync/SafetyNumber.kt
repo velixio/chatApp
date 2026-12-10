@@ -10,11 +10,8 @@ import org.example.app.contracts.MemberKey
  *     side(acct) = SHA-256("safety-v1" || 0x00 || acct || 0x00 ||
  *                          per device of acct sorted by identity UTF-8 bytes: u16be(len id) || id || u16be(len key) || key)
  *
- * A device belongs to `acct` when its identity is exactly `<account>/<device>` (see [MlsIdentity]) and the account equals
- * `acct` (byte comparison). An identity that does not parse that way belongs to neither side and contributes nothing.
- * This strict rule is the one place the result can differ from the old loose one (the part before the first `/`), and only
- * for malformed identities such as `peer/x/y`; for every well-formed identity the input is the pinned one. The two sides
- * are ordered by account ID UTF-8 bytes; each gives 6 groups of 5 digits (5 bytes big-endian mod 100000).
+ * A device belongs to `acct` when its identity's part before the first `/` equals `acct` (byte comparison). The two
+ * sides are ordered by account ID UTF-8 bytes; each gives 6 groups of 5 digits (5 bytes big-endian mod 100000).
  */
 object SafetyNumber {
     const val VERSION = "safety-v1"
@@ -33,11 +30,16 @@ object SafetyNumber {
         return a.size - b.size
     }
 
+    private fun accountOf(identity: String): ByteArray = identity.toByteArray().let { bytes ->
+        val slash = bytes.indexOf('/'.code.toByte())
+        if (slash < 0) bytes else bytes.copyOfRange(0, slash)
+    }
+
     private fun side(account: String, members: List<MemberKey>): ByteArray {
         val acct = account.toByteArray()
         val mine = members
-            .filter { MlsIdentity.accountOf(it.identity)?.toByteArray()?.contentEquals(acct) == true }
             .map { it.identity.toByteArray() to it.signatureKey }
+            .filter { (id, _) -> accountOf(String(id)).contentEquals(acct) }
             .sortedWith { x, y -> compareBytes(x.first, y.first).let { if (it != 0) it else compareBytes(x.second, y.second) } }
         val out = ByteArrayOutputStream()
         out.write(VERSION.toByteArray()); out.write(0); out.write(acct); out.write(0)

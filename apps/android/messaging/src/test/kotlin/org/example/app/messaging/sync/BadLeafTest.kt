@@ -2,6 +2,7 @@ package org.example.app.messaging.sync
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -166,11 +167,15 @@ class BadLeafTest {
     }
 
     @Test
-    fun anIdentityThatDoesNotParseBelongsToNeitherSideAndContributesNothing() {
+    fun theNumberKeepsThePinnedLooseAccountRuleForIdentitiesThatDoNotParse() {
         val keys = listOf(MemberKey("acc-a/d1", byteArrayOf(1)), MemberKey("acc-b/d2", byteArrayOf(2)))
         val plain = SafetyNumber.compute(keys, "acc-a", "acc-b")
-        for (bad in listOf("mallory", "mallory/x/y", "/acc-a", "acc-a/x/y", "acc-a/", "acc-b/x/y")) {
-            assertEquals(plain, SafetyNumber.compute(keys + MemberKey(bad, byteArrayOf(3)), "acc-a", "acc-b"), bad)
+        for (other in listOf("mallory", "mallory/x/y", "/acc-a")) {
+            assertEquals(plain, SafetyNumber.compute(keys + MemberKey(other, byteArrayOf(3)), "acc-a", "acc-b"), other)
+        }
+        // Same rule as main and the Apple apps: the part before the first "/" decides the side, so these change the number.
+        for (counted in listOf("acc-a/x/y", "acc-a/", "acc-b/x/y")) {
+            assertNotEquals(plain, SafetyNumber.compute(keys + MemberKey(counted, byteArrayOf(3)), "acc-a", "acc-b"), counted)
         }
     }
 }
