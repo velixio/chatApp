@@ -60,11 +60,14 @@ func (m *Module) signupStart(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	// Code-send limits: 3/hour per email and 10/hour per IP.
-	if ok, _ := m.emailRate.Allow(emailLower); !ok {
-		return httpx.Err("rate_limited", "too many codes sent to this email; try again later")
-	}
+	// The IP limit goes first, so an IP over its limit cannot spend other
+	// addresses' budgets.
 	if ok, _ := m.emailIPRate.Allow(m.ip(r)); !ok {
 		return httpx.Err("rate_limited", "too many codes sent; try again later")
+	}
+	if ok, _ := m.emailRate.Allow(emailLower); !ok {
+		m.emailIPRate.Refund(m.ip(r), 1) // see emailSignInStart
+		return httpx.Err("rate_limited", "too many codes sent to this email; try again later")
 	}
 
 	code := newCode()

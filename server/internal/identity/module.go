@@ -80,7 +80,7 @@ func (m *Module) Routes(r *httpx.Router) {
 	r.Public("POST /v1/link", httpx.Limited(m.linkRate, m.ip, m.linkStart))
 	r.Authed("POST /v1/link/{id}/info", m.linkInfo)
 	r.Authed("POST /v1/link/{id}/approve", m.linkApprove)
-	r.Public("POST /v1/link/{id}/claim", httpx.Limited(m.linkClaim, func(r *http.Request) string { return r.PathValue("id") }, m.linkClaimHandler))
+	r.Public("POST /v1/link/{id}/claim", httpx.Limited(m.linkClaim, linkClaimKey, m.linkClaimHandler))
 	r.Authed("GET /v1/me", m.me)
 	r.Authed("DELETE /v1/me", m.deleteAccountHandler)
 	r.Authed("PUT /v1/me/photo", httpx.Limited(m.photoRate, m.account, m.putPhoto))
@@ -95,6 +95,15 @@ func (m *Module) Commands() map[string]core.Command {
 		"invite create": m.inviteCreateCommand,
 		"lab session":   m.labSessionCommand,
 	}
+}
+
+// linkClaimKey is the claim limiter's key: the link ID, or one shared key for
+// anything that is not a link ID, so junk IDs cannot grow the limiter.
+func linkClaimKey(r *http.Request) string {
+	if id := r.PathValue("id"); uuidRE.MatchString(id) {
+		return id
+	}
+	return "invalid"
 }
 
 func (m *Module) usernameAvailable(w http.ResponseWriter, r *http.Request) error {

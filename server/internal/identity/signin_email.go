@@ -26,8 +26,17 @@ func (m *Module) emailSignInStart(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	if emailLower, ok := NormalizeEmail(in.Email); ok {
-		allowed, _ := m.emailRate.Allow(emailLower)
-		if ipOK, _ := m.emailIPRate.Allow(m.ip(r)); allowed && ipOK {
+		// The IP limit is checked first, so an IP over its limit cannot spend
+		// other addresses' budgets.
+		allowed, _ := m.emailIPRate.Allow(m.ip(r))
+		if allowed {
+			if allowed, _ = m.emailRate.Allow(emailLower); !allowed {
+				// Retries for an address over its own limit must not use up
+				// the IP's sends for everyone else behind it.
+				m.emailIPRate.Refund(m.ip(r), 1)
+			}
+		}
+		if allowed {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), signInSendTimeout)
 			m.bg.Add(1)
 			go func() {
