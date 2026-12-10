@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -89,10 +90,19 @@ fun WelcomeScreen(
     val brand = stringResource(R.string.app_name)
     val title: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                brand, fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp,
-                color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(
+                    painterResource(R.drawable.yapp_logo), contentDescription = null,
+                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)),
+                )
+                Text(
+                    brand, fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp,
+                    color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center,
+                )
+            }
             Text(
                 stringResource(R.string.ob_welcome_line), Modifier.padding(top = 6.dp), fontSize = 16.sp, lineHeight = 22.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,

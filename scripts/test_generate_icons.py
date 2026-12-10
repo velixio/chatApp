@@ -66,6 +66,10 @@ class IconTests(unittest.TestCase):
         w, h, _, _ = png_info(read("design/icon/play-store-512.png"))
         self.assertEqual((w, h), (512, 512))
 
+    def test_welcome_icon_matches_the_store_icon(self):
+        self.assertEqual(read(gi.ANDROID_RES + "/drawable-nodpi/yapp_logo.png"),
+                         read("design/icon/play-store-512.png"))
+
     def test_svg_sources_exist(self):
         for name in ("icon.svg", "icon-foreground.svg", "icon-monochrome.svg"):
             text = read("design/icon/" + name).decode()

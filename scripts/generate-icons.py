@@ -233,6 +233,7 @@ def build_all():
     for n in MAC_SIZES:
         files[APPLE_SET + "/mac-%d.png" % n] = render(n, "mac", alpha=True)
     files["design/icon/play-store-512.png"] = render(512, "full", alpha=True)
+    files[ANDROID_RES + "/drawable-nodpi/yapp_logo.png"] = files["design/icon/play-store-512.png"]
     files["design/icon/preview-1024.png"] = files[APPLE_SET + "/ios-1024.png"]
     for dpi, n in ANDROID_DPI:
         files["%s/mipmap-%s/ic_launcher.png" % (ANDROID_RES, dpi)] = render(n, "legacy", True)
