@@ -135,6 +135,24 @@ func TestTurnDisabled(t *testing.T) {
 	}
 }
 
+func TestTurnRateLimitedPerDevice(t *testing.T) {
+	d, f := turnDeps(t, "s3cret")
+	c := testkit.Serve(t, d, New(d))
+	p := testkit.Account(t, d, "ana")
+	for i := 0; i < credentialsPerHour; i++ {
+		if r := c.Do(&p, "GET", "/v1/turn", nil); r.Status != http.StatusOK {
+			t.Fatalf("request %d: %d %s", i, r.Status, r.Body)
+		}
+	}
+	if r := c.Do(&p, "GET", "/v1/turn", nil); r.Status != http.StatusTooManyRequests || r.Code() != "rate_limited" {
+		t.Fatalf("over the limit: %d %s", r.Status, r.Body)
+	}
+	f.Clock.Advance(time.Hour + time.Second)
+	if r := c.Do(&p, "GET", "/v1/turn", nil); r.Status != http.StatusOK {
+		t.Fatalf("after the window: %d %s", r.Status, r.Body)
+	}
+}
+
 // responder is a fake STUN server on a UDP port.
 type responder struct {
 	addr  string

@@ -221,11 +221,23 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	return c, p, nil
 }
 
+// TURNSecretWarning returns a startup warning when the TURN secret is set but
+// shorter than 32 characters, else "". It never includes the secret.
+func TURNSecretWarning(secret string) string {
+	if secret != "" && len(secret) < 32 {
+		return "APP_TURN_SECRET is shorter than 32 characters; use a longer random secret (for example `openssl rand -hex 32`)"
+	}
+	return ""
+}
+
 func validateConfig(c Config) error {
 	for _, r := range c.Relays {
 		if r.Host == "" {
 			return fmt.Errorf("config: APP_RELAYS has an entry with no host")
 		}
+	}
+	if strings.Contains(strings.ToLower(c.TURNSecret), "change-me") {
+		return fmt.Errorf("config: APP_TURN_SECRET is still the placeholder from the example file; set a random secret (for example `openssl rand -hex 32`)")
 	}
 	if c.TURNSecret != "" && len(c.Relays) == 0 {
 		return fmt.Errorf("config: APP_TURN_SECRET requires at least one host in APP_RELAYS")

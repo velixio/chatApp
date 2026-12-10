@@ -104,6 +104,31 @@ func TestLoadOverridesAndOptional(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsPlaceholderTURNSecret(t *testing.T) {
+	for _, s := range []string{"change-me-long-random", "xx-CHANGE-ME-xx"} {
+		env := baseEnv()
+		env["APP_TURN_SECRET"] = s
+		env["APP_RELAYS"] = "turn1.x"
+		_, _, err := Load(mapEnv(env), noFiles)
+		if err == nil || !strings.Contains(err.Error(), "APP_TURN_SECRET") {
+			t.Fatalf("%q: err = %v", s, err)
+		}
+		if strings.Contains(err.Error(), s) {
+			t.Fatalf("error repeats the secret: %v", err)
+		}
+	}
+}
+
+func TestTURNSecretWarning(t *testing.T) {
+	if TURNSecretWarning("") != "" || TURNSecretWarning(strings.Repeat("a", 32)) != "" {
+		t.Error("warned for an empty or long secret")
+	}
+	w := TURNSecretWarning("q7x9")
+	if w == "" || strings.Contains(w, "q7x9") {
+		t.Errorf("warning = %q", w)
+	}
+}
+
 func TestLoadBadTrustProxy(t *testing.T) {
 	env := baseEnv()
 	env["APP_TRUST_PROXY"] = "maybe"
