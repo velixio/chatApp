@@ -13,7 +13,7 @@ final class CallFlowTests: XCTestCase {
     func testAudioCallShowsModeAndData() {
         let app = XCUIApplication.launched(network: "mobile")
         startAudioCall(app)
-        XCTAssertEqual(app.element("call.mode").label, "Auto · Data saver")
+        XCTAssertEqual(app.element("call.mode").label, "Auto · Balanced")
 
         app.element("call.ctrl.data").tap()
         let high = app.element("datasheet.option.4")
