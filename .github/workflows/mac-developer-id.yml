@@ -200,7 +200,7 @@ jobs:
           ditto "$app" "$work/image/App.app"
           ln -s /Applications "$work/image/Applications"
           dmg="$RUNNER_TEMP/ChatApp-Mac.dmg"
-          hdiutil create -volname ChatApp -srcfolder "$work/image" -format UDZO "$dmg"
+          hdiutil create -volname Yapp -srcfolder "$work/image" -format UDZO "$dmg"
           codesign --sign "$MAC_SIGNING_IDENTITY" --timestamp "$dmg"
           xcrun notarytool submit "$dmg" --key "$key" --key-id "$ASC_KEY_ID" \
             --issuer "$ASC_ISSUER_ID" --wait --output-format json > "$work/notary.json"
