@@ -145,7 +145,7 @@ enum Updater {
         defer { try? fm.removeItem(at: stage); stageDir = nil }
         // The new app keeps the name it has in the image (App.app -> Yapp.app), unless that name is already in use.
         let finalName = SelfUpdate.installedName(installed: installed.lastPathComponent, candidate: name,
-                                                 candidateNameTaken: fm.fileExists(atPath: parent.appendingPathComponent(name).path))
+                                                 candidateNameTaken: (try? fm.attributesOfItem(atPath: parent.appendingPathComponent(name).path)) != nil)
         let target = parent.appendingPathComponent(finalName)
         let staged = stage.appendingPathComponent(finalName)
         do {
@@ -168,7 +168,7 @@ enum Updater {
         do {
             try fm.moveItem(at: staged, to: target)
         } catch {
-            try? fm.removeItem(at: target)
+            if target == installed { try? fm.removeItem(at: installed) }  // never remove a different, pre-existing item
             do { try fm.moveItem(at: backup, to: installed) } catch {
                 log.error("update: could not restore; the old app is at \(backup.path, privacy: .public)")
                 tellWhereTheAppIs(backup)

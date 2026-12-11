@@ -86,7 +86,7 @@ final class SelfUpdateTests: XCTestCase {
         XCTAssertEqual(SelfUpdate.installedName(installed: "App.app", candidate: "Yapp.app", candidateNameTaken: true), "App.app")
         XCTAssertEqual(SelfUpdate.installedName(installed: "Yapp.app", candidate: "Yapp.app", candidateNameTaken: false), "Yapp.app")
         XCTAssertEqual(SelfUpdate.installedName(installed: "Yapp.app", candidate: "App.app", candidateNameTaken: false), "App.app")
-        for bad in ["", ".app", ".H.app", "x", "../x.app", "a/b.app"] {
+        for bad in ["", ".app", ".H.app", "x", "../x.app", "a/b.app", "Other.app", "yapp.app"] {
             XCTAssertEqual(SelfUpdate.installedName(installed: "App.app", candidate: bad, candidateNameTaken: false), "App.app", bad)
         }
     }

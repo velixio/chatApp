@@ -126,8 +126,7 @@ public enum SelfUpdate {
     /// from App.app to Yapp.app replaces App.app with Yapp.app). It keeps the installed name when the image's name
     /// is not a plain `.app` name, or when something else already has the new name (never overwrite or duplicate).
     public static func installedName(installed: String, candidate: String, candidateNameTaken: Bool) -> String {
-        guard candidate.hasSuffix(".app"), candidate != ".app", !candidate.hasPrefix("."), !candidate.contains("/"),
-              candidate != installed, !candidateNameTaken else { return installed }
+        guard ["App.app", "Yapp.app"].contains(candidate), candidate != installed, !candidateNameTaken else { return installed }
         return candidate
     }
 
