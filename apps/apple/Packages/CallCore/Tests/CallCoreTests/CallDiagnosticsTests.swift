@@ -44,6 +44,7 @@ import Testing
                 == "calls.audioSession active=true enabled=false category=playAndRecord mode=voiceChat route=Receiver")
         #expect(MediaLogic.audioOpenLine(ok: true, sendActive: true) == "calls.audio open ok sendActive=true")
         #expect(MediaLogic.audioOpenLine(ok: true, sendActive: false) == "calls.audio open fail sendActive=false")
+        #expect(MediaLogic.audioOpenLine(ok: false, sendActive: false, noEncodings: true) == "calls.audio open fail sendActive=false noEncodings")
         #expect(MediaLogic.needsEncodingWrite(encodingsActive: [false], want: true))
         #expect(!MediaLogic.needsEncodingWrite(encodingsActive: [true, true], want: true))
         #expect(!MediaLogic.needsEncodingWrite(encodingsActive: [], want: true))

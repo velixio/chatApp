@@ -346,13 +346,17 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
             let ok = Self.setEncodingsActive(sender, open)
             if open {
                 let active = Self.encodingsActive(sender)
-                CallDiagnostics.log(MediaLogic.audioOpenLine(ok: ok, sendActive: active))
+                CallDiagnostics.log(MediaLogic.audioOpenLine(ok: ok, sendActive: active, noEncodings: sender.parameters.encodings.isEmpty))
                 if !ok {
                     // The write was refused (WebRTC's transaction-id rule): try once more later, from a fresh read.
                     DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                        guard let self, self.lock.withLock({ self.audioOpen && !self.closed }) else { return }
-                        let ok2 = Self.setEncodingsActive(sender, true)
-                        CallDiagnostics.log(MediaLogic.audioOpenLine(ok: ok2, sendActive: Self.encodingsActive(sender)))
+                        guard let self else { return }
+                        // Hold the lock across the check and the write, so a hang-up cannot slip in between.
+                        self.lock.withLock {
+                            guard self.audioOpen, !self.closed else { return }
+                            let ok2 = Self.setEncodingsActive(sender, true)
+                            CallDiagnostics.log(MediaLogic.audioOpenLine(ok: ok2, sendActive: Self.encodingsActive(sender), noEncodings: sender.parameters.encodings.isEmpty))
+                        }
                     }
                 }
             }
@@ -369,7 +373,8 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
             for e in params.encodings { e.isActive = active }
             sender.parameters = params
         }
-        return sender.parameters.encodings.allSatisfy { $0.isActive == active }
+        let e = sender.parameters.encodings
+        return !e.isEmpty && e.allSatisfy { $0.isActive == active }   // no encodings: not done
     }
 
     private static func encodingsActive(_ sender: RTCRtpSender) -> Bool {

@@ -23,8 +23,8 @@ public enum MediaLogic {
     }
 
     /// `calls.audio open ok|fail sendActive=<bool>`: the result of opening the audio send encoding.
-    public static func audioOpenLine(ok: Bool, sendActive: Bool) -> String {
-        "calls.audio open \(ok && sendActive ? "ok" : "fail") sendActive=\(sendActive)"
+    public static func audioOpenLine(ok: Bool, sendActive: Bool, noEncodings: Bool = false) -> String {
+        "calls.audio open \(ok && sendActive ? "ok" : "fail") sendActive=\(sendActive)\(noEncodings ? " noEncodings" : "")"
     }
 
     /// `iceCandidatePoolSize`: 2 for the caller, so gathering runs while the call rings; otherwise 1 when prewarming, else 0.
