@@ -1,5 +1,6 @@
 #if os(iOS)
 import AVFoundation
+import CallCore
 #if canImport(WebRTC)
 import WebRTC
 #endif
@@ -64,6 +65,18 @@ final class AudioSessionBridge {
         return (session.availableInputs ?? []).contains { externalPorts.contains($0.portType) }
     }
 
+    /// Logs the session state: values from fixed sets, the route as a port type only.
+    func logState(_ session: AVAudioSession = .sharedInstance()) {
+        #if canImport(WebRTC)
+        let enabled = RTCAudioSession.sharedInstance().isAudioEnabled
+        #else
+        let enabled = false
+        #endif
+        CallDiagnostics.log(CallDiagnostics.audioSessionLine(
+            active: isActive, enabled: enabled, category: session.category.rawValue, mode: session.mode.rawValue,
+            route: session.currentRoute.outputs.first?.portType.rawValue ?? "none"))
+    }
+
     func didActivate(_ session: AVAudioSession) {
         isActive = true
         externalConnected = Self.hasExternalOutput(session)
@@ -72,6 +85,7 @@ final class AudioSessionBridge {
         rtc.audioSessionDidActivate(session)
         rtc.isAudioEnabled = true
         #endif
+        logState(session)
     }
 
     func didDeactivate(_ session: AVAudioSession) {

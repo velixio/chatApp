@@ -102,6 +102,27 @@ public enum CallDiagnostics {
             + "sentKbps=\(f(derived?.videoSentBps, scale: 0.001))"
     }
 
+    /// The 2 s stats sample for audio, nil when the report has no audio stream. Counters and levels only, no addresses:
+    /// `audioStats out[bytesSent= packetsSent= srcLevel=] in[bytesReceived= packetsReceived= audioLevel= concealedSamples= totalSamplesReceived=]`.
+    public static func audioStatsLine(_ stats: [RawStat]) -> String? {
+        func kind(_ s: RawStat) -> String? { s.strings["kind"] ?? s.strings["mediaType"] }
+        func n(_ s: RawStat?, _ k: String) -> String { s?.numbers[k].map { String(Int64($0.rounded())) } ?? "nil" }
+        func lvl(_ s: RawStat?) -> String { s?.numbers["audioLevel"].map { String(format: "%.3f", $0) } ?? "nil" }
+        let out = stats.first { $0.type == "outbound-rtp" && kind($0) == "audio" }
+        let inn = stats.first { $0.type == "inbound-rtp" && kind($0) == "audio" }
+        guard out != nil || inn != nil else { return nil }
+        let src = stats.first { $0.type == "media-source" && kind($0) == "audio" }
+        return "audioStats out[bytesSent=\(n(out, "bytesSent")) packetsSent=\(n(out, "packetsSent")) srcLevel=\(lvl(src))] "
+            + "in[bytesReceived=\(n(inn, "bytesReceived")) packetsReceived=\(n(inn, "packetsReceived")) audioLevel=\(lvl(inn)) "
+            + "concealedSamples=\(n(inn, "concealedSamples")) totalSamplesReceived=\(n(inn, "totalSamplesReceived"))]"
+    }
+
+    /// `calls.audioSession active=<bool> enabled=<bool> category=<x> mode=<x> route=<output port type>`: the port type
+    /// only, never a device name.
+    public static func audioSessionLine(active: Bool, enabled: Bool, category: String, mode: String, route: String) -> String {
+        "calls.audioSession active=\(active) enabled=\(enabled) category=\(category) mode=\(mode) route=\(route)"
+    }
+
     /// `iceState <state>`: every ICE connection state change.
     public static func iceStateLine(_ state: IceState) -> String { "iceState \(state)" }
 

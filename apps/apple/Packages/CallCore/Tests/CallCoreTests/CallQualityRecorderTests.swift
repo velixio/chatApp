@@ -14,7 +14,7 @@ final class CallQualityRecorderTests: XCTestCase {
 
     private func stats(rtt: Double? = nil, loss: Double = 0, received: Int64 = 0, local: String? = nil, remote: String? = nil,
                        relay: String? = nil, freezes: Int? = nil, freezeSecs: Double? = nil, limit: String? = nil) -> MediaStats {
-        var s = MediaStats(roundTripTime: rtt, inboundLossFraction: loss, packetsReceived: received)
+        var s = MediaStats(roundTripTime: rtt, inboundLossFraction: loss, packetsReceived: received, audioPacketsReceived: received)
         s.pathLocal = local; s.pathRemote = remote; s.relayProto = relay
         s.videoFreezeCount = freezes; s.videoFreezeSeconds = freezeSecs; s.sendLimit = limit
         return s
@@ -194,6 +194,17 @@ final class CallQualityRecorderTests: XCTestCase {
         let rec = r.finish(reason: .hungUp, at: at(3))!
         XCTAssertNil(rec.rttMs)
         XCTAssertNil(rec.lossPct)
+    }
+
+    func testNoAudioPacketsMeansNoLossEvenWithVideoPackets() {
+        var r = make()
+        connected(&r, after: 0)
+        for i in 1...8 {
+            var s = stats(loss: 0, received: 0)
+            s.packetsReceived = Int64(i * 100)   // video only: the transport counts packets, audio has none
+            r.noteStats(s, at: at(Double(i) * 2))
+        }
+        XCTAssertNil(r.finish(reason: .hungUp, at: at(17))!.lossPct)
     }
 
     func testLossIsCappedAt100() {

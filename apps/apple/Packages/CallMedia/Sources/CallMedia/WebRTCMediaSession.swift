@@ -343,14 +343,43 @@ public final class WebRTCMediaSession: MediaSession, @unchecked Sendable {
         sender?.track = open ? track : nil
         // A nil track only mutes the send stream (it still sends encoded silence); an inactive encoding stops it.
         if let sender {
-            let params = sender.parameters
-            if params.encodings.contains(where: { $0.isActive != open }) {
-                for e in params.encodings { e.isActive = open }
-                sender.parameters = params
+            let ok = Self.setEncodingsActive(sender, open)
+            if open {
+                let active = Self.encodingsActive(sender)
+                CallDiagnostics.log(MediaLogic.audioOpenLine(ok: ok, sendActive: active, noEncodings: sender.parameters.encodings.isEmpty))
+                if !ok {
+                    // The write was refused (WebRTC's transaction-id rule): try once more later, from a fresh read.
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                        guard let self else { return }
+                        // Hold the lock across the check and the write, so a hang-up cannot slip in between.
+                        self.lock.withLock {
+                            guard self.audioOpen, !self.closed else { return }
+                            let ok2 = Self.setEncodingsActive(sender, true)
+                            CallDiagnostics.log(MediaLogic.audioOpenLine(ok: ok2, sendActive: Self.encodingsActive(sender), noEncodings: sender.parameters.encodings.isEmpty))
+                        }
+                    }
+                }
             }
         }
         guard let pc else { return }
         for t in pc.transceivers where t.mediaType == .audio { t.receiver.track?.isEnabled = open }
+    }
+
+    /// Sets every encoding's `isActive` from a fresh read of the parameters, then reads them back. True when the
+    /// encodings now read as `active` (nothing to write counts as done).
+    private static func setEncodingsActive(_ sender: RTCRtpSender, _ active: Bool) -> Bool {
+        let params = sender.parameters
+        if MediaLogic.needsEncodingWrite(encodingsActive: params.encodings.map(\.isActive), want: active) {
+            for e in params.encodings { e.isActive = active }
+            sender.parameters = params
+        }
+        let e = sender.parameters.encodings
+        return !e.isEmpty && e.allSatisfy { $0.isActive == active }   // no encodings: not done
+    }
+
+    private static func encodingsActive(_ sender: RTCRtpSender) -> Bool {
+        let e = sender.parameters.encodings
+        return !e.isEmpty && e.allSatisfy(\.isActive)
     }
 
     /// Test hook: whether the audio sender has a microphone track attached.

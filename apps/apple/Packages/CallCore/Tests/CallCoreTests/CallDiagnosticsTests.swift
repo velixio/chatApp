@@ -24,6 +24,32 @@ import Testing
         #expect(CallDiagnostics.sdpSummary("x", sdp: "m=audio 9 X 111\n") == "x: video none | audio port=set dir=sendrecv pt=111")
     }
 
+    @Test func audioStats() {
+        #expect(CallDiagnostics.audioStatsLine([RawStat(id: "v", type: "outbound-rtp", strings: ["kind": "video"])]) == nil)
+        let line = CallDiagnostics.audioStatsLine([
+            RawStat(id: "o", type: "outbound-rtp", numbers: ["bytesSent": 1000, "packetsSent": 12], strings: ["kind": "audio"]),
+            RawStat(id: "i", type: "inbound-rtp", numbers: ["bytesReceived": 900, "packetsReceived": 11, "audioLevel": 0.25,
+                    "concealedSamples": 480, "totalSamplesReceived": 96000], strings: ["kind": "audio", "address": "203.0.113.9"]),
+            RawStat(id: "m", type: "media-source", numbers: ["audioLevel": 0.5], strings: ["kind": "audio"]),
+        ])
+        #expect(line == "audioStats out[bytesSent=1000 packetsSent=12 srcLevel=0.500] "
+                + "in[bytesReceived=900 packetsReceived=11 audioLevel=0.250 concealedSamples=480 totalSamplesReceived=96000]")
+        #expect(!(line ?? "").contains("203.0"))
+        #expect(CallDiagnostics.audioStatsLine([RawStat(id: "o", type: "outbound-rtp", strings: ["kind": "audio"])])
+                == "audioStats out[bytesSent=nil packetsSent=nil srcLevel=nil] in[bytesReceived=nil packetsReceived=nil audioLevel=nil concealedSamples=nil totalSamplesReceived=nil]")
+    }
+
+    @Test func audioSessionAndGateLines() {
+        #expect(CallDiagnostics.audioSessionLine(active: true, enabled: false, category: "playAndRecord", mode: "voiceChat", route: "Receiver")
+                == "calls.audioSession active=true enabled=false category=playAndRecord mode=voiceChat route=Receiver")
+        #expect(MediaLogic.audioOpenLine(ok: true, sendActive: true) == "calls.audio open ok sendActive=true")
+        #expect(MediaLogic.audioOpenLine(ok: true, sendActive: false) == "calls.audio open fail sendActive=false")
+        #expect(MediaLogic.audioOpenLine(ok: false, sendActive: false, noEncodings: true) == "calls.audio open fail sendActive=false noEncodings")
+        #expect(MediaLogic.needsEncodingWrite(encodingsActive: [false], want: true))
+        #expect(!MediaLogic.needsEncodingWrite(encodingsActive: [true, true], want: true))
+        #expect(!MediaLogic.needsEncodingWrite(encodingsActive: [], want: true))
+    }
+
     @Test func videoStats() {
         #expect(CallDiagnostics.videoStatsLine([RawStat(id: "a", type: "outbound-rtp", strings: ["kind": "audio"])]) == nil)
         let line = CallDiagnostics.videoStatsLine([

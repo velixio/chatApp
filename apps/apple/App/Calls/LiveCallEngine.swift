@@ -232,6 +232,9 @@ final class LiveCallEngine {
         #endif
         if s.phase == .active, !reportedConnected {
             reportedConnected = true
+            #if os(iOS)
+            audio.logState()
+            #endif
             metricsVideo = s.isVideoOn
             onMetrics?(.start, s.isVideoOn, nil)
             platformConnected(callID: callID)

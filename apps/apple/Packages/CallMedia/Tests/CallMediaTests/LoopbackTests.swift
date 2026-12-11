@@ -310,7 +310,19 @@ final class LoopbackTests: XCTestCase {
         XCTAssertFalse(a.audioSenderHasTrackForTesting)
         await a.setAudioOpen(true)
         XCTAssertTrue(a.audioSenderHasTrackForTesting)
-        await a.close(); await b.close()
+        // Audio must really flow once opened: outbound audio bytes grow within a few seconds. Only where the
+        // runner captures audio (the tone hook runs); without an input device WebRTC sends none.
+        let f0 = Self.tone.frames
+        var sent = 0.0
+        for _ in 0..<50 where sent <= 0 {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            sent = Self.audioOut(await a.rawStatsForTesting(), "bytesSent")
+        }
+        let toneRan = Self.tone.frames != f0
+        await a.close(); await b.close()   // close before a possible skip
+        try XCTSkipIf(!toneRan, "no audio capture on this runner, so no audio is sent")
+        XCTAssertGreaterThan(sent, 0, "outgoing audio bytesSent must grow after setAudioOpen(true)")
+
     }
 
     private static func ufrag(_ sdp: String) -> String? {
