@@ -17,6 +17,16 @@ public enum MediaLogic {
         }
     }
 
+    /// Whether the audio sender's encodings must be written to match `want` (some encoding differs, or none exist yet).
+    public static func needsEncodingWrite(encodingsActive: [Bool], want: Bool) -> Bool {
+        encodingsActive.contains { $0 != want }
+    }
+
+    /// `calls.audio open ok|fail sendActive=<bool>`: the result of opening the audio send encoding.
+    public static func audioOpenLine(ok: Bool, sendActive: Bool) -> String {
+        "calls.audio open \(ok && sendActive ? "ok" : "fail") sendActive=\(sendActive)"
+    }
+
     /// `iceCandidatePoolSize`: 2 for the caller, so gathering runs while the call rings; otherwise 1 when prewarming, else 0.
     /// The callee stays at 0 until it has consented (its candidates reveal its address).
     public static func candidatePoolSize(prewarm: Bool, caller: Bool = false) -> Int32 { caller ? 2 : (prewarm ? 1 : 0) }
@@ -164,6 +174,7 @@ public struct MediaStatsAggregator: Sendable {
                 lost += s.numbers["packetsLost"] ?? 0
                 out.jitter = s.numbers["jitter"]
                 out.packetsReceived += Int64(s.numbers["packetsReceived"] ?? 0)
+                out.audioPacketsReceived += Int64(s.numbers["packetsReceived"] ?? 0)
                 out.bytesReceived += Int64(s.numbers["bytesReceived"] ?? 0)
                 if let c = s.strings["codecId"], let codec = byId[c]?.strings["mimeType"] { out.audioCodec = codec }
             case ("outbound-rtp", "audio"):

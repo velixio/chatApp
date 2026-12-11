@@ -310,6 +310,13 @@ final class LoopbackTests: XCTestCase {
         XCTAssertFalse(a.audioSenderHasTrackForTesting)
         await a.setAudioOpen(true)
         XCTAssertTrue(a.audioSenderHasTrackForTesting)
+        // Audio must really flow once opened: outbound audio bytes grow within a few seconds.
+        var sent = 0.0
+        for _ in 0..<50 where sent <= 0 {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            sent = Self.audioOut(await a.rawStatsForTesting(), "bytesSent")
+        }
+        XCTAssertGreaterThan(sent, 0, "outgoing audio bytesSent must grow after setAudioOpen(true)")
         await a.close(); await b.close()
     }
 

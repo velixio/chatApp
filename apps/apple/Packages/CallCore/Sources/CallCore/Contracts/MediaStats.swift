@@ -21,6 +21,7 @@ public struct MediaStats: Sendable, Equatable {
     public var inboundLossFraction: Double         // 0…1, audio inbound-rtp, since the last sample
     public var jitter: Double?                     // seconds
     public var bytesSent: Int64, bytesReceived: Int64, packetsSent: Int64, packetsReceived: Int64
+    public var audioPacketsReceived: Int64         // audio inbound-rtp only (packetsReceived is the whole transport)
     public var usingRelay: Bool                    // local candidate type == relay
     public var audioCodec: String?                 // log only
     public var bweCeiling: Double?                 // bps, the estimator ceiling the session set (the estimate cannot pass it)
@@ -49,7 +50,8 @@ public struct MediaStats: Sendable, Equatable {
                 sendLimit: String? = nil, videoLossFraction: Double? = nil, videoSending: Bool? = nil,
                 videoSentBps: Double? = nil, videoTargetBps: Double? = nil,
                 pathLocal: String? = nil, pathRemote: String? = nil, relayProto: String? = nil,
-                videoFreezeCount: Int? = nil, videoFreezeSeconds: Double? = nil) {
+                videoFreezeCount: Int? = nil, videoFreezeSeconds: Double? = nil, audioPacketsReceived: Int64 = 0) {
+        self.audioPacketsReceived = audioPacketsReceived
         self.availableOutgoingBitrate = availableOutgoingBitrate; self.roundTripTime = roundTripTime
         self.inboundLossFraction = inboundLossFraction; self.jitter = jitter
         self.bytesSent = bytesSent; self.bytesReceived = bytesReceived

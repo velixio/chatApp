@@ -17,6 +17,7 @@ public actor StatsSampler {
         let raw = await source.rawStats()
         let stats = aggregator.aggregate(raw)
         if let line = CallDiagnostics.videoStatsLine(raw, derived: stats) { CallDiagnostics.log(line) }
+        if let line = CallDiagnostics.audioStatsLine(raw) { CallDiagnostics.log(line) }
         if let line = icePath.update(raw) { CallDiagnostics.log(line) }
         if !countsLogged, CallDiagnostics.icePath(raw) != nil {
             countsLogged = true

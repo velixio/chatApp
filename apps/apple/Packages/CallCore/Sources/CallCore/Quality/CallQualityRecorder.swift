@@ -163,8 +163,8 @@ public struct CallQualityRecorder: Sendable {
     /// Loss in 10-second windows from the 2-second samples (each gives the fraction since the last one and the packet
     /// counter); a window of at least 5 seconds counts, the highest wins.
     private mutating func noteLoss(_ s: MediaStats, at: Date) {
-        let delta = max(0, s.packetsReceived - lastPackets)
-        lastPackets = s.packetsReceived
+        let delta = max(0, s.audioPacketsReceived - lastPackets)   // audio only: video packets must not make a silent call read as 0 % loss
+        lastPackets = s.audioPacketsReceived
         let f = min(0.99, max(0, s.inboundLossFraction))
         let expected = Double(delta) / (1 - f)
         windowExpected += expected

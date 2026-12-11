@@ -56,10 +56,8 @@ public enum MediaFactory {
         if let f = state.instance { return f }
         RTCInitializeSSL()
         #if os(iOS)
-        // CallKit owns the audio session; WebRTC must not start audio before it is activated.
-        let s = RTCAudioSession.sharedInstance()
-        s.useManualAudio = true
-        s.isAudioEnabled = false
+        // CallKit owns the audio session; `AudioSessionBridge` alone sets `useManualAudio` and `isAudioEnabled`
+        // (setting them here could switch audio off again after CallKit's didActivate).
         #endif
         let encoder = RTCDefaultVideoEncoderFactory(), decoder = RTCDefaultVideoDecoderFactory()
         let f: RTCPeerConnectionFactory
