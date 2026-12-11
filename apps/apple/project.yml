@@ -132,7 +132,7 @@ targets:
         AppGroupID: group.$(APP_ID)
     settings:
       base:
-        PRODUCT_NAME: App
+        PRODUCT_NAME: Yapp
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID).mac
         # Empty for local (automatic) builds; the Developer ID release passes the profile UUID.
         PROVISIONING_PROFILE_SPECIFIER: $(MAC_APP_PROFILE_SPECIFIER)

@@ -73,8 +73,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir files
-          mv dist/App-android/app-debug.apk "files/App-$TAG-android.apk"
-          mv dist/App-ios/App-ios.ipa "files/App-$TAG-ios-unsigned.ipa"
+          mv dist/App-android/app-debug.apk "files/Yapp-$TAG-android.apk"
+          mv dist/App-ios/App-ios.ipa "files/Yapp-$TAG-ios-unsigned.ipa"
           for f in dist/server/*; do mv "$f" "files/$(basename "$f")-$TAG"; done
           (cd files && sha256sum * > SHA256SUMS)
           ls -la files

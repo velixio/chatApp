@@ -232,7 +232,7 @@ jobs:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          APP="$RUNNER_TEMP/AppMac.xcarchive/Products/Applications/App.app"
+          APP="$RUNNER_TEMP/AppMac.xcarchive/Products/Applications/Yapp.app"
           codesign --verify --deep --strict "$APP"
           codesign -dvv "$APP" 2>&1 | grep -qx "TeamIdentifier=$TEAM_ID"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")" = "$BUILD_NUMBER"
@@ -267,7 +267,7 @@ jobs:
           unzip -q "$symbols/WebRTC.dSYMs.zip" 'dSYMs/mac-*/*' -d "$symbols"
 
           archive="$RUNNER_TEMP/AppMac.xcarchive"
-          binary="$archive/Products/Applications/App.app/Contents/Frameworks/WebRTC.framework/WebRTC"
+          binary="$archive/Products/Applications/Yapp.app/Contents/Frameworks/WebRTC.framework/WebRTC"
           dsym="$archive/dSYMs/WebRTC.framework.dSYM"
           arm="$symbols/dSYMs/mac-arm64/WebRTC.dSYM"
           intel="$symbols/dSYMs/mac-x64/WebRTC.dSYM"

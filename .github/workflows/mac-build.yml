@@ -91,8 +91,8 @@ jobs:
 
       - name: Check the app
         run: |
-          APP="$RUNNER_TEMP/dd/Build/Products/Release/App.app"
-          lipo -archs "$APP/Contents/MacOS/App"
+          APP="$RUNNER_TEMP/dd/Build/Products/Release/Yapp.app"
+          lipo -archs "$APP/Contents/MacOS/Yapp"
           codesign --verify --deep "$APP"
           /usr/libexec/PlistBuddy -c 'Print :DefaultServerHost' "$APP/Contents/Info.plist"
 
@@ -103,14 +103,14 @@ jobs:
           set -euo pipefail
           STAGE="$RUNNER_TEMP/dmg"
           mkdir -p "$STAGE"
-          ditto "$RUNNER_TEMP/dd/Build/Products/Release/App.app" "$STAGE/App.app"
+          ditto "$RUNNER_TEMP/dd/Build/Products/Release/Yapp.app" "$STAGE/Yapp.app"
           ln -s /Applications "$STAGE/Applications"
-          hdiutil create -volname App -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$RUNNER_TEMP/App-mac.dmg"
-          hdiutil verify "$RUNNER_TEMP/App-mac.dmg"
-          ls -la "$RUNNER_TEMP/App-mac.dmg"
+          hdiutil create -volname Yapp -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$RUNNER_TEMP/Yapp-mac.dmg"
+          hdiutil verify "$RUNNER_TEMP/Yapp-mac.dmg"
+          ls -la "$RUNNER_TEMP/Yapp-mac.dmg"
 
       - uses: actions/upload-artifact@v4
         with:
           name: App-mac
-          path: ${{ runner.temp }}/App-mac.dmg
+          path: ${{ runner.temp }}/Yapp-mac.dmg
           retention-days: 14
