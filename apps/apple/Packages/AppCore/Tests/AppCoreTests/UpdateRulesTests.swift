@@ -27,6 +27,8 @@ private func ok(_ s: String, version: String = "0.2.0") -> Bool {
 
     @Test func downloadAllowList() {
         #expect(ok("https://github.com/owner/repo/releases/download/v0.2.0/App-v0.2.0-mac.dmg"))
+        #expect(ok("https://github.com/owner/repo/releases/download/v0.2.0/Yapp-v0.2.0-mac.dmg"))
+        #expect(!ok("https://github.com/owner/repo/releases/download/v0.2.0/Yapp-v0.2.0-android.apk"))
         #expect(!ok("http://github.com/owner/repo/releases/download/v0.2.0/App-v0.2.0-mac.dmg"))
         #expect(!ok("https://github.com.evil.test/owner/repo/releases/download/v0.2.0/App-mac.dmg"))
         #expect(!ok("https://evil.test/owner/repo/releases/download/v0.2.0/App-mac.dmg"))

@@ -14,8 +14,8 @@ built_products_dir() {
 check_nse() {
   local dir plist got
   dir=$(built_products_dir "$1" "$2") || return 1
-  plist=$(ls "$dir"/App.app/$3 2>/dev/null | head -1) || true
-  [ -n "$plist" ] || { echo "NSE Info.plist not found under $dir/App.app/$3" >&2; return 1; }
+  plist=$(ls "$dir"/${APP_BUNDLE:-App.app}/$3 2>/dev/null | head -1) || true
+  [ -n "$plist" ] || { echo "NSE Info.plist not found under $dir/${APP_BUNDLE:-App.app}/$3" >&2; return 1; }
   got=$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$plist")
   [ "$got" = "com.apple.usernotifications.service" ] || { echo "NSE extension point is '$got'" >&2; return 1; }
   echo "NSE extension point OK"
@@ -28,10 +28,10 @@ check_nse() {
 check_app_ids() {
   local dir plist appex app_id got
   dir=$(built_products_dir "$1" "$2") || return 1
-  plist="$dir/App.app/$3"
+  plist="$dir/${APP_BUNDLE:-App.app}/$3"
   [ -f "$plist" ] || { echo "app Info.plist not found at $plist" >&2; return 1; }
-  appex=$(ls "$dir"/App.app/$5 2>/dev/null | head -1) || true
-  [ -n "$appex" ] || { echo "appex Info.plist not found under $dir/App.app/$5" >&2; return 1; }
+  appex=$(ls "$dir"/${APP_BUNDLE:-App.app}/$5 2>/dev/null | head -1) || true
+  [ -n "$appex" ] || { echo "appex Info.plist not found under $dir/${APP_BUNDLE:-App.app}/$5" >&2; return 1; }
   app_id=$(sed -nE 's/^[[:space:]]*APP_ID[[:space:]]*=[[:space:]]*([^[:space:]/]+).*/\1/p' "${APP_ID_XCCONFIG:-AppID.xcconfig}" | head -n 1)
   [ -n "$app_id" ] || { echo "APP_ID not found in AppID.xcconfig" >&2; return 1; }
   got=$(plutil -extract CFBundleIdentifier raw "$plist")

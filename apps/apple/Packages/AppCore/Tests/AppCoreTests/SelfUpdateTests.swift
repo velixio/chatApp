@@ -81,6 +81,16 @@ final class SelfUpdateTests: XCTestCase {
         XCTAssertEqual(allowed.count + blocked.count, SelfUpdate.Failure.allCases.count)
     }
 
+    func testInstalledName() {
+        XCTAssertEqual(SelfUpdate.installedName(installed: "App.app", candidate: "Yapp.app", candidateNameTaken: false), "Yapp.app")
+        XCTAssertEqual(SelfUpdate.installedName(installed: "App.app", candidate: "Yapp.app", candidateNameTaken: true), "App.app")
+        XCTAssertEqual(SelfUpdate.installedName(installed: "Yapp.app", candidate: "Yapp.app", candidateNameTaken: false), "Yapp.app")
+        XCTAssertEqual(SelfUpdate.installedName(installed: "Yapp.app", candidate: "App.app", candidateNameTaken: false), "App.app")
+        for bad in ["", ".app", ".H.app", "x", "../x.app", "a/b.app", "Other.app", "yapp.app"] {
+            XCTAssertEqual(SelfUpdate.installedName(installed: "App.app", candidate: bad, candidateNameTaken: false), "App.app", bad)
+        }
+    }
+
     func testNames() {
         XCTAssertEqual(SelfUpdate.backupName(for: "Yapp.app", token: "t1"), "Yapp.app.old-t1")
         XCTAssertEqual(SelfUpdate.stagingName(token: "t1"), ".update-t1")

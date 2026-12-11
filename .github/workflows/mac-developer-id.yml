@@ -1,6 +1,6 @@
 # The signed and notarized Mac disk image, from main or a release tag pointing into main.
 # Started by hand without a tag it only keeps the image as a build artifact. For a tagged release (the
-# `release` workflow) it also attaches the image to that GitHub Release as App-<tag>-mac.dmg,
+# `release` workflow) it also attaches the image to that GitHub Release as Yapp-<tag>-mac.dmg,
 # keeping its prerelease status. Like ios-testflight.yml it runs on
 # main, where the signing environment is allowed, and checks out the tagged commit itself.
 
@@ -189,7 +189,7 @@ jobs:
             -exportOptionsPlist "$options" -exportPath "$work/export" 2>&1 | tee "$work/export.log" \
             || { grep -E "error:|\*\* EXPORT FAILED" "$work/export.log" | head -20 | sed "s/^/::error::/"; exit 1; }
 
-          app="$work/export/App.app"
+          app="$work/export/Yapp.app"
           codesign --verify --deep --strict "$app"
           codesign -dvv "$app" 2>&1 | grep '^Authority=Developer ID Application:'
           codesign -dvv "$app" 2>&1 | grep -Fx "TeamIdentifier=$TEAM_ID"
@@ -197,7 +197,7 @@ jobs:
             test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$RELEASE_VERSION"
           fi
           mkdir "$work/image"
-          ditto "$app" "$work/image/App.app"
+          ditto "$app" "$work/image/Yapp.app"
           ln -s /Applications "$work/image/Applications"
           dmg="$RUNNER_TEMP/ChatApp-Mac.dmg"
           hdiutil create -volname Yapp -srcfolder "$work/image" -format UDZO "$dmg"
@@ -209,7 +209,7 @@ jobs:
           xcrun stapler validate "$dmg"
           hdiutil verify "$dmg"
           hdiutil attach -readonly -nobrowse -mountpoint "$work/mounted" "$dmg"
-          spctl --assess --type execute --verbose "$work/mounted/App.app"
+          spctl --assess --type execute --verbose "$work/mounted/Yapp.app"
           hdiutil detach "$work/mounted"
 
       - name: Remove temporary signing keychain
@@ -251,7 +251,7 @@ jobs:
             sleep 30
           done
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
-          name="App-$TAG-mac.dmg"
+          name="Yapp-$TAG-mac.dmg"
           mv dist/ChatApp-Mac.dmg "$name"
           gh release upload "$TAG" "$name" --repo "$GITHUB_REPOSITORY" --clobber
           # Keep the checksum list in step.

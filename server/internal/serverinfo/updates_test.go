@@ -24,7 +24,7 @@ func testChecker(url string, on bool) *Checker {
 func releaseJSON(tag string) string {
 	return `{"tag_name":"` + tag + `","html_url":"https://github.com/o/r/releases/tag/` + tag + `","assets":[
 	{"name":"App-` + tag + `-android.apk","browser_download_url":"https://github.com/o/r/releases/download/` + tag + `/App-` + tag + `-android.apk"},
-	{"name":"App-` + tag + `-mac.dmg","browser_download_url":"https://github.com/o/r/releases/download/` + tag + `/App-` + tag + `-mac.dmg","digest":"sha256:` + strings.Repeat("ab", 32) + `"}]}`
+	{"name":"Yapp-` + tag + `-mac.dmg","browser_download_url":"https://github.com/o/r/releases/download/` + tag + `/Yapp-` + tag + `-mac.dmg","digest":"sha256:` + strings.Repeat("ab", 32) + `"}]}`
 }
 
 func serveBody(status int, body string, hits *atomic.Int32) *httptest.Server {
@@ -51,7 +51,7 @@ func TestCheckerNewerRelease(t *testing.T) {
 	if !ok || r.Version != "0.2.0" || r.URL != "https://github.com/o/r/releases/tag/v0.2.0" {
 		t.Fatalf("%+v %v", r, ok)
 	}
-	if r.Mac == nil || r.Mac.SHA256 != strings.Repeat("ab", 32) || !strings.HasSuffix(r.Mac.URL, "App-v0.2.0-mac.dmg") {
+	if r.Mac == nil || r.Mac.SHA256 != strings.Repeat("ab", 32) || !strings.HasSuffix(r.Mac.URL, "Yapp-v0.2.0-mac.dmg") {
 		t.Fatalf("mac %+v", r.Mac)
 	}
 }
@@ -159,6 +159,21 @@ func TestCheckerBadDigestBecomesEmpty(t *testing.T) {
 	}
 }
 
+// Releases up to 0.4.21 name the Mac file App-<tag>-mac.dmg; it is still offered (the match is the -mac.dmg suffix).
+func TestCheckerAcceptsOldAndNewMacFileNames(t *testing.T) {
+	for _, name := range []string{"App-v0.2.0-mac.dmg", "Yapp-v0.2.0-mac.dmg"} {
+		body := `{"tag_name":"v0.2.0","assets":[{"name":"` + name + `","browser_download_url":"https://github.com/o/r/releases/download/v0.2.0/` + name + `"}]}`
+		var hits atomic.Int32
+		s := serveBody(200, body, &hits)
+		c := testChecker(s.URL, true)
+		_ = c.Check(context.Background())
+		s.Close()
+		if r, _ := c.Latest(); r.Mac == nil || !strings.HasSuffix(r.Mac.URL, name) {
+			t.Fatalf("%s: %+v", name, r.Mac)
+		}
+	}
+}
+
 func TestCheckerSwitchOffMakesNoRequest(t *testing.T) {
 	var hits atomic.Int32
 	s := serveBody(200, releaseJSON("v0.2.0"), &hits)
@@ -232,7 +247,7 @@ func TestCheckerReleaseListTakesHighestAppVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, ok := c.Latest()
-	if !ok || r.Version != "0.4.11" || r.Mac == nil || !strings.HasSuffix(r.Mac.URL, "App-v0.4.11-mac.dmg") {
+	if !ok || r.Version != "0.4.11" || r.Mac == nil || !strings.HasSuffix(r.Mac.URL, "Yapp-v0.4.11-mac.dmg") {
 		t.Fatalf("%+v %v", r, ok)
 	}
 }

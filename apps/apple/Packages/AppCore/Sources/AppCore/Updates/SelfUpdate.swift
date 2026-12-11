@@ -122,6 +122,14 @@ public enum SelfUpdate {
     /// location is unknown, so it must not update itself.
     public static func isTranslocated(path: String) -> Bool { path.contains("/AppTranslocation/") }
 
+    /// The folder name the new app is installed under. Normally the name it has in the image (so a build renamed
+    /// from App.app to Yapp.app replaces App.app with Yapp.app). It keeps the installed name when the image's name
+    /// is not a plain `.app` name, or when something else already has the new name (never overwrite or duplicate).
+    public static func installedName(installed: String, candidate: String, candidateNameTaken: Bool) -> String {
+        guard ["App.app", "Yapp.app"].contains(candidate), candidate != installed, !candidateNameTaken else { return installed }
+        return candidate
+    }
+
     public static func backupName(for appName: String, token: String) -> String { "\(appName).old-\(token)" }
     public static func stagingName(token: String) -> String { ".update-\(token)" }
 }

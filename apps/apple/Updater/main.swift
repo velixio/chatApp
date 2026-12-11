@@ -69,9 +69,9 @@ enum Updater {
             try? FileManager.default.removeItem(at: work)
         }
         do {
-            try run(args, installed: installed, work: work)
+            let now = try run(args, installed: installed, work: work)
             log.notice("update: done, relaunching")
-            relaunch(installed)
+            relaunch(now)
         } catch {
             let failure = error as? SelfUpdate.Failure
             log.error("update: failed (\(String(describing: failure), privacy: .public)); keeping the old app")
@@ -90,7 +90,8 @@ enum Updater {
 
     private static func note(_ step: SelfUpdate.Step) { log.notice("update: step \(step.rawValue, privacy: .public)") }
 
-    private static func run(_ a: SelfUpdate.Arguments, installed: URL, work: URL) throws {
+    /// Returns where the new app now is (its name can differ from the installed one: App.app becomes Yapp.app).
+    private static func run(_ a: SelfUpdate.Arguments, installed: URL, work: URL) throws -> URL {
         let fm = FileManager.default
         try fm.createDirectory(at: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
 
@@ -142,7 +143,11 @@ enum Updater {
         let stage = parent.appendingPathComponent(SelfUpdate.stagingName(token: token), isDirectory: true)
         stageDir = stage
         defer { try? fm.removeItem(at: stage); stageDir = nil }
-        let staged = stage.appendingPathComponent(installed.lastPathComponent)
+        // The new app keeps the name it has in the image (App.app -> Yapp.app), unless that name is already in use.
+        let finalName = SelfUpdate.installedName(installed: installed.lastPathComponent, candidate: name,
+                                                 candidateNameTaken: (try? fm.attributesOfItem(atPath: parent.appendingPathComponent(name).path)) != nil)
+        let target = parent.appendingPathComponent(finalName)
+        let staged = stage.appendingPathComponent(finalName)
         do {
             try fm.createDirectory(at: stage, withIntermediateDirectories: false)
             guard exec("/usr/bin/ditto", [candidate.path, staged.path]) == 0 else { throw SelfUpdate.Failure.stage }
@@ -161,9 +166,9 @@ enum Updater {
         let backup = parent.appendingPathComponent(SelfUpdate.backupName(for: installed.lastPathComponent, token: token))
         do { try fm.moveItem(at: installed, to: backup) } catch { throw SelfUpdate.Failure.swap }
         do {
-            try fm.moveItem(at: staged, to: installed)
+            try fm.moveItem(at: staged, to: target)
         } catch {
-            try? fm.removeItem(at: installed)
+            if target == installed { try? fm.removeItem(at: installed) }  // never remove a different, pre-existing item
             do { try fm.moveItem(at: backup, to: installed) } catch {
                 log.error("update: could not restore; the old app is at \(backup.path, privacy: .public)")
                 tellWhereTheAppIs(backup)
@@ -172,6 +177,7 @@ enum Updater {
         }
         do { try fm.trashItem(at: backup, resultingItemURL: nil) } catch { log.error("update: could not trash the old app") }
         note(.relaunch)
+        return target
     }
 
     // MARK: - Thin system calls
